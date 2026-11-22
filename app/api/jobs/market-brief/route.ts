@@ -1,5 +1,6 @@
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
+import { throwIfWriteFailed } from '@/lib/db/write';
 import { addDays, todaySLT } from '@/lib/dates';
 import { askJson } from '@/lib/llm/openrouter';
 import { BRIEF_SYSTEM } from '@/lib/llm/prompts/prompts';
@@ -67,6 +68,7 @@ const handler = createJobRoute('market-brief', async (request) => {
   const userPrompt = JSON.stringify({
     mode,
     date: today,
+    last_trading_date: indexRows?.[0]?.trade_date ?? null,
     indices_recent: indexRows ?? [],
     breadth,
     market_news_last_3_days: marketNews ?? [],
@@ -79,7 +81,7 @@ const handler = createJobRoute('market-brief', async (request) => {
   const nudge = Math.max(-MAX_INDEX_NUDGE, Math.min(MAX_INDEX_NUDGE, Number(aspiToday?.change_pct ?? 0) / 4));
   const moodScore = Math.round((MOOD_BASE[data.mood] + nudge) * 100) / 100;
 
-  await db.from('market_brief').upsert({
+  const { error: briefError } = await db.from('market_brief').upsert({
     brief_date: today,
     headline: data.headline,
     summary: data.summary,
@@ -89,6 +91,7 @@ const handler = createJobRoute('market-brief', async (request) => {
     sectors_to_watch: data.sectors_to_watch,
     model,
   });
+  throwIfWriteFailed(briefError, 'Saving market brief');
 
   return { processed: 1, llmCalls: 1, note: mode };
 });

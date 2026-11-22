@@ -1,5 +1,6 @@
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
+import { throwIfWriteFailed } from '@/lib/db/write';
 import { getTrackedStocks } from '@/lib/db/tracked';
 import { BudgetExhaustedError, askJson } from '@/lib/llm/openrouter';
 import { SUMMARIZER_SYSTEM } from '@/lib/llm/prompts/prompts';
@@ -54,12 +55,13 @@ const handler = createJobRoute('summarize', async () => {
         if (!validIds.has(result.article_id)) continue;
 
         if (result.scope === 'irrelevant') {
-          await db.from('news_articles').update({ status: 'skipped', scope: 'irrelevant' }).eq('id', result.article_id);
+          const { error: skipError } = await db.from('news_articles').update({ status: 'skipped', scope: 'irrelevant' }).eq('id', result.article_id);
+          throwIfWriteFailed(skipError, 'Marking article skipped');
           processed += 1;
           continue;
         }
 
-        await db.from('article_summaries').upsert({
+        const { error: summaryError } = await db.from('article_summaries').upsert({
           article_id: result.article_id,
           summary: result.summary,
           sentiment: result.sentiment,
@@ -68,16 +70,21 @@ const handler = createJobRoute('summarize', async () => {
           key_points: result.key_points,
           model,
         });
+        throwIfWriteFailed(summaryError, 'Saving summary');
 
         const extraLinks = result.stocks
           .map((symbol) => stockIdBySymbol.get(symbol))
           .filter((stockId): stockId is number => stockId !== undefined)
           .map((stockId) => ({ article_id: result.article_id, stock_id: stockId, match_type: 'llm', relevance: LLM_STOCK_RELEVANCE }));
         if (extraLinks.length > 0) {
-          await db.from('article_stock_links').upsert(extraLinks, { onConflict: 'article_id,stock_id', ignoreDuplicates: true });
+          const { error: extraLinkError } = await db
+            .from('article_stock_links')
+            .upsert(extraLinks, { onConflict: 'article_id,stock_id', ignoreDuplicates: true });
+          throwIfWriteFailed(extraLinkError, 'Saving extra article links');
         }
 
-        await db.from('news_articles').update({ status: 'summarized', scope: result.scope }).eq('id', result.article_id);
+        const { error: statusError } = await db.from('news_articles').update({ status: 'summarized', scope: result.scope }).eq('id', result.article_id);
+        throwIfWriteFailed(statusError, 'Marking article summarized');
         processed += 1;
       }
     } catch (error) {

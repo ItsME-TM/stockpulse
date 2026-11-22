@@ -3,6 +3,7 @@ import { getServiceClient } from '@/lib/db/server';
 import { getTrackedStockIds } from '@/lib/db/tracked';
 import { refreshIndicators } from '@/lib/indicators/store';
 import { todaySLT } from '@/lib/dates';
+import { throwIfWriteFailed } from '@/lib/db/write';
 import { fetchAllSecurities, fetchIndices, fetchPriceHistory, fetchTradeSummary } from '@/lib/sources/cse';
 
 export const maxDuration = 60;
@@ -35,7 +36,7 @@ const handler = createJobRoute(
       .filter((entry) => entry.stockId && entry.trade.close !== null && idBySymbol.has(entry.trade.symbol))
       .map(({ trade, stockId }) => ({
         stock_id: stockId,
-        trade_date: today,
+        trade_date: trade.tradeDate ?? today,
         open: trade.open,
         high: trade.high,
         low: trade.low,
@@ -44,19 +45,23 @@ const handler = createJobRoute(
         turnover: trade.turnover,
         trades: trade.trades,
       }));
-    if (priceRows.length > 0) await db.from('price_daily').upsert(priceRows);
+    if (priceRows.length > 0) {
+      const { error: pricesError } = await db.from('price_daily').upsert(priceRows);
+      throwIfWriteFailed(pricesError, 'Saving prices');
+    }
 
     const indices = await fetchIndices();
     if (indices.length > 0) {
-      await db.from('index_daily').upsert(
+      const { error: indicesError } = await db.from('index_daily').upsert(
         indices.map((point) => ({
           index_code: point.indexCode,
-          trade_date: today,
+          trade_date: point.tradeDate ?? today,
           value: point.value,
           change_pct: point.changePct,
           turnover: point.turnover,
         })),
       );
+      throwIfWriteFailed(indicesError, 'Saving indices');
     }
 
     const indicatorCount = await refreshIndicators(trackedIds);
@@ -73,8 +78,7 @@ async function runBackfill(trackedIds: number[]) {
     const { error: stocksError } = await db
       .from('stocks')
       .upsert(securities.map((security) => ({ id: security.id, symbol: security.symbol, name: security.name })));
-    // Without this check a bad key or a policy problem looks like success and the stocks table stays empty.
-    if (stocksError) throw new Error(`Saving stocks failed: ${stocksError.message}`);
+    throwIfWriteFailed(stocksError, 'Saving stocks');
   }
 
   // A stock still needs history when it has no price rows yet.
@@ -99,7 +103,7 @@ async function runBackfill(trackedIds: number[]) {
         volume: point.volume,
       })),
     );
-    if (historyError) throw new Error(`Saving price history failed: ${historyError.message}`);
+    throwIfWriteFailed(historyError, 'Saving price history');
   }
   await refreshIndicators(batch);
   return { processed: batch.length, remaining: Math.max(0, needing.length - batch.length), note: `${securities.length} securities synced` };

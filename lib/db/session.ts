@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 
 // Per-request client that acts as the signed-in user (RLS applies).
 export async function getSessionClient() {
@@ -18,8 +19,10 @@ export async function getSessionClient() {
   });
 }
 
-export async function getCurrentUser() {
+// cache(): the layout and the page both call this during one page render. Each call is a network
+// round trip to Supabase, so sharing one result per request makes every page noticeably faster.
+export const getCurrentUser = cache(async () => {
   const client = await getSessionClient();
   const { data } = await client.auth.getUser();
   return { client, user: data.user };
-}
+});

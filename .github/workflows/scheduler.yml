@@ -14,32 +14,69 @@ on:
     - cron: '15 11 * * 1-5'  # 16:45 SLT  post-close brief + evaluate
     - cron: '30 11 * * 1-5'  # 17:00 SLT  evening digest
     - cron: '30 4 * * 6'     # Sat 10:00 SLT cleanup
+  # Manual "Run workflow" button in the Actions tab, with a dropdown.
   workflow_dispatch:
     inputs:
       job:
-        description: 'Single job route to run (e.g. market-data)'
-        required: true
+        description: 'What to run'
+        type: choice
+        default: full-day
+        options:
+          - full-day
+          - news-pipeline
+          - backfill
+          - market-data
+          - scrape-news
+          - link-news
+          - summarize
+          - market-brief
+          - analyze-stocks
+          - evaluate
+          - notify
+          - cleanup
 
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       APP_URL: ${{ secrets.APP_URL }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Run jobs for this schedule
+      - name: Run manual choice
+        if: github.event_name == 'workflow_dispatch'
         env:
-          SCHEDULE: ${{ github.event.schedule }}
-          MANUAL_JOB: ${{ github.event.inputs.job }}
+          CHOICE: ${{ github.event.inputs.job }}
+          EXTRA_QUERY: force=1 # manual runs also work on weekends and holidays
         run: |
           chmod +x scripts/call-job.sh
-          if [ -n "$MANUAL_JOB" ]; then
-            scripts/call-job.sh "$MANUAL_JOB"
-            exit 0
-          fi
+          case "$CHOICE" in
+            full-day)
+              # Same order as a normal trading day; notify last, so the Telegram digest means "all done".
+              scripts/call-job.sh market-data
+              scripts/call-job.sh scrape-news
+              scripts/call-job.sh link-news
+              scripts/call-job.sh summarize
+              scripts/call-job.sh market-brief
+              scripts/call-job.sh analyze-stocks
+              scripts/call-job.sh evaluate
+              scripts/call-job.sh notify ;;
+            news-pipeline)
+              scripts/call-job.sh scrape-news
+              scripts/call-job.sh link-news
+              scripts/call-job.sh summarize ;;
+            backfill) scripts/call-job.sh market-data "backfill=1" ;;
+            *)        scripts/call-job.sh "$CHOICE" ;;
+          esac
+
+      - name: Run jobs for this schedule
+        if: github.event_name == 'schedule'
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          chmod +x scripts/call-job.sh
           case "$SCHEDULE" in
             "0 2 * * 1-5"|"0 10 * * 1-5")
               scripts/call-job.sh scrape-news
@@ -56,3 +93,20 @@ jobs:
             "30 4 * * 6")    scripts/call-job.sh cleanup ;;
             *) echo "No job mapped to schedule: $SCHEDULE"; exit 1 ;;
           esac
+
+      # Optional: needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID repository secrets; skipped quietly without them.
+      - name: Telegram alert on failure
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WHAT: ${{ github.event.inputs.job || github.event.schedule }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram secrets not set; skipping alert"
+            exit 0
+          fi
+          curl -sS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=StockPulse job failed (${WHAT}). Details: ${RUN_URL}" > /dev/null

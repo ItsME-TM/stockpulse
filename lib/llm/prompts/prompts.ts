@@ -20,6 +20,8 @@ Reply with a JSON object: {"results": [ ... ]} with one element per stock:
 If the stock is not held, action_for_holder should say so briefly. Keep each text field under 400 characters.`;
 
 export const BRIEF_SYSTEM = `You are a market strategist for the Colombo Stock Exchange. ${GUARDRAILS}
+"date" is today; "last_trading_date" is the session the index figures belong to. Refer to market moves by last_trading_date
+(the market is closed on weekends and holidays, so it can be earlier than today).
 Reply with a JSON object:
 {"headline": string, "summary": string (4-6 sentences), "mood": "bullish|neutral|bearish",
  "drivers": [{"factor": string, "effect": "+|-|0"}], "sectors_to_watch": [string]}`;

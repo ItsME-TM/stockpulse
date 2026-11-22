@@ -1,6 +1,7 @@
 // CSE adapter. cse.lk has no official API; these are the undocumented endpoints the website uses.
 // Everything that touches them lives in this file, so when CSE changes something we fix it here only.
 import { politeFetch } from '@/lib/scraping/fetcher';
+import { todaySLT } from '@/lib/dates';
 
 const CSE_BASE_URL = 'https://www.cse.lk/api/';
 const CSE_HEADERS = {
@@ -18,6 +19,7 @@ export interface CseSecurity {
 
 export interface CseDailyTrade {
   stockId: number | null;
+  tradeDate: string | null; // YYYY-MM-DD (SLT) of the last trade, so weekend runs keep Friday's date
   symbol: string;
   name: string;
   open: number | null;
@@ -31,6 +33,7 @@ export interface CseDailyTrade {
 
 export interface CseIndexPoint {
   indexCode: 'ASPI' | 'SPSL20';
+  tradeDate: string | null; // YYYY-MM-DD (SLT) from CSE's timestamp
   value: number;
   changePct: number | null;
   turnover: number | null;
@@ -81,6 +84,14 @@ function toNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+// CSE timestamps are epoch milliseconds. Convert in Sri Lanka time: in UTC a Colombo-midnight
+// timestamp falls on the previous day.
+function toSltDate(value: unknown): string | null {
+  const milliseconds = toNumber(value);
+  if (milliseconds === null || milliseconds <= 0) return null;
+  return todaySLT(new Date(milliseconds));
+}
+
 function pick(record: Json, keys: string[]): unknown {
   for (const key of keys) {
     if (record[key] !== undefined && record[key] !== null) return record[key];
@@ -115,6 +126,7 @@ export async function fetchTradeSummary(): Promise<CseDailyTrade[]> {
   const json = await csePost('tradeSummary');
   return firstArray(json).map((row) => ({
     stockId: toNumber(pick(row, ['id', 'securityId', 'stockId'])),
+    tradeDate: toSltDate(pick(row, ['lastTradedTime'])),
     symbol: String(pick(row, ['symbol']) ?? ''),
     name: String(pick(row, ['name']) ?? ''),
     open: toNumber(pick(row, ['open', 'openPrice'])),
@@ -133,6 +145,7 @@ async function fetchIndex(endpoint: string, indexCode: CseIndexPoint['indexCode'
   if (value === null) return null;
   return {
     indexCode,
+    tradeDate: toSltDate(pick(json, ['timestamp'])),
     value,
     changePct: toNumber(pick(json, ['percentage', 'changePercentage', 'percentageChange'])),
     turnover: toNumber(pick(json, ['turnover'])),
@@ -157,7 +170,7 @@ export async function fetchPriceHistory(stockId: number, period = 5): Promise<Cs
       const close = toNumber(pick(row, ['p', 'close', 'price']));
       if (timestamp === null || close === null) return null;
       return {
-        date: new Date(timestamp).toISOString().slice(0, 10),
+        date: todaySLT(new Date(timestamp)),
         open: toNumber(pick(row, ['o', 'open'])),
         high: toNumber(pick(row, ['h', 'high'])),
         low: toNumber(pick(row, ['l', 'low'])),

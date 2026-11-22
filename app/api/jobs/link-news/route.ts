@@ -1,5 +1,6 @@
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
+import { throwIfWriteFailed } from '@/lib/db/write';
 import { getTrackedStocks } from '@/lib/db/tracked';
 import { looksLikeMarketNews, matchStocks } from '@/lib/matching/matcher';
 import { extractArticleText } from '@/lib/scraping/extract';
@@ -29,7 +30,8 @@ const handler = createJobRoute('link-news', async () => {
     const isMarket = looksLikeMarketNews(article.title, article.body_text);
 
     if (matches.length === 0 && !isMarket) {
-      await db.from('news_articles').update({ status: 'skipped', scope: 'irrelevant' }).eq('id', article.id);
+      const { error: skipError } = await db.from('news_articles').update({ status: 'skipped', scope: 'irrelevant' }).eq('id', article.id);
+      throwIfWriteFailed(skipError, 'Marking article skipped');
       processed += 1;
       continue;
     }
@@ -42,7 +44,7 @@ const handler = createJobRoute('link-news', async () => {
     }
 
     if (matches.length > 0) {
-      await db.from('article_stock_links').upsert(
+      const { error: linkError } = await db.from('article_stock_links').upsert(
         matches.map((match) => ({
           article_id: article.id,
           stock_id: match.stockId,
@@ -50,12 +52,14 @@ const handler = createJobRoute('link-news', async () => {
           relevance: match.relevance,
         })),
       );
+      throwIfWriteFailed(linkError, 'Saving article links');
     }
 
-    await db
+    const { error: statusError } = await db
       .from('news_articles')
       .update({ status: 'linked', scope: matches.length > 0 ? 'company' : 'market', body_text: bodyText })
       .eq('id', article.id);
+    throwIfWriteFailed(statusError, 'Marking article linked');
     processed += 1;
   }
 

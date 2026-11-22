@@ -14,21 +14,21 @@ const SPARKLINE_DAYS = 30;
 export default async function DashboardPage() {
   const { client } = await getCurrentUser();
 
-  const [{ data: brief }, { data: indexRows }, { data: holdings }] = await Promise.all([
+  // Everything that does not depend on the holdings runs in the first parallel batch.
+  const [{ data: brief }, { data: indexRows }, { data: holdings }, { data: news }] = await Promise.all([
     client.from('market_brief').select('*').order('brief_date', { ascending: false }).limit(1).maybeSingle(),
     client.from('index_daily').select('index_code, trade_date, value, change_pct').order('trade_date', { ascending: false }).limit(SPARKLINE_DAYS * 2),
     client.from('holdings').select('quantity, avg_cost, stock_id, stocks(symbol, name)'),
+    client
+      .from('news_articles')
+      .select('id, title, url, source, published_at, article_summaries!inner(summary, sentiment, impact)')
+      .gte('published_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
+      .order('published_at', { ascending: false })
+      .limit(TOP_NEWS_COUNT),
   ]);
 
   const stockIds = (holdings ?? []).map((holding) => holding.stock_id as number);
   const [{ latest, previous }, closes] = await Promise.all([getLatestAnalyses(client, stockIds), getLastCloses(client, stockIds)]);
-
-  const { data: news } = await client
-    .from('news_articles')
-    .select('id, title, url, source, published_at, article_summaries!inner(summary, sentiment, impact)')
-    .gte('published_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
-    .order('published_at', { ascending: false })
-    .limit(TOP_NEWS_COUNT);
 
   let portfolioValue = 0;
   let portfolioCost = 0;

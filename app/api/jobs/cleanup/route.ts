@@ -1,5 +1,6 @@
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
+import { throwIfWriteFailed } from '@/lib/db/write';
 
 const RETENTION_DAYS = 90;
 const ROW_BATCH = 1000;
@@ -12,7 +13,10 @@ const handler = createJobRoute('cleanup', async () => {
 
   const { data: old } = await db.from('news_articles').select('id').lt('fetched_at', cutoff).not('body_text', 'is', null).limit(ROW_BATCH);
   const ids = (old ?? []).map((row) => row.id);
-  if (ids.length > 0) await db.from('news_articles').update({ body_text: null }).in('id', ids);
+  if (ids.length > 0) {
+    const { error } = await db.from('news_articles').update({ body_text: null }).in('id', ids);
+    throwIfWriteFailed(error, 'Clearing old article text');
+  }
 
   return { processed: ids.length, remaining: ids.length === ROW_BATCH ? 1 : 0 };
 });

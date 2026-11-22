@@ -19,6 +19,13 @@ function defaultAliases(name: string, symbol: string): string[] {
   return Array.from(new Set([shortName, firstTwoWords, symbol.split('.')[0]].filter((alias) => alias.length >= 3)));
 }
 
+interface StockRow {
+  id: number;
+  symbol: string;
+  name: string;
+  aliases: string[] | null;
+}
+
 // Accepts "JKH" or "JKH.N0000". Fills in news-matching aliases the first time a stock is tracked.
 async function resolveStock(symbolInput: string) {
   const db = getServiceClient();
@@ -71,22 +78,47 @@ export async function importCsv(formData: FormData) {
   const text = file instanceof File && file.size > 0 ? await file.text() : pasted;
 
   const { holdings, errors } = parseHoldingsCsv(text);
-  const unknown: string[] = [];
-  let imported = 0;
 
+  // One query for the whole stock list (a few hundred rows) instead of two queries per CSV row:
+  // each Supabase round trip is slow, so 21 rows used to take about a minute.
+  const db = getServiceClient();
+  const { data: allStocks } = await db.from('stocks').select('id, symbol, name, aliases');
+  const stockBySymbol = new Map<string, StockRow>();
+  for (const stock of allStocks ?? []) {
+    stockBySymbol.set(stock.symbol, stock);
+    const baseSymbol = stock.symbol.split('.')[0];
+    if (!stockBySymbol.has(baseSymbol)) stockBySymbol.set(baseSymbol, stock); // "JKH" finds "JKH.N0000"
+  }
+
+  const unknown: string[] = [];
+  // Keyed by stock: a single upsert fails if the same stock appears twice, so the last CSV row wins.
+  const rowByStockId = new Map<number, { user_id: string; stock_id: number; quantity: number; avg_cost: number }>();
+  const stocksNeedingAliases = new Map<number, StockRow>();
   for (const holding of holdings) {
-    const stock = await resolveStock(holding.symbol);
+    const stock = stockBySymbol.get(holding.symbol);
     if (!stock) {
       unknown.push(holding.symbol);
       continue;
     }
-    const { error } = await client
-      .from('holdings')
-      .upsert({ user_id: user.id, stock_id: stock.id, quantity: holding.quantity, avg_cost: holding.avgCost }, { onConflict: 'user_id,stock_id' });
-    if (!error) imported += 1;
+    rowByStockId.set(stock.id, { user_id: user.id, stock_id: stock.id, quantity: holding.quantity, avg_cost: holding.avgCost });
+    if (!stock.aliases || stock.aliases.length === 0) stocksNeedingAliases.set(stock.id, stock);
   }
+  const rowsToSave = Array.from(rowByStockId.values());
 
+  let imported = 0;
   const problems = [...errors, ...unknown.map((symbol) => `Unknown symbol ${symbol}`)];
+  if (rowsToSave.length > 0) {
+    const { error } = await client.from('holdings').upsert(rowsToSave, { onConflict: 'user_id,stock_id' });
+    if (error) {
+      problems.unshift(`Saving holdings failed: ${error.message}`);
+    } else {
+      imported = rowsToSave.length;
+    }
+  }
+  await Promise.all(
+    Array.from(stocksNeedingAliases.values()).map((stock) => db.from('stocks').update({ aliases: defaultAliases(stock.name, stock.symbol) }).eq('id', stock.id)),
+  );
+
   revalidatePath('/portfolio');
   redirect(`/portfolio?imported=${imported}` + (problems.length > 0 ? `&error=${encodeURIComponent(problems.slice(0, 5).join('; '))}` : ''));
 }

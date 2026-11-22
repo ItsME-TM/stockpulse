@@ -1,0 +1,96 @@
+import { createJobRoute } from '@/lib/jobs/runner';
+import { getServiceClient } from '@/lib/db/server';
+import { addDays, todaySLT } from '@/lib/dates';
+import { askJson } from '@/lib/llm/openrouter';
+import { BRIEF_SYSTEM } from '@/lib/llm/prompts/prompts';
+import { marketBriefSchema } from '@/lib/llm/schemas';
+
+export const maxDuration = 60;
+
+const MOOD_BASE: Record<string, number> = { bullish: 0.5, neutral: 0, bearish: -0.5 };
+const MAX_INDEX_NUDGE = 0.3;
+const MARKET_NEWS_DAYS = 3;
+const MAX_MARKET_ITEMS = 12;
+
+async function loadBreadth(): Promise<{ advancers: number; decliners: number; unchanged: number } | null> {
+  const db = getServiceClient();
+  const { data: dates } = await db.from('price_daily').select('trade_date').order('trade_date', { ascending: false }).limit(1);
+  const latestDate = dates?.[0]?.trade_date;
+  if (!latestDate) return null;
+  const { data: prior } = await db.from('price_daily').select('trade_date').lt('trade_date', latestDate).order('trade_date', { ascending: false }).limit(1);
+  const priorDate = prior?.[0]?.trade_date;
+  if (!priorDate) return null;
+
+  const { data: rows } = await db.from('price_daily').select('stock_id, trade_date, close').in('trade_date', [latestDate, priorDate]);
+  const latest = new Map<number, number>();
+  const earlier = new Map<number, number>();
+  for (const row of rows ?? []) {
+    (row.trade_date === latestDate ? latest : earlier).set(row.stock_id, Number(row.close));
+  }
+  let advancers = 0;
+  let decliners = 0;
+  let unchanged = 0;
+  for (const [stockId, close] of latest) {
+    const before = earlier.get(stockId);
+    if (before === undefined) continue;
+    if (close > before) advancers += 1;
+    else if (close < before) decliners += 1;
+    else unchanged += 1;
+  }
+  return { advancers, decliners, unchanged };
+}
+
+// ?mode=pre : "what to expect today" before the open. Default: post-close brief.
+const handler = createJobRoute('market-brief', async (request) => {
+  const db = getServiceClient();
+  const today = todaySLT();
+  const mode = request.nextUrl.searchParams.get('mode') === 'pre' ? 'pre-open' : 'post-close';
+
+  const { data: indexRows } = await db
+    .from('index_daily')
+    .select('index_code, trade_date, value, change_pct, turnover, foreign_net')
+    .order('trade_date', { ascending: false })
+    .limit(10);
+  const breadth = await loadBreadth();
+
+  const since = addDays(today, -MARKET_NEWS_DAYS);
+  const { data: marketNews } = await db
+    .from('news_articles')
+    .select('title, source, published_at, article_summaries!inner(summary, sentiment, impact)')
+    .eq('scope', 'market')
+    .gte('published_at', since)
+    .order('published_at', { ascending: false })
+    .limit(MAX_MARKET_ITEMS);
+
+  const { data: yesterdayBrief } = await db.from('market_brief').select('headline, mood, drivers').lt('brief_date', today).order('brief_date', { ascending: false }).limit(1).maybeSingle();
+
+  const userPrompt = JSON.stringify({
+    mode,
+    date: today,
+    indices_recent: indexRows ?? [],
+    breadth,
+    market_news_last_3_days: marketNews ?? [],
+    previous_brief: yesterdayBrief,
+  });
+
+  const { data, model } = await askJson(BRIEF_SYSTEM, userPrompt, marketBriefSchema);
+
+  const aspiToday = (indexRows ?? []).find((row) => row.index_code === 'ASPI');
+  const nudge = Math.max(-MAX_INDEX_NUDGE, Math.min(MAX_INDEX_NUDGE, Number(aspiToday?.change_pct ?? 0) / 4));
+  const moodScore = Math.round((MOOD_BASE[data.mood] + nudge) * 100) / 100;
+
+  await db.from('market_brief').upsert({
+    brief_date: today,
+    headline: data.headline,
+    summary: data.summary,
+    mood: data.mood,
+    mood_score: Math.max(-1, Math.min(1, moodScore)),
+    drivers: data.drivers,
+    sectors_to_watch: data.sectors_to_watch,
+    model,
+  });
+
+  return { processed: 1, llmCalls: 1, note: mode };
+});
+
+export { handler as GET, handler as POST };

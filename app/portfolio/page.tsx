@@ -1,0 +1,137 @@
+import Link from 'next/link';
+import { getCurrentUser } from '@/lib/db/session';
+import { formatNumber, formatPercent, getLastCloses } from '@/lib/db/queries';
+import { addHolding, addWatch, importCsv, removeHolding, removeWatch } from './actions';
+
+export const dynamic = 'force-dynamic';
+
+export default async function PortfolioPage({ searchParams }: { searchParams: Promise<{ error?: string; imported?: string }> }) {
+  const { error, imported } = await searchParams;
+  const { client } = await getCurrentUser();
+
+  const [{ data: holdings }, { data: watchlist }] = await Promise.all([
+    client.from('holdings').select('id, stock_id, quantity, avg_cost, bought_on, stocks(symbol, name)'),
+    client.from('watchlist').select('stock_id, stocks(symbol, name)'),
+  ]);
+  const closes = await getLastCloses(client, (holdings ?? []).map((holding) => holding.stock_id));
+
+  let totalValue = 0;
+  let totalCost = 0;
+  const rows = (holdings ?? []).map((holding: any) => {
+    const stock = Array.isArray(holding.stocks) ? holding.stocks[0] : holding.stocks;
+    const close = closes.get(holding.stock_id)?.close ?? null;
+    const cost = Number(holding.avg_cost) * Number(holding.quantity);
+    const value = close !== null ? close * Number(holding.quantity) : null;
+    if (value !== null) {
+      totalValue += value;
+      totalCost += cost;
+    }
+    return { holding, stock, close, value, pnlPercent: value !== null ? ((value - cost) / cost) * 100 : null };
+  });
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-bold">Portfolio</h1>
+      {error && <p className="card text-sm text-red-600">{error}</p>}
+      {imported && <p className="card text-sm">Imported {imported} holdings.</p>}
+
+      <section className="card overflow-x-auto">
+        <div className="mb-2 flex justify-between text-sm">
+          <span className="font-semibold">Holdings</span>
+          <span className="muted">
+            Value LKR {formatNumber(totalValue, 0)} · P&amp;L {formatPercent(totalCost ? ((totalValue - totalCost) / totalCost) * 100 : null)}
+          </span>
+        </div>
+        <table className="w-full">
+          <thead>
+            <tr className="text-xs muted">
+              <th className="table-cell">Stock</th>
+              <th className="table-cell">Qty</th>
+              <th className="table-cell">Avg cost</th>
+              <th className="table-cell">Last</th>
+              <th className="table-cell">Value</th>
+              <th className="table-cell">P&amp;L</th>
+              <th className="table-cell" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ holding, stock, close, value, pnlPercent }) => (
+              <tr key={holding.id}>
+                <td className="table-cell">
+                  <Link className="underline" href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}`}>
+                    {stock?.symbol}
+                  </Link>
+                </td>
+                <td className="table-cell">{formatNumber(holding.quantity, 0)}</td>
+                <td className="table-cell">{formatNumber(holding.avg_cost)}</td>
+                <td className="table-cell">{formatNumber(close)}</td>
+                <td className="table-cell">{formatNumber(value, 0)}</td>
+                <td className={`table-cell ${(pnlPercent ?? 0) >= 0 ? 'text-blue-700' : 'text-orange-700'}`}>{formatPercent(pnlPercent)}</td>
+                <td className="table-cell">
+                  <form action={removeHolding}>
+                    <input type="hidden" name="id" value={holding.id} />
+                    <button className="btn" type="submit">
+                      Remove
+                    </button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && <p className="text-sm muted">No holdings yet.</p>}
+      </section>
+
+      <section className="grid gap-4 md:grid-cols-2">
+        <form action={addHolding} className="card space-y-2">
+          <h2 className="font-semibold">Add or update a holding</h2>
+          <input className="input" name="symbol" placeholder="Symbol (JKH or JKH.N0000)" required />
+          <div className="grid grid-cols-2 gap-2">
+            <input className="input" name="quantity" type="number" step="any" placeholder="Quantity" required />
+            <input className="input" name="avg_cost" type="number" step="any" placeholder="Average cost" required />
+          </div>
+          <input className="input" name="bought_on" type="date" />
+          <input className="input" name="notes" placeholder="Notes (optional)" />
+          <button className="btn-primary" type="submit">
+            Save holding
+          </button>
+        </form>
+
+        <form action={importCsv} className="card space-y-2">
+          <h2 className="font-semibold">Import CSV (from ATrad)</h2>
+          <p className="text-xs muted">Needs columns for symbol, quantity and average cost. Existing holdings with the same symbol are updated.</p>
+          <input className="input" name="file" type="file" accept=".csv,text/csv" />
+          <textarea className="input" name="csv_text" rows={4} placeholder="...or paste CSV text here" />
+          <button className="btn-primary" type="submit">
+            Import
+          </button>
+        </form>
+      </section>
+
+      <section className="card">
+        <h2 className="mb-2 font-semibold">Watchlist</h2>
+        <div className="mb-3 flex flex-wrap gap-2">
+          {(watchlist ?? []).map((entry: any) => {
+            const stock = Array.isArray(entry.stocks) ? entry.stocks[0] : entry.stocks;
+            return (
+              <form key={entry.stock_id} action={removeWatch} className="flex items-center gap-1 rounded-full border px-3 py-1 text-sm">
+                <Link href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}`}>{stock?.symbol}</Link>
+                <input type="hidden" name="stock_id" value={entry.stock_id} />
+                <button type="submit" aria-label={`Remove ${stock?.symbol}`} className="muted">
+                  ×
+                </button>
+              </form>
+            );
+          })}
+          {(watchlist ?? []).length === 0 && <span className="text-sm muted">Nothing watched yet.</span>}
+        </div>
+        <form action={addWatch} className="flex gap-2">
+          <input className="input" name="symbol" placeholder="Symbol to watch" required />
+          <button className="btn-primary" type="submit">
+            Add
+          </button>
+        </form>
+      </section>
+    </div>
+  );
+}

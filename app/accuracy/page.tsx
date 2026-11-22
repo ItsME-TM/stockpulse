@@ -1,0 +1,87 @@
+import { getCurrentUser } from '@/lib/db/session';
+import { formatNumber } from '@/lib/db/queries';
+import { confidenceBucket, groupBy, GroupStats, groupStats, OutcomeRow } from '@/lib/scoring/accuracy';
+
+export const dynamic = 'force-dynamic';
+
+function StatsTable({ title, rows }: { title: string; rows: GroupStats[] }) {
+  return (
+    <section className="card overflow-x-auto">
+      <h2 className="mb-2 font-semibold">{title}</h2>
+      <table className="w-full">
+        <thead>
+          <tr className="text-xs muted">
+            <th className="table-cell">Group</th>
+            <th className="table-cell">Signals</th>
+            <th className="table-cell">Hit rate 5d</th>
+            <th className="table-cell">Avg return 5d</th>
+            <th className="table-cell">ASPI 5d</th>
+            <th className="table-cell">Hit rate 20d</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.label}>
+              <td className="table-cell">{row.label}</td>
+              <td className="table-cell">{row.count}</td>
+              <td className="table-cell">{row.hitRate5d !== null ? `${row.hitRate5d}%` : '-'}</td>
+              <td className="table-cell">{formatNumber(row.avgReturn5d)}%</td>
+              <td className="table-cell">{formatNumber(row.avgAspi5d)}%</td>
+              <td className="table-cell">{row.hitRate20d !== null ? `${row.hitRate20d}%` : '-'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+export default async function AccuracyPage() {
+  const { client } = await getCurrentUser();
+  const { data } = await client
+    .from('prediction_outcomes')
+    .select('ret_5d, ret_20d, aspi_ret_5d, hit_5d, hit_20d, stock_analysis(signal, confidence, model, stocks(symbol))');
+
+  const rows: OutcomeRow[] = ((data ?? []) as any[])
+    .map((row) => {
+      const analysis = Array.isArray(row.stock_analysis) ? row.stock_analysis[0] : row.stock_analysis;
+      const stock = analysis ? (Array.isArray(analysis.stocks) ? analysis.stocks[0] : analysis.stocks) : null;
+      if (!analysis) return null;
+      return {
+        signal: analysis.signal,
+        confidence: analysis.confidence,
+        model: analysis.model,
+        symbol: stock?.symbol ?? '?',
+        ret_5d: row.ret_5d,
+        ret_20d: row.ret_20d,
+        aspi_ret_5d: row.aspi_ret_5d,
+        hit_5d: row.hit_5d,
+        hit_20d: row.hit_20d,
+      } as OutcomeRow;
+    })
+    .filter((row): row is OutcomeRow => row !== null);
+
+  const signalOrder = ['STRONG_BUY', 'BUY', 'HOLD', 'SELL', 'STRONG_SELL'];
+  const bySignal = groupBy(rows, (row) => row.signal).sort((a, b) => signalOrder.indexOf(a.label) - signalOrder.indexOf(b.label));
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-bold">Accuracy scorecard</h1>
+      <p className="text-sm muted">
+        Compares each past signal with what the price did afterwards. BUY is a hit if the price rose, SELL if it fell, HOLD if it stayed within 3%. Let the system run for
+        4-6 weeks before trusting these numbers.
+      </p>
+      {rows.length === 0 ? (
+        <p className="card text-sm muted">No evaluated signals yet. The evaluate job scores signals once they are 1, 5 and 20 trading days old.</p>
+      ) : (
+        <>
+          <StatsTable title="Overall" rows={[groupStats('All signals', rows)]} />
+          <StatsTable title="By signal" rows={bySignal} />
+          <StatsTable title="Calibration (do confident signals do better?)" rows={groupBy(rows, (row) => confidenceBucket(row.confidence))} />
+          <StatsTable title="By stock" rows={groupBy(rows, (row) => row.symbol)} />
+          <StatsTable title="By model" rows={groupBy(rows, (row) => row.model ?? 'unknown')} />
+        </>
+      )}
+    </div>
+  );
+}

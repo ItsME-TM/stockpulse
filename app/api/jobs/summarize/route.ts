@@ -1,0 +1,97 @@
+import { createJobRoute } from '@/lib/jobs/runner';
+import { getServiceClient } from '@/lib/db/server';
+import { getTrackedStocks } from '@/lib/db/tracked';
+import { BudgetExhaustedError, askJson } from '@/lib/llm/openrouter';
+import { SUMMARIZER_SYSTEM } from '@/lib/llm/prompts/prompts';
+import { articleSummaryBatchSchema } from '@/lib/llm/schemas';
+
+export const maxDuration = 60;
+
+const ARTICLES_PER_CALL = 10;
+const BATCHES_PER_RUN = 3;
+const BODY_CHARS_FOR_LLM = 1500;
+const LLM_STOCK_RELEVANCE = 0.7;
+
+const handler = createJobRoute('summarize', async () => {
+  const db = getServiceClient();
+  const tracked = await getTrackedStocks();
+  const stockIdBySymbol = new Map(tracked.map((stock) => [stock.symbol, stock.id]));
+  const symbolList = tracked.map((stock) => `${stock.symbol} (${stock.name})`).join('; ');
+
+  let processed = 0;
+  let llmCalls = 0;
+  let note: string | undefined;
+
+  for (let batchIndex = 0; batchIndex < BATCHES_PER_RUN; batchIndex++) {
+    // Official disclosures first, then newest.
+    const { data: articles } = await db
+      .from('news_articles')
+      .select('id, title, source, published_at, body_text')
+      .eq('status', 'linked')
+      .order('source_weight', { ascending: false })
+      .order('published_at', { ascending: false })
+      .limit(ARTICLES_PER_CALL);
+    if (!articles || articles.length === 0) break;
+
+    const userPrompt =
+      `Tracked stocks: ${symbolList || 'none'}\n\nArticles:\n` +
+      JSON.stringify(
+        articles.map((article) => ({
+          article_id: article.id,
+          title: article.title,
+          source: article.source,
+          date: article.published_at,
+          text: (article.body_text ?? '').slice(0, BODY_CHARS_FOR_LLM),
+        })),
+      );
+
+    try {
+      llmCalls += 1;
+      const { data, model } = await askJson(SUMMARIZER_SYSTEM, userPrompt, articleSummaryBatchSchema);
+      const validIds = new Set(articles.map((article) => article.id));
+
+      for (const result of data.results) {
+        if (!validIds.has(result.article_id)) continue;
+
+        if (result.scope === 'irrelevant') {
+          await db.from('news_articles').update({ status: 'skipped', scope: 'irrelevant' }).eq('id', result.article_id);
+          processed += 1;
+          continue;
+        }
+
+        await db.from('article_summaries').upsert({
+          article_id: result.article_id,
+          summary: result.summary,
+          sentiment: result.sentiment,
+          impact: result.impact,
+          horizon: result.horizon,
+          key_points: result.key_points,
+          model,
+        });
+
+        const extraLinks = result.stocks
+          .map((symbol) => stockIdBySymbol.get(symbol))
+          .filter((stockId): stockId is number => stockId !== undefined)
+          .map((stockId) => ({ article_id: result.article_id, stock_id: stockId, match_type: 'llm', relevance: LLM_STOCK_RELEVANCE }));
+        if (extraLinks.length > 0) {
+          await db.from('article_stock_links').upsert(extraLinks, { onConflict: 'article_id,stock_id', ignoreDuplicates: true });
+        }
+
+        await db.from('news_articles').update({ status: 'summarized', scope: result.scope }).eq('id', result.article_id);
+        processed += 1;
+      }
+    } catch (error) {
+      if (error instanceof BudgetExhaustedError) {
+        note = 'LLM budget exhausted; will continue on the next run';
+        break;
+      }
+      note = `LLM batch failed: ${error instanceof Error ? error.message : 'unknown'}`.slice(0, 300);
+      break; // articles stay "linked" and are retried next run
+    }
+  }
+
+  const { count } = await db.from('news_articles').select('id', { count: 'exact', head: true }).eq('status', 'linked');
+  return { processed, remaining: count ?? 0, llmCalls, note };
+});
+
+export { handler as GET, handler as POST };

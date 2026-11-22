@@ -1,0 +1,145 @@
+import { getCurrentUser } from '@/lib/db/session';
+import { formatNumber, formatPercent } from '@/lib/db/queries';
+import { MoodGauge } from '@/components/MoodGauge';
+
+export const dynamic = 'force-dynamic';
+
+const BRIEF_HISTORY_DAYS = 14;
+const MOVERS_COUNT = 8;
+
+interface Mover {
+  symbol: string;
+  name: string;
+  change: number;
+  sector: string | null;
+}
+
+async function loadMovers(client: Awaited<ReturnType<typeof getCurrentUser>>['client']) {
+  const { data: dates } = await client.from('price_daily').select('trade_date').order('trade_date', { ascending: false }).limit(1);
+  const latestDate = dates?.[0]?.trade_date;
+  if (!latestDate) return { movers: [] as Mover[], latestDate: null };
+  const { data: prior } = await client.from('price_daily').select('trade_date').lt('trade_date', latestDate).order('trade_date', { ascending: false }).limit(1);
+  const priorDate = prior?.[0]?.trade_date;
+  if (!priorDate) return { movers: [] as Mover[], latestDate };
+
+  const [{ data: prices }, { data: stocks }] = await Promise.all([
+    client.from('price_daily').select('stock_id, trade_date, close').in('trade_date', [latestDate, priorDate]),
+    client.from('stocks').select('id, symbol, name, sector'),
+  ]);
+  const latest = new Map<number, number>();
+  const earlier = new Map<number, number>();
+  for (const row of prices ?? []) (row.trade_date === latestDate ? latest : earlier).set(row.stock_id, Number(row.close));
+
+  const movers: Mover[] = [];
+  for (const stock of stocks ?? []) {
+    const now = latest.get(stock.id);
+    const before = earlier.get(stock.id);
+    if (now === undefined || !before) continue;
+    movers.push({ symbol: stock.symbol, name: stock.name, sector: stock.sector, change: ((now - before) / before) * 100 });
+  }
+  return { movers, latestDate };
+}
+
+export default async function MarketPage() {
+  const { client } = await getCurrentUser();
+  const [{ data: briefs }, { data: indexRows }, { movers, latestDate }] = await Promise.all([
+    client.from('market_brief').select('*').order('brief_date', { ascending: false }).limit(BRIEF_HISTORY_DAYS),
+    client.from('index_daily').select('*').order('trade_date', { ascending: false }).limit(10),
+    loadMovers(client),
+  ]);
+
+  const gainers = [...movers].sort((a, b) => b.change - a.change).slice(0, MOVERS_COUNT);
+  const losers = [...movers].sort((a, b) => a.change - b.change).slice(0, MOVERS_COUNT);
+
+  // Sector heat map: average daily change per sector (only works when stocks.sector is filled in).
+  const sectorTotals = new Map<string, { sum: number; count: number }>();
+  for (const mover of movers) {
+    if (!mover.sector) continue;
+    const entry = sectorTotals.get(mover.sector) ?? { sum: 0, count: 0 };
+    sectorTotals.set(mover.sector, { sum: entry.sum + mover.change, count: entry.count + 1 });
+  }
+  const sectors = Array.from(sectorTotals, ([sector, { sum, count }]) => ({ sector, average: sum / count })).sort((a, b) => b.average - a.average);
+
+  const moverList = (title: string, list: Mover[]) => (
+    <div className="card">
+      <h3 className="mb-2 font-semibold">{title}</h3>
+      <table className="w-full">
+        <tbody>
+          {list.map((mover) => (
+            <tr key={mover.symbol}>
+              <td className="table-cell">{mover.symbol}</td>
+              <td className="table-cell muted">{mover.name}</td>
+              <td className={`table-cell text-right ${mover.change >= 0 ? 'text-blue-700' : 'text-orange-700'}`}>{formatPercent(mover.change)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-bold">Market</h1>
+
+      <section className="grid gap-4 md:grid-cols-2">
+        {['ASPI', 'SPSL20'].map((code) => {
+          const row = (indexRows ?? []).find((entry) => entry.index_code === code);
+          return (
+            <div key={code} className="card">
+              <div className="font-semibold">{code === 'SPSL20' ? 'S&P SL20' : code}</div>
+              <div className="text-2xl font-bold">{formatNumber(row?.value)}</div>
+              <div className="text-sm muted">
+                {formatPercent(row?.change_pct)} · turnover {formatNumber(row?.turnover, 0)} · foreign net {formatNumber(row?.foreign_net, 0)}
+              </div>
+            </div>
+          );
+        })}
+      </section>
+
+      <section className="grid gap-4 md:grid-cols-2">
+        {moverList(`Top gainers${latestDate ? ` (${latestDate})` : ''}`, gainers)}
+        {moverList('Top losers', losers)}
+      </section>
+
+      {sectors.length > 0 && (
+        <section className="card">
+          <h3 className="mb-2 font-semibold">Sector heat map</h3>
+          <div className="flex flex-wrap gap-2">
+            {sectors.map((entry) => (
+              <span
+                key={entry.sector}
+                className={`rounded px-2 py-1 text-xs font-medium ${entry.average >= 0 ? 'bg-blue-100 text-blue-900' : 'bg-orange-100 text-orange-900'}`}
+              >
+                {entry.sector} {formatPercent(entry.average)}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="space-y-3">
+        <h2 className="font-semibold">Market brief history</h2>
+        {(briefs ?? []).length === 0 && <p className="text-sm muted">No briefs yet.</p>}
+        {(briefs ?? []).map((brief) => (
+          <article key={brief.brief_date} className="card">
+            <div className="text-xs muted">{brief.brief_date}</div>
+            <h3 className="font-semibold">{brief.headline}</h3>
+            <p className="my-2 text-sm muted">{brief.summary}</p>
+            <MoodGauge mood={brief.mood} score={brief.mood_score} />
+            <ul className="mt-3 space-y-1 text-sm">
+              {((brief.drivers as { factor: string; effect: string }[]) ?? []).map((driver, index) => (
+                <li key={index}>
+                  <span className="mr-1 font-mono">{driver.effect}</span>
+                  {driver.factor}
+                </li>
+              ))}
+            </ul>
+            {Array.isArray(brief.sectors_to_watch) && brief.sectors_to_watch.length > 0 && (
+              <p className="mt-2 text-xs muted">Sectors to watch: {(brief.sectors_to_watch as string[]).join(', ')}</p>
+            )}
+          </article>
+        ))}
+      </section>
+    </div>
+  );
+}

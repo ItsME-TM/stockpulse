@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --page: #f6f7f9;
+  --card: #ffffff;
+  --line: #e2e5ea;
+  --ink: #14171c;
+  --muted: #5d6673;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0f1216;
+    --card: #181c22;
+    --line: #2a313b;
+    --ink: #e8ebef;
+    --muted: #9aa4b2;
+  }
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border p-4;
+    background: var(--card);
+    border-color: var(--line);
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .btn {
+    @apply inline-flex items-center rounded-lg border px-3 py-1.5 text-sm font-medium;
+    border-color: var(--line);
+  }
+  .btn-primary {
+    @apply rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700;
+  }
+  .input {
+    @apply w-full rounded-lg border px-3 py-1.5 text-sm;
+    background: var(--card);
+    border-color: var(--line);
+  }
+  .table-cell {
+    @apply px-2 py-1.5 text-left text-sm;
+  }
+}

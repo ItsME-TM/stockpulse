@@ -1,0 +1,14 @@
+const TELEGRAM_MAX_CHARS = 4000;
+
+export function telegramConfigured(): boolean {
+  return Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
+}
+
+export async function sendTelegram(text: string): Promise<void> {
+  const response = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, text: text.slice(0, TELEGRAM_MAX_CHARS) }),
+  });
+  if (!response.ok) throw new Error(`Telegram -> ${response.status}`);
+}

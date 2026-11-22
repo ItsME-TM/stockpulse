@@ -1,0 +1,152 @@
+import { getCurrentUser } from '@/lib/db/session';
+import { dailyBudget } from '@/lib/llm/budget';
+import { todaySLT } from '@/lib/dates';
+import { runJobNow, saveAliases } from './actions';
+
+export const dynamic = 'force-dynamic';
+
+const JOB_BUTTONS = [
+  { job: 'market-data', label: 'Market data' },
+  { job: 'market-data', label: 'Backfill history', query: 'backfill=1' },
+  { job: 'scrape-news', label: 'Scrape news' },
+  { job: 'link-news', label: 'Link news' },
+  { job: 'summarize', label: 'Summarize' },
+  { job: 'analyze-stocks', label: 'Analyze stocks' },
+  { job: 'market-brief', label: 'Market brief' },
+  { job: 'evaluate', label: 'Evaluate' },
+  { job: 'notify', label: 'Notify' },
+];
+const STALE_SOURCE_HOURS = 24;
+
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ message?: string }> }) {
+  const { message } = await searchParams;
+  const { client } = await getCurrentUser();
+
+  const [{ data: runs }, { data: usage }, { data: recentArticles }, { data: holdings }, { data: watchlist }] = await Promise.all([
+    client.from('job_runs').select('*').order('started_at', { ascending: false }).limit(30),
+    client.from('llm_usage').select('calls').eq('day', todaySLT()).maybeSingle(),
+    client.from('news_articles').select('source, fetched_at').order('fetched_at', { ascending: false }).limit(1000),
+    client.from('holdings').select('stock_id'),
+    client.from('watchlist').select('stock_id'),
+  ]);
+
+  const stockIds = Array.from(new Set([...(holdings ?? []), ...(watchlist ?? [])].map((row) => row.stock_id)));
+  const { data: stocks } = stockIds.length > 0 ? await client.from('stocks').select('id, symbol, aliases').in('id', stockIds) : { data: [] };
+
+  // Source health: newest article per source, and how many arrived in the last 24h.
+  const health = new Map<string, { last: string; recent: number }>();
+  const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+  for (const article of recentArticles ?? []) {
+    const entry = health.get(article.source) ?? { last: article.fetched_at, recent: 0 };
+    if (new Date(article.fetched_at).getTime() > dayAgo) entry.recent += 1;
+    health.set(article.source, entry);
+  }
+
+  const used = usage?.calls ?? 0;
+  const budget = dailyBudget();
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-bold">Admin</h1>
+      {message && <p className="card break-words text-sm">{message}</p>}
+
+      <section className="card">
+        <h2 className="mb-1 font-semibold">LLM usage today</h2>
+        <p className="text-sm">
+          {used} / {budget} calls
+        </p>
+        <div className="mt-2 h-2 rounded-full bg-gray-300">
+          <div className="h-2 rounded-full bg-blue-600" style={{ width: `${Math.min(100, (used / budget) * 100)}%` }} />
+        </div>
+      </section>
+
+      <section className="card">
+        <h2 className="mb-2 font-semibold">Run now</h2>
+        <div className="flex flex-wrap gap-2">
+          {JOB_BUTTONS.map((button) => (
+            <form key={button.label} action={runJobNow}>
+              <input type="hidden" name="job" value={button.job} />
+              <input type="hidden" name="query" value={button.query ?? ''} />
+              <button className="btn" type="submit">
+                {button.label}
+              </button>
+            </form>
+          ))}
+        </div>
+        <p className="mt-2 text-xs muted">Manual runs ignore the weekend/holiday skip. Jobs that return remaining &gt; 0 should be run again.</p>
+      </section>
+
+      <section className="card overflow-x-auto">
+        <h2 className="mb-2 font-semibold">Source health</h2>
+        <table className="w-full">
+          <thead>
+            <tr className="text-xs muted">
+              <th className="table-cell">Source</th>
+              <th className="table-cell">Last article fetched</th>
+              <th className="table-cell">Last 24h</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from(health, ([source, entry]) => {
+              const stale = Date.now() - new Date(entry.last).getTime() > STALE_SOURCE_HOURS * 60 * 60 * 1000;
+              return (
+                <tr key={source}>
+                  <td className="table-cell">{source}</td>
+                  <td className="table-cell">{new Date(entry.last).toLocaleString('en-LK')}</td>
+                  <td className={`table-cell ${stale ? 'font-semibold text-orange-700' : ''}`}>{stale ? '0 (stale)' : entry.recent}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {health.size === 0 && <p className="text-sm muted">No articles collected yet.</p>}
+      </section>
+
+      <section className="card overflow-x-auto">
+        <h2 className="mb-2 font-semibold">Job runs</h2>
+        <table className="w-full">
+          <thead>
+            <tr className="text-xs muted">
+              <th className="table-cell">Job</th>
+              <th className="table-cell">Started</th>
+              <th className="table-cell">Status</th>
+              <th className="table-cell">Items</th>
+              <th className="table-cell">LLM</th>
+              <th className="table-cell">Error</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(runs ?? []).map((run) => (
+              <tr key={run.id}>
+                <td className="table-cell">{run.job}</td>
+                <td className="table-cell">{new Date(run.started_at).toLocaleString('en-LK')}</td>
+                <td className="table-cell">{run.status}</td>
+                <td className="table-cell">{run.items_processed ?? '-'}</td>
+                <td className="table-cell">{run.llm_calls ?? '-'}</td>
+                <td className="table-cell max-w-xs truncate text-xs">{run.error}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="card">
+        <h2 className="mb-1 font-semibold">News-matching aliases</h2>
+        <p className="mb-3 text-xs muted">Comma-separated names an article might use for the company. The first alias is also the Google News search term.</p>
+        <div className="space-y-2">
+          {(stocks ?? []).map((stock) => (
+            <form key={stock.id} action={saveAliases} className="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="stock_id" value={stock.id} />
+              <span className="w-32 text-sm font-medium">{stock.symbol}</span>
+              <input className="input max-w-md" name="aliases" defaultValue={(stock.aliases ?? []).join(', ')} />
+              <button className="btn" type="submit">
+                Save
+              </button>
+            </form>
+          ))}
+          {(stocks ?? []).length === 0 && <p className="text-sm muted">Add holdings or watchlist stocks first.</p>}
+        </div>
+      </section>
+    </div>
+  );
+}

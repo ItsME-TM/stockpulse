@@ -1,0 +1,132 @@
+import { createJobRoute } from '@/lib/jobs/runner';
+import { getServiceClient } from '@/lib/db/server';
+import { getTrackedStocks } from '@/lib/db/tracked';
+import { todaySLT } from '@/lib/dates';
+import { dailyBudget } from '@/lib/llm/budget';
+import { BudgetExhaustedError, askJson } from '@/lib/llm/openrouter';
+import { ANALYST_SYSTEM } from '@/lib/llm/prompts/prompts';
+import { StockAnalysisOutput, stockAnalysisBatchSchema } from '@/lib/llm/schemas';
+import { confidence, finalScore, quantScore, signalFromScore } from '@/lib/scoring/scores';
+import { buildStockInputs, StockInputs } from '@/lib/scoring/stock-inputs';
+import { percentChange } from '@/lib/indicators/compute';
+
+export const maxDuration = 60;
+
+const QUANT_ONLY_MODEL = 'quant-only';
+const BIG_BUDGET_THRESHOLD = 500; // after the $10 top-up: one stock per call for better quality
+const STOCKS_PER_CALL_SMALL_BUDGET = 4;
+const BATCHES_PER_RUN = 3;
+const ATR_BAND_MULTIPLIER = 2;
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+async function loadMarketMood(): Promise<number> {
+  const db = getServiceClient();
+  const { data } = await db.from('market_brief').select('mood_score').order('brief_date', { ascending: false }).limit(1).maybeSingle();
+  return Number(data?.mood_score ?? 0);
+}
+
+async function loadAspiReturn20d(): Promise<number | null> {
+  const db = getServiceClient();
+  const { data } = await db.from('index_daily').select('trade_date, value').eq('index_code', 'ASPI').order('trade_date', { ascending: false }).limit(21);
+  const rows = (data ?? []).reverse().map((row) => ({ trade_date: row.trade_date, open: null, high: null, low: null, volume: null, close: Number(row.value) }));
+  return percentChange(rows, 20);
+}
+
+function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisOutput | null, model: string) {
+  const adjustment = llm?.score_adjustment ?? 0;
+  const mood = (inputs.prompt.computed_scores as { market_mood: number }).market_mood;
+  const quant = quantScore(inputs.technical, inputs.news, mood);
+  const final = finalScore(quant, adjustment);
+  const computedConfidence = confidence(final, inputs.coverage, inputs.articlesIn14Days, inputs.dataAgeDays);
+  const blendedConfidence = llm ? Math.min(computedConfidence, round2((computedConfidence + llm.confidence) / 2 + 0.05)) : computedConfidence;
+  const atrBand = inputs.atr14 !== null ? inputs.atr14 * ATR_BAND_MULTIPLIER : null;
+
+  return {
+    stock_id: inputs.stockId,
+    analysis_date: analysisDate,
+    signal: signalFromScore(final), // the signal comes from the score, never straight from the LLM
+    confidence: blendedConfidence,
+    quant_score: round2(quant),
+    final_score: round2(final),
+    news_summary: llm?.news_summary ?? (inputs.articlesIn14Days === 0 ? 'No relevant news in the last 14 days.' : 'LLM summary unavailable; score uses stored article sentiment.'),
+    outlook: llm?.outlook ?? 'Quant-only analysis (LLM budget or model unavailable).',
+    bull_points: llm?.bull_points ?? [],
+    bear_points: llm?.bear_points ?? [],
+    risks: llm?.risks ?? [],
+    action_for_holder: llm?.action_for_holder ?? null,
+    action_for_new_buyer: llm?.action_for_new_buyer ?? null,
+    support: llm?.support ?? (inputs.lastClose !== null && atrBand !== null ? round2(inputs.lastClose - atrBand) : null),
+    resistance: llm?.resistance ?? (inputs.lastClose !== null && atrBand !== null ? round2(inputs.lastClose + atrBand) : null),
+    inputs_snapshot: { ...inputs.prompt, article_ids: inputs.articleIds },
+    model,
+  };
+}
+
+// Hybrid: deterministic quant score first, then a bounded (+-15) LLM adjustment.
+const handler = createJobRoute(
+  'analyze-stocks',
+  async () => {
+    const db = getServiceClient();
+    const today = todaySLT();
+    const tracked = await getTrackedStocks();
+
+    const { data: existing } = await db.from('stock_analysis').select('stock_id, model').eq('analysis_date', today);
+    const doneWithLlm = new Set((existing ?? []).filter((row) => row.model !== QUANT_ONLY_MODEL).map((row) => row.stock_id));
+    const hasQuantOnly = new Set((existing ?? []).filter((row) => row.model === QUANT_ONLY_MODEL).map((row) => row.stock_id));
+    const pending = tracked.filter((stock) => !doneWithLlm.has(stock.id));
+
+    const marketMood = await loadMarketMood();
+    const aspiReturn20d = await loadAspiReturn20d();
+    const stocksPerCall = dailyBudget() >= BIG_BUDGET_THRESHOLD ? 1 : STOCKS_PER_CALL_SMALL_BUDGET;
+
+    let processed = 0;
+    let llmCalls = 0;
+    let note: string | undefined;
+    let budgetStopped = false;
+
+    for (let batchIndex = 0; batchIndex < BATCHES_PER_RUN && !budgetStopped; batchIndex++) {
+      const batchStocks = pending.slice(batchIndex * stocksPerCall, (batchIndex + 1) * stocksPerCall);
+      if (batchStocks.length === 0) break;
+
+      const inputsList: StockInputs[] = [];
+      for (const stock of batchStocks) {
+        const inputs = await buildStockInputs(stock, marketMood, aspiReturn20d);
+        if (inputs.hasPrices) inputsList.push(inputs);
+      }
+      if (inputsList.length === 0) continue;
+
+      let llmResults = new Map<string, StockAnalysisOutput>();
+      let model = QUANT_ONLY_MODEL;
+      try {
+        llmCalls += 1;
+        const reply = await askJson(ANALYST_SYSTEM, JSON.stringify({ stocks: inputsList.map((inputs) => inputs.prompt) }), stockAnalysisBatchSchema);
+        llmResults = new Map(reply.data.results.map((result) => [result.symbol, result]));
+        model = reply.model;
+      } catch (error) {
+        budgetStopped = error instanceof BudgetExhaustedError;
+        note = budgetStopped ? 'LLM budget exhausted: saved quant-only signals' : `LLM failed: ${error instanceof Error ? error.message : 'unknown'}`.slice(0, 300);
+      }
+
+      for (const inputs of inputsList) {
+        const llmResult = llmResults.get(inputs.symbol) ?? null;
+        if (!llmResult && hasQuantOnly.has(inputs.stockId)) continue; // nothing new to save
+        const row = buildRow(inputs, today, llmResult, llmResult ? model : QUANT_ONLY_MODEL);
+        const { error } = await db.from('stock_analysis').upsert(row, { onConflict: 'stock_id,analysis_date' });
+        if (!error) {
+          processed += 1;
+          if (!llmResult) hasQuantOnly.add(inputs.stockId);
+          else doneWithLlm.add(inputs.stockId);
+        }
+      }
+    }
+
+    const remaining = tracked.filter((stock) => !doneWithLlm.has(stock.id)).length;
+    return { processed, remaining, llmCalls, note };
+  },
+  { tradingDayOnly: true },
+);
+
+export { handler as GET, handler as POST };

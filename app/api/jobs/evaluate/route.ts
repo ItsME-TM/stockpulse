@@ -1,0 +1,73 @@
+import { createJobRoute } from '@/lib/jobs/runner';
+import { getServiceClient } from '@/lib/db/server';
+import { addDays, todaySLT } from '@/lib/dates';
+import { isHit } from '@/lib/scoring/scores';
+
+export const maxDuration = 60;
+
+const LOOKBACK_DAYS = 45;
+const HORIZONS = { oneDay: 1, fiveDay: 5, twentyDay: 20 };
+
+interface CloseRow {
+  trade_date: string;
+  close: number;
+}
+
+// Return from the analysis date's close to the close N trading days later (null if not there yet).
+function returnAfter(closes: CloseRow[], analysisDate: string, tradingDays: number): number | null {
+  const startIndex = closes.findIndex((row) => row.trade_date >= analysisDate);
+  if (startIndex === -1) return null;
+  const endRow = closes[startIndex + tradingDays];
+  if (!endRow || !closes[startIndex].close) return null;
+  return Math.round(((endRow.close - closes[startIndex].close) / closes[startIndex].close) * 10000) / 100;
+}
+
+// Scores analyses that are 1, 5 and 20 trading days old. Re-checks until the 20-day result exists.
+const handler = createJobRoute('evaluate', async () => {
+  const db = getServiceClient();
+  const since = addDays(todaySLT(), -LOOKBACK_DAYS);
+
+  const { data: analyses } = await db
+    .from('stock_analysis')
+    .select('id, stock_id, analysis_date, signal, prediction_outcomes(ret_20d)')
+    .gte('analysis_date', since);
+
+  const open = (analyses ?? []).filter((analysis: any) => {
+    const outcome = Array.isArray(analysis.prediction_outcomes) ? analysis.prediction_outcomes[0] : analysis.prediction_outcomes;
+    return !outcome || outcome.ret_20d === null;
+  });
+  if (open.length === 0) return { processed: 0 };
+
+  const stockIds = Array.from(new Set(open.map((analysis: any) => analysis.stock_id)));
+  const closesByStock = new Map<number, CloseRow[]>();
+  for (const stockId of stockIds) {
+    const { data } = await db.from('price_daily').select('trade_date, close').eq('stock_id', stockId).gte('trade_date', since).order('trade_date', { ascending: true });
+    closesByStock.set(stockId as number, (data ?? []).map((row) => ({ trade_date: row.trade_date, close: Number(row.close) })));
+  }
+  const { data: aspiData } = await db.from('index_daily').select('trade_date, value').eq('index_code', 'ASPI').gte('trade_date', since).order('trade_date', { ascending: true });
+  const aspiCloses = (aspiData ?? []).map((row) => ({ trade_date: row.trade_date, close: Number(row.value) }));
+
+  let processed = 0;
+  for (const analysis of open as any[]) {
+    const closes = closesByStock.get(analysis.stock_id) ?? [];
+    const ret1 = returnAfter(closes, analysis.analysis_date, HORIZONS.oneDay);
+    if (ret1 === null) continue; // too early to score anything
+
+    const ret5 = returnAfter(closes, analysis.analysis_date, HORIZONS.fiveDay);
+    const ret20 = returnAfter(closes, analysis.analysis_date, HORIZONS.twentyDay);
+    const { error } = await db.from('prediction_outcomes').upsert({
+      analysis_id: analysis.id,
+      ret_1d: ret1,
+      ret_5d: ret5,
+      ret_20d: ret20,
+      aspi_ret_5d: returnAfter(aspiCloses, analysis.analysis_date, HORIZONS.fiveDay),
+      hit_5d: isHit(analysis.signal, ret5),
+      hit_20d: isHit(analysis.signal, ret20),
+      evaluated_at: new Date().toISOString(),
+    });
+    if (!error) processed += 1;
+  }
+  return { processed };
+});
+
+export { handler as GET, handler as POST };

@@ -1,0 +1,58 @@
+name: StockPulse scheduler
+
+# Times are UTC. Sri Lanka time (SLT) is UTC+5:30. Trading days only (Mon-Fri);
+# the job routes also skip CSE holidays themselves (market_holidays table).
+# GitHub cron can start a few minutes late, which is fine for these jobs.
+on:
+  schedule:
+    - cron: '0 2 * * 1-5'    # 07:30 SLT  news pipeline (overnight news)
+    - cron: '45 2 * * 1-5'   # 08:15 SLT  pre-open market brief
+    - cron: '0 3 * * 1-5'    # 08:30 SLT  morning digest
+    - cron: '45 9 * * 1-5'   # 15:15 SLT  end-of-day prices
+    - cron: '0 10 * * 1-5'   # 15:30 SLT  news pipeline (same-day news)
+    - cron: '30 10 * * 1-5'  # 16:00 SLT  stock analysis
+    - cron: '15 11 * * 1-5'  # 16:45 SLT  post-close brief + evaluate
+    - cron: '30 11 * * 1-5'  # 17:00 SLT  evening digest
+    - cron: '30 4 * * 6'     # Sat 10:00 SLT cleanup
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Single job route to run (e.g. market-data)'
+        required: true
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run jobs for this schedule
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          MANUAL_JOB: ${{ github.event.inputs.job }}
+        run: |
+          chmod +x scripts/call-job.sh
+          if [ -n "$MANUAL_JOB" ]; then
+            scripts/call-job.sh "$MANUAL_JOB"
+            exit 0
+          fi
+          case "$SCHEDULE" in
+            "0 2 * * 1-5"|"0 10 * * 1-5")
+              scripts/call-job.sh scrape-news
+              scripts/call-job.sh link-news
+              scripts/call-job.sh summarize ;;
+            "45 2 * * 1-5")  scripts/call-job.sh market-brief "mode=pre" ;;
+            "0 3 * * 1-5")   scripts/call-job.sh notify "mode=morning" ;;
+            "45 9 * * 1-5")  scripts/call-job.sh market-data ;;
+            "30 10 * * 1-5") scripts/call-job.sh analyze-stocks ;;
+            "15 11 * * 1-5")
+              scripts/call-job.sh market-brief
+              scripts/call-job.sh evaluate ;;
+            "30 11 * * 1-5") scripts/call-job.sh notify ;;
+            "30 4 * * 6")    scripts/call-job.sh cleanup ;;
+            *) echo "No job mapped to schedule: $SCHEDULE"; exit 1 ;;
+          esac

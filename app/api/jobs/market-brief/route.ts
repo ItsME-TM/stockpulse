@@ -3,6 +3,7 @@ import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { addDays, todaySLT } from '@/lib/dates';
 import { askJson } from '@/lib/llm/openrouter';
+import { Deadline } from '@/lib/jobs/deadline';
 import { BRIEF_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { marketBriefSchema } from '@/lib/llm/schemas';
 
@@ -43,6 +44,7 @@ async function loadBreadth(): Promise<{ advancers: number; decliners: number; un
 
 // ?mode=pre : "what to expect today" before the open. Default: post-close brief.
 const handler = createJobRoute('market-brief', async (request) => {
+  const deadline = new Deadline();
   const db = getServiceClient();
   const today = todaySLT();
   const mode = request.nextUrl.searchParams.get('mode') === 'pre' ? 'pre-open' : 'post-close';
@@ -75,7 +77,7 @@ const handler = createJobRoute('market-brief', async (request) => {
     previous_brief: yesterdayBrief,
   });
 
-  const { data, model } = await askJson(BRIEF_SYSTEM, userPrompt, marketBriefSchema);
+  const { data, model } = await askJson(BRIEF_SYSTEM, userPrompt, marketBriefSchema, deadline);
 
   const aspiToday = (indexRows ?? []).find((row) => row.index_code === 'ASPI');
   const nudge = Math.max(-MAX_INDEX_NUDGE, Math.min(MAX_INDEX_NUDGE, Number(aspiToday?.change_pct ?? 0) / 4));

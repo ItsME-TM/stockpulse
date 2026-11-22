@@ -4,6 +4,7 @@ import { getTrackedStocks } from '@/lib/db/tracked';
 import { todaySLT } from '@/lib/dates';
 import { dailyBudget } from '@/lib/llm/budget';
 import { BudgetExhaustedError, askJson } from '@/lib/llm/openrouter';
+import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
 import { ANALYST_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { StockAnalysisOutput, stockAnalysisBatchSchema } from '@/lib/llm/schemas';
 import { confidence, finalScore, quantScore, signalFromScore } from '@/lib/scoring/scores';
@@ -15,7 +16,8 @@ export const maxDuration = 60;
 const QUANT_ONLY_MODEL = 'quant-only';
 const BIG_BUDGET_THRESHOLD = 500; // after the $10 top-up: one stock per call for better quality
 const STOCKS_PER_CALL_SMALL_BUDGET = 4;
-const BATCHES_PER_RUN = 3;
+const MAX_BATCHES_PER_RUN = 6;
+const MIN_TIME_FOR_BATCH_MS = 20_000;
 const ATR_BAND_MULTIPLIER = 2;
 
 function round2(value: number): number {
@@ -69,6 +71,7 @@ function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisO
 const handler = createJobRoute(
   'analyze-stocks',
   async () => {
+    const deadline = new Deadline();
     const db = getServiceClient();
     const today = todaySLT();
     const tracked = await getTrackedStocks();
@@ -87,9 +90,13 @@ const handler = createJobRoute(
     let note: string | undefined;
     let budgetStopped = false;
 
-    for (let batchIndex = 0; batchIndex < BATCHES_PER_RUN && !budgetStopped; batchIndex++) {
+    for (let batchIndex = 0; batchIndex < MAX_BATCHES_PER_RUN && !budgetStopped; batchIndex++) {
       const batchStocks = pending.slice(batchIndex * stocksPerCall, (batchIndex + 1) * stocksPerCall);
       if (batchStocks.length === 0) break;
+      if (!deadline.hasTimeFor(MIN_TIME_FOR_BATCH_MS)) {
+        note = 'time limit reached; the next run continues';
+        break;
+      }
 
       const inputsList: StockInputs[] = [];
       for (const stock of batchStocks) {
@@ -102,10 +109,15 @@ const handler = createJobRoute(
       let model = QUANT_ONLY_MODEL;
       try {
         llmCalls += 1;
-        const reply = await askJson(ANALYST_SYSTEM, JSON.stringify({ stocks: inputsList.map((inputs) => inputs.prompt) }), stockAnalysisBatchSchema);
+        const reply = await askJson(ANALYST_SYSTEM, JSON.stringify({ stocks: inputsList.map((inputs) => inputs.prompt) }), stockAnalysisBatchSchema, deadline);
         llmResults = new Map(reply.data.results.map((result) => [result.symbol, result]));
         model = reply.model;
       } catch (error) {
+        // Out of time: stop without saving quant-only rows; these stocks get a real LLM try next run.
+        if (error instanceof OutOfTimeError) {
+          note = error.message;
+          break;
+        }
         budgetStopped = error instanceof BudgetExhaustedError;
         note = budgetStopped ? 'LLM budget exhausted: saved quant-only signals' : `LLM failed: ${error instanceof Error ? error.message : 'unknown'}`.slice(0, 300);
       }

@@ -43,7 +43,7 @@ jobs:
       APP_URL: ${{ secrets.APP_URL }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5 # v5 runs on Node 24 (v4's Node 20 is deprecated)
 
       - name: Run manual choice
         if: github.event_name == 'workflow_dispatch'

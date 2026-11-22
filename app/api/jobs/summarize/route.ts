@@ -3,17 +3,21 @@ import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { getTrackedStocks } from '@/lib/db/tracked';
 import { BudgetExhaustedError, askJson } from '@/lib/llm/openrouter';
+import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
 import { SUMMARIZER_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { articleSummaryBatchSchema } from '@/lib/llm/schemas';
 
 export const maxDuration = 60;
 
-const ARTICLES_PER_CALL = 10;
-const BATCHES_PER_RUN = 3;
+// Smaller batches = shorter replies = each call finishes well inside the 60s function limit.
+const ARTICLES_PER_CALL = 5;
+const MAX_BATCHES_PER_RUN = 6;
+const MIN_TIME_FOR_BATCH_MS = 20_000;
 const BODY_CHARS_FOR_LLM = 1500;
 const LLM_STOCK_RELEVANCE = 0.7;
 
 const handler = createJobRoute('summarize', async () => {
+  const deadline = new Deadline();
   const db = getServiceClient();
   const tracked = await getTrackedStocks();
   const stockIdBySymbol = new Map(tracked.map((stock) => [stock.symbol, stock.id]));
@@ -23,7 +27,11 @@ const handler = createJobRoute('summarize', async () => {
   let llmCalls = 0;
   let note: string | undefined;
 
-  for (let batchIndex = 0; batchIndex < BATCHES_PER_RUN; batchIndex++) {
+  for (let batchIndex = 0; batchIndex < MAX_BATCHES_PER_RUN; batchIndex++) {
+    if (!deadline.hasTimeFor(MIN_TIME_FOR_BATCH_MS)) {
+      note = 'time limit reached; the next run continues';
+      break;
+    }
     // Official disclosures first, then newest.
     const { data: articles } = await db
       .from('news_articles')
@@ -48,7 +56,7 @@ const handler = createJobRoute('summarize', async () => {
 
     try {
       llmCalls += 1;
-      const { data, model } = await askJson(SUMMARIZER_SYSTEM, userPrompt, articleSummaryBatchSchema);
+      const { data, model } = await askJson(SUMMARIZER_SYSTEM, userPrompt, articleSummaryBatchSchema, deadline);
       const validIds = new Set(articles.map((article) => article.id));
 
       for (const result of data.results) {
@@ -90,6 +98,10 @@ const handler = createJobRoute('summarize', async () => {
     } catch (error) {
       if (error instanceof BudgetExhaustedError) {
         note = 'LLM budget exhausted; will continue on the next run';
+        break;
+      }
+      if (error instanceof OutOfTimeError) {
+        note = error.message;
         break;
       }
       note = `LLM batch failed: ${error instanceof Error ? error.message : 'unknown'}`.slice(0, 300);

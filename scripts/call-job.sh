@@ -8,7 +8,9 @@ set -u
 JOB="$1"
 QUERY="${2:-}"
 EXTRA_QUERY="${EXTRA_QUERY:-}"
-MAX_ROUNDS=8
+MAX_ROUNDS=25              # jobs work in small time-boxed rounds, so big backlogs need many rounds
+MAX_BAD_RESPONSES=2        # e.g. Vercel's FUNCTION_INVOCATION_TIMEOUT page (not JSON)
+MAX_ROUNDS_WITHOUT_PROGRESS=2
 
 if [ -n "$QUERY" ] && [ -n "$EXTRA_QUERY" ]; then
   FULL_QUERY="${QUERY}&${EXTRA_QUERY}"
@@ -16,12 +18,26 @@ else
   FULL_QUERY="${QUERY}${EXTRA_QUERY}"
 fi
 
-for round in $(seq 1 "$MAX_ROUNDS"); do
-  URL="${APP_URL}/api/jobs/${JOB}"
-  if [ -n "$FULL_QUERY" ]; then URL="${URL}?${FULL_QUERY}"; fi
+URL="${APP_URL}/api/jobs/${JOB}"
+if [ -n "$FULL_QUERY" ]; then URL="${URL}?${FULL_QUERY}"; fi
 
-  RESPONSE=$(curl -sS --max-time 90 -H "x-cron-secret: ${CRON_SECRET}" "$URL") || { echo "::error::${JOB} request failed"; exit 1; }
+bad_responses=0
+rounds_without_progress=0
+
+for round in $(seq 1 "$MAX_ROUNDS"); do
+  RESPONSE=$(curl -sS --max-time 90 -H "x-cron-secret: ${CRON_SECRET}" "$URL") || RESPONSE=""
   echo "${JOB} round ${round}: ${RESPONSE}"
+
+  if ! echo "$RESPONSE" | jq -e 'type == "object"' >/dev/null 2>&1; then
+    bad_responses=$((bad_responses + 1))
+    if [ "$bad_responses" -ge "$MAX_BAD_RESPONSES" ]; then
+      echo "::error::${JOB} failed ${bad_responses} times in a row (no JSON response, e.g. a timeout)"
+      exit 1
+    fi
+    sleep 5
+    continue
+  fi
+  bad_responses=0
 
   if echo "$RESPONSE" | jq -e '.error' >/dev/null 2>&1; then
     echo "::error::${JOB} returned an error"
@@ -29,7 +45,19 @@ for round in $(seq 1 "$MAX_ROUNDS"); do
   fi
 
   REMAINING=$(echo "$RESPONSE" | jq -r '.remaining // 0')
+  PROCESSED=$(echo "$RESPONSE" | jq -r '.processed // 0')
   if [ "$REMAINING" = "0" ]; then exit 0; fi
+
+  # Work left but nothing done (e.g. every model failing): stop instead of burning rounds.
+  if [ "$PROCESSED" = "0" ]; then
+    rounds_without_progress=$((rounds_without_progress + 1))
+    if [ "$rounds_without_progress" -ge "$MAX_ROUNDS_WITHOUT_PROGRESS" ]; then
+      echo "${JOB}: no progress for ${rounds_without_progress} rounds (remaining ${REMAINING}); the next scheduled run will continue"
+      exit 0
+    fi
+  else
+    rounds_without_progress=0
+  fi
   sleep 3
 done
 echo "${JOB}: still has remaining work after ${MAX_ROUNDS} rounds; the next run will continue"

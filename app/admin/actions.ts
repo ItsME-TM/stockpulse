@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/db/session';
 import { getServiceClient } from '@/lib/db/server';
 
-const ALLOWED_JOBS = ['market-data', 'scrape-news', 'link-news', 'summarize', 'analyze-stocks', 'market-brief', 'evaluate', 'notify'];
+const ALLOWED_JOBS = ['market-data', 'scrape-news', 'link-news', 'summarize', 'analyze-stocks', 'market-brief', 'evaluate', 'notify', 'cleanup'];
 
 async function requireUser() {
   const { user } = await getCurrentUser();

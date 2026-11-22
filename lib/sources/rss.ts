@@ -16,7 +16,6 @@ export interface FeedSource {
 
 // Start with RSS. Feed URLs can change, so they live in one list and show up in /admin source health.
 export const GENERAL_FEEDS: FeedSource[] = [
-  { key: 'economynext', url: 'https://economynext.com/feed/', weight: 1.0 },
   // Daily FT sector 20 = economy and markets (CBSL, CSE), sector 34 = company/business news.
   { key: 'daily_ft', url: 'https://www.ft.lk/rss/sectors/20', weight: 1.0 },
   { key: 'daily_ft_business', url: 'https://www.ft.lk/rss/sectors/34', weight: 0.8 },

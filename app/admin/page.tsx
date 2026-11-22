@@ -16,6 +16,7 @@ const JOB_BUTTONS = [
   { job: 'market-brief', label: 'Market brief' },
   { job: 'evaluate', label: 'Evaluate' },
   { job: 'notify', label: 'Notify' },
+  { job: 'cleanup', label: 'Cleanup' },
 ];
 const STALE_SOURCE_HOURS = 24;
 

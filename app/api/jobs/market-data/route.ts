@@ -70,7 +70,11 @@ async function runBackfill(trackedIds: number[]) {
 
   const securities = await fetchAllSecurities();
   if (securities.length > 0) {
-    await db.from('stocks').upsert(securities.map((security) => ({ id: security.id, symbol: security.symbol, name: security.name })));
+    const { error: stocksError } = await db
+      .from('stocks')
+      .upsert(securities.map((security) => ({ id: security.id, symbol: security.symbol, name: security.name })));
+    // Without this check a bad key or a policy problem looks like success and the stocks table stays empty.
+    if (stocksError) throw new Error(`Saving stocks failed: ${stocksError.message}`);
   }
 
   // A stock still needs history when it has no price rows yet.
@@ -84,7 +88,7 @@ async function runBackfill(trackedIds: number[]) {
   for (const stockId of batch) {
     const history = await fetchPriceHistory(stockId, BACKFILL_PERIOD_ONE_YEAR);
     if (history.length === 0) continue;
-    await db.from('price_daily').upsert(
+    const { error: historyError } = await db.from('price_daily').upsert(
       history.map((point) => ({
         stock_id: stockId,
         trade_date: point.date,
@@ -95,6 +99,7 @@ async function runBackfill(trackedIds: number[]) {
         volume: point.volume,
       })),
     );
+    if (historyError) throw new Error(`Saving price history failed: ${historyError.message}`);
   }
   await refreshIndicators(batch);
   return { processed: batch.length, remaining: Math.max(0, needing.length - batch.length), note: `${securities.length} securities synced` };

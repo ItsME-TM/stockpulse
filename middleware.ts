@@ -26,5 +26,6 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!api/jobs|_next/static|_next/image|favicon.ico).*)'],
+  // The manifest and icons must load without a login, or the phone can't read them when installing.
+  matcher: ['/((?!api/jobs|_next/static|_next/image|favicon.ico|manifest.webmanifest|icon|apple-icon).*)'],
 };

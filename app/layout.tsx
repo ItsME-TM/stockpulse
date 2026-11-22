@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import './globals.css';
 import { getCurrentUser } from '@/lib/db/session';
@@ -9,6 +9,17 @@ import SubmitButton from '@/components/SubmitButton';
 export const metadata: Metadata = {
   title: 'StockPulse LK',
   description: 'Daily Sri Lankan market news, AI summaries and buy/hold/sell signals for your CSE holdings.',
+  // Lets iPhone's "Add to Home Screen" open it like an app, with its own name and no Safari bars.
+  appleWebApp: { capable: true, title: 'StockPulse', statusBarStyle: 'default' },
+  formatDetection: { telephone: false },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f6f7f9' },
+    { media: '(prefers-color-scheme: dark)', color: '#0f1216' },
+  ],
+  viewportFit: 'cover',
 };
 
 const NAV_LINKS = [
@@ -32,7 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               StockPulse LK
             </Link>
             {user && (
-              <NavLinks links={NAV_LINKS} />
+              <NavLinks links={NAV_LINKS} className="order-last w-full sm:order-none sm:w-auto" />
             )}
             {user && (
               <form action={signOut} className="ml-auto">

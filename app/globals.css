@@ -23,6 +23,9 @@
 body {
   background: var(--page);
   color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+  /* Keeps content clear of the iPhone home bar when installed. */
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 @layer components {
@@ -71,7 +74,8 @@ body {
     animation: fade-in 250ms ease-out both;
   }
   .input {
-    @apply w-full rounded-lg border px-3 py-1.5 text-sm transition duration-150;
+    /* 16px on phones: iOS zooms the page when a smaller input gets focus. */
+    @apply w-full rounded-lg border px-3 py-1.5 text-base transition duration-150 sm:text-sm;
     background: var(--card);
     border-color: var(--line);
   }

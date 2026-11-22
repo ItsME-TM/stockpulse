@@ -13,11 +13,12 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(href + '/');
 }
 
-export default function NavLinks({ links }: { links: NavLink[] }) {
+export default function NavLinks({ links, className = '' }: { links: NavLink[]; className?: string }) {
   const pathname = usePathname();
 
+  // One scrollable row, so six links never wrap into a messy block on a phone.
   return (
-    <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+    <nav className={`flex gap-x-5 overflow-x-auto whitespace-nowrap text-sm ${className}`}>
       {links.map((link) => (
         <Link key={link.href} href={link.href} className={`nav-link ${isActive(pathname, link.href) ? 'nav-link-active' : 'muted'}`}>
           {link.label}

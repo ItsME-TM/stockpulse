@@ -1,11 +1,12 @@
 import { getServiceClient } from '@/lib/db/server';
 import { todaySLT } from '@/lib/dates';
 
-const DEFAULT_DAILY_BUDGET = 45;
+// Hardcoded for now: LLM_DAILY_BUDGET is ignored until the env setup is sorted out.
+// OpenRouter allows ~1,000 free-model calls/day after a $10 credit purchase; 600 leaves a safe margin.
+const DAILY_BUDGET = 600;
 
 export function dailyBudget(): number {
-  const configured = Number(process.env.LLM_DAILY_BUDGET);
-  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_DAILY_BUDGET;
+  return DAILY_BUDGET;
 }
 
 // Takes one call from today's budget. Returns false when the budget is used up (calls are counted

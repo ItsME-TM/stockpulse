@@ -35,18 +35,74 @@ body {
     color: var(--muted);
   }
   .btn {
-    @apply inline-flex items-center rounded-lg border px-3 py-1.5 text-sm font-medium;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium;
+    @apply transition duration-150 ease-out hover:-translate-y-px hover:shadow-sm active:translate-y-0 active:scale-95;
+    @apply disabled:cursor-wait disabled:opacity-60 disabled:hover:translate-y-0 disabled:hover:shadow-none disabled:active:scale-100;
     border-color: var(--line);
   }
+  .btn:hover:not(:disabled) {
+    background: var(--page);
+  }
   .btn-primary {
-    @apply rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white;
+    @apply transition duration-150 ease-out hover:-translate-y-px hover:bg-blue-700 hover:shadow-md active:translate-y-0 active:scale-95;
+    @apply disabled:cursor-wait disabled:opacity-70 disabled:hover:translate-y-0 disabled:hover:shadow-none disabled:active:scale-100;
+  }
+  .btn:focus-visible,
+  .btn-primary:focus-visible,
+  .input:focus-visible {
+    @apply outline-none ring-2 ring-blue-500 ring-offset-1;
+  }
+  .spinner {
+    @apply inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-xl;
+    background: var(--line);
+  }
+  .nav-link {
+    @apply border-b-2 border-transparent pb-0.5 transition-colors duration-150 hover:text-blue-600;
+  }
+  .nav-link-active {
+    @apply border-blue-600 font-semibold;
+    color: var(--ink);
+  }
+  .fade-in {
+    animation: fade-in 250ms ease-out both;
   }
   .input {
-    @apply w-full rounded-lg border px-3 py-1.5 text-sm;
+    @apply w-full rounded-lg border px-3 py-1.5 text-sm transition duration-150;
     background: var(--card);
     border-color: var(--line);
   }
   .table-cell {
     @apply px-2 py-1.5 text-left text-sm;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Respect people who turn animations off in their system settings. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
   }
 }

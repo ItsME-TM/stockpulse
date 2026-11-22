@@ -3,6 +3,8 @@ import Link from 'next/link';
 import './globals.css';
 import { getCurrentUser } from '@/lib/db/session';
 import { signOut } from './login/actions';
+import NavLinks from '@/components/NavLinks';
+import SubmitButton from '@/components/SubmitButton';
 
 export const metadata: Metadata = {
   title: 'StockPulse LK',
@@ -30,24 +32,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               StockPulse LK
             </Link>
             {user && (
-              <nav className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                {NAV_LINKS.map((link) => (
-                  <Link key={link.href} href={link.href} className="muted hover:underline">
-                    {link.label}
-                  </Link>
-                ))}
-              </nav>
+              <NavLinks links={NAV_LINKS} />
             )}
             {user && (
               <form action={signOut} className="ml-auto">
-                <button className="btn" type="submit">
-                  Sign out
-                </button>
+                <SubmitButton pendingLabel="Signing out...">Sign out</SubmitButton>
               </form>
             )}
           </div>
         </header>
-        <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+        <main className="fade-in mx-auto max-w-6xl px-4 py-6">{children}</main>
         <footer className="mx-auto max-w-6xl px-4 pb-8 text-xs muted">
           Signals are AI-generated research aids, not financial advice. Free LLMs can be wrong or hallucinate. Do your own checking; you place
           trades yourself in ATrad.

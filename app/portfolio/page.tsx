@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import SubmitButton from '@/components/SubmitButton';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent, getLastCloses } from '@/lib/db/queries';
 import { addHolding, addWatch, importCsv, removeHolding, removeWatch } from './actions';
@@ -32,8 +33,8 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-bold">Portfolio</h1>
-      {error && <p className="card text-sm text-red-600">{error}</p>}
-      {imported && <p className="card text-sm">Imported {imported} holdings.</p>}
+      {error && <p className="card fade-in text-sm text-red-600">{error}</p>}
+      {imported && <p className="card fade-in text-sm">Imported {imported} holdings.</p>}
 
       <section className="card overflow-x-auto">
         <div className="mb-2 flex justify-between text-sm">
@@ -70,9 +71,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
                 <td className="table-cell">
                   <form action={removeHolding}>
                     <input type="hidden" name="id" value={holding.id} />
-                    <button className="btn" type="submit">
-                      Remove
-                    </button>
+                    <SubmitButton pendingLabel="Removing...">Remove</SubmitButton>
                   </form>
                 </td>
               </tr>
@@ -92,9 +91,9 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
           </div>
           <input className="input" name="bought_on" type="date" />
           <input className="input" name="notes" placeholder="Notes (optional)" />
-          <button className="btn-primary" type="submit">
+          <SubmitButton variant="primary" pendingLabel="Saving...">
             Save holding
-          </button>
+          </SubmitButton>
         </form>
 
         <form action={importCsv} className="card space-y-2">
@@ -102,9 +101,9 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
           <p className="text-xs muted">Needs columns for symbol, quantity and average cost. Existing holdings with the same symbol are updated.</p>
           <input className="input" name="file" type="file" accept=".csv,text/csv" />
           <textarea className="input" name="csv_text" rows={4} placeholder="...or paste CSV text here" />
-          <button className="btn-primary" type="submit">
+          <SubmitButton variant="primary" pendingLabel="Importing...">
             Import
-          </button>
+          </SubmitButton>
         </form>
       </section>
 
@@ -117,9 +116,9 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
               <form key={entry.stock_id} action={removeWatch} className="flex items-center gap-1 rounded-full border px-3 py-1 text-sm">
                 <Link href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}`}>{stock?.symbol}</Link>
                 <input type="hidden" name="stock_id" value={entry.stock_id} />
-                <button type="submit" aria-label={`Remove ${stock?.symbol}`} className="muted">
+                <SubmitButton ariaLabel={`Remove ${stock?.symbol}`} className="!border-0 !px-1 !py-0 muted">
                   ×
-                </button>
+                </SubmitButton>
               </form>
             );
           })}
@@ -127,9 +126,9 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
         </div>
         <form action={addWatch} className="flex gap-2">
           <input className="input" name="symbol" placeholder="Symbol to watch" required />
-          <button className="btn-primary" type="submit">
+          <SubmitButton variant="primary" pendingLabel="Adding...">
             Add
-          </button>
+          </SubmitButton>
         </form>
       </section>
     </div>

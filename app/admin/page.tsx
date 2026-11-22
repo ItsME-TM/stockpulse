@@ -1,3 +1,4 @@
+import SubmitButton from '@/components/SubmitButton';
 import { getCurrentUser } from '@/lib/db/session';
 import { dailyBudget } from '@/lib/llm/budget';
 import { todaySLT } from '@/lib/dates';
@@ -48,7 +49,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-bold">Admin</h1>
-      {message && <p className="card break-words text-sm">{message}</p>}
+      {message && <p className="card fade-in break-words text-sm">{message}</p>}
 
       <section className="card">
         <h2 className="mb-1 font-semibold">LLM usage today</h2>
@@ -67,13 +68,11 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             <form key={button.label} action={runJobNow}>
               <input type="hidden" name="job" value={button.job} />
               <input type="hidden" name="query" value={button.query ?? ''} />
-              <button className="btn" type="submit">
-                {button.label}
-              </button>
+              <SubmitButton pendingLabel={`${button.label}...`}>{button.label}</SubmitButton>
             </form>
           ))}
         </div>
-        <p className="mt-2 text-xs muted">Manual runs ignore the weekend/holiday skip. Jobs that return remaining &gt; 0 should be run again.</p>
+        <p className="mt-2 text-xs muted">Manual runs ignore the weekend/holiday skip. A job can take up to a minute: the button shows a spinner until it finishes. Jobs that return remaining &gt; 0 should be run again.</p>
       </section>
 
       <section className="card overflow-x-auto">
@@ -139,9 +138,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <input type="hidden" name="stock_id" value={stock.id} />
               <span className="w-32 text-sm font-medium">{stock.symbol}</span>
               <input className="input max-w-md" name="aliases" defaultValue={(stock.aliases ?? []).join(', ')} />
-              <button className="btn" type="submit">
-                Save
-              </button>
+              <SubmitButton pendingLabel="Saving...">Save</SubmitButton>
             </form>
           ))}
           {(stocks ?? []).length === 0 && <p className="text-sm muted">Add holdings or watchlist stocks first.</p>}

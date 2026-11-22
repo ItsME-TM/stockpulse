@@ -65,6 +65,16 @@ export async function csePost(endpoint: string, params: Record<string, string> =
   return response.json();
 }
 
+// A few CSE endpoints (allSecurityCode) only accept GET and answer 405 to POST.
+export async function cseGet(endpoint: string): Promise<unknown> {
+  const response = await politeFetch(CSE_BASE_URL + endpoint, {
+    method: 'GET',
+    headers: CSE_HEADERS,
+  });
+  if (!response.ok) throw new Error(`CSE ${endpoint} -> ${response.status}`);
+  return response.json();
+}
+
 function toNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
   const parsed = Number(String(value).replace(/,/g, ''));
@@ -90,7 +100,7 @@ export function firstArray(json: unknown): Json[] {
 }
 
 export async function fetchAllSecurities(): Promise<CseSecurity[]> {
-  const json = await csePost('allSecurityCode');
+  const json = await cseGet('allSecurityCode');
   return firstArray(json)
     .map((row) => ({
       id: Number(pick(row, ['id', 'securityId', 'stockId'])),

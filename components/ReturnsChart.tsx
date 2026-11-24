@@ -1,0 +1,139 @@
+'use client';
+
+import { useState } from 'react';
+
+export interface ReturnsPoint {
+  date: string;
+  portfolioPct: number;
+  aspiPct: number | null;
+  tbillPct: number | null;
+}
+
+// Palette checked with the dataviz validator (light and dark surfaces, colour-blind separation): you, ASPI, T-bill.
+// The T-bill line is also dashed, so the three lines differ by more than colour.
+const SERIES = [
+  { key: 'portfolioPct', label: 'You', color: '#2563eb', dash: undefined },
+  { key: 'aspiPct', label: 'ASPI', color: '#d97706', dash: undefined },
+  { key: 'tbillPct', label: 'T-bill', color: '#0d9488', dash: '6 4' },
+] as const;
+
+type SeriesKey = (typeof SERIES)[number]['key'];
+
+const WIDTH = 640;
+const HEIGHT = 240;
+const PAD_LEFT = 44;
+const PAD_RIGHT = 56; // room for the end labels
+const PAD_Y = 14;
+const GRID_LINES = 4;
+
+function formatPct(value: number | null): string {
+  if (value === null) return '-';
+  const sign = value > 0 ? '+' : '';
+  return `${sign}${value.toFixed(2)}%`;
+}
+
+function valuesOf(points: ReturnsPoint[], key: SeriesKey): (number | null)[] {
+  return points.map((point) => point[key]);
+}
+
+// One % axis for all three lines (they share the same unit and start at 0), crosshair tooltip on hover.
+export default function ReturnsChart({ points }: { points: ReturnsPoint[] }) {
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  if (points.length < 2) return <p className="text-sm muted">The chart appears after the next trading day&apos;s prices arrive.</p>;
+
+  const allValues = SERIES.flatMap((series) => valuesOf(points, series.key)).filter((value): value is number => value !== null);
+  const low = Math.min(0, ...allValues);
+  const high = Math.max(0, ...allValues);
+  const range = high - low || 1;
+  const xFor = (index: number) => PAD_LEFT + (index / (points.length - 1)) * (WIDTH - PAD_LEFT - PAD_RIGHT);
+  const yFor = (value: number) => HEIGHT - PAD_Y - ((value - low) / range) * (HEIGHT - PAD_Y * 2);
+  const gridValues = Array.from({ length: GRID_LINES + 1 }, (_, step) => low + (range * step) / GRID_LINES);
+
+  function linePoints(key: SeriesKey): string {
+    return points
+      .map((point, index) => (point[key] === null ? null : `${xFor(index)},${yFor(point[key] as number)}`))
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  function onMove(event: React.MouseEvent<SVGRectElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - box.left) / box.width) * WIDTH;
+    const ratio = (x - PAD_LEFT) / (WIDTH - PAD_LEFT - PAD_RIGHT);
+    setHoverIndex(Math.max(0, Math.min(points.length - 1, Math.round(ratio * (points.length - 1)))));
+  }
+
+  const hovered = hoverIndex === null ? null : points[hoverIndex];
+  const last = points[points.length - 1];
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-4 text-xs" aria-label="Legend">
+        {SERIES.map((series) => (
+          <span key={series.key} className="flex items-center gap-1.5">
+            <svg width="18" height="6" aria-hidden="true">
+              <line x1="0" y1="3" x2="18" y2="3" stroke={series.color} strokeWidth="2" strokeDasharray={series.dash} />
+            </svg>
+            {series.label}
+          </span>
+        ))}
+      </div>
+      <div className="relative">
+        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-60 w-full" role="img" aria-label="Your return compared with the ASPI and T-bills">
+          {gridValues.map((value) => (
+            <g key={value}>
+              <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={yFor(value)} y2={yFor(value)} stroke="var(--line)" strokeWidth="1" />
+              <text x={PAD_LEFT - 6} y={yFor(value) + 3} textAnchor="end" fontSize="10" fill="var(--muted)">
+                {value.toFixed(1)}%
+              </text>
+            </g>
+          ))}
+          <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={yFor(0)} y2={yFor(0)} stroke="var(--muted)" strokeWidth="1" />
+          {SERIES.map((series) => (
+            <polyline
+              key={series.key}
+              // The draw-in animation works by dashing the line, so a dashed line is shown as is.
+              className={series.dash ? undefined : 'chart-line'}
+              pathLength={series.dash ? undefined : 1}
+              points={linePoints(series.key)}
+              fill="none"
+              stroke={series.color}
+              strokeWidth="2"
+              strokeLinejoin="round"
+              strokeDasharray={series.dash}
+            />
+          ))}
+          {SERIES.map((series) =>
+            last[series.key] === null ? null : (
+              <text key={series.key} x={WIDTH - PAD_RIGHT + 6} y={yFor(last[series.key] as number) + 3} fontSize="10" fill="var(--ink)">
+                {series.label}
+              </text>
+            ),
+          )}
+          {hovered && hoverIndex !== null && (
+            <g>
+              <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={PAD_Y} y2={HEIGHT - PAD_Y} stroke="var(--muted)" strokeWidth="1" />
+              {SERIES.map((series) =>
+                hovered[series.key] === null ? null : (
+                  <circle key={series.key} cx={xFor(hoverIndex)} cy={yFor(hovered[series.key] as number)} r="4" fill={series.color} stroke="var(--card)" strokeWidth="2" />
+                ),
+              )}
+            </g>
+          )}
+          <rect x={PAD_LEFT} y={0} width={WIDTH - PAD_LEFT - PAD_RIGHT} height={HEIGHT} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHoverIndex(null)} />
+        </svg>
+        {hovered && (
+          <div className="card pointer-events-none absolute left-2 top-2 space-y-0.5 p-2 text-xs shadow-md">
+            <div className="font-semibold">{hovered.date}</div>
+            {SERIES.map((series) => (
+              <div key={series.key} className="flex items-center gap-1.5">
+                <span className="inline-block h-2 w-2 rounded-full" style={{ background: series.color }} />
+                {series.label}: {formatPct(hovered[series.key])}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

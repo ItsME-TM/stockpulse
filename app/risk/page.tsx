@@ -1,0 +1,280 @@
+import Link from 'next/link';
+import { getCurrentUser } from '@/lib/db/session';
+import { formatNumber, formatPercent } from '@/lib/db/queries';
+import { loadRiskInputs } from '@/lib/risk/load';
+import { analysePortfolio, LiquidityLevel, MAX_SECTOR_WEIGHT_PCT, MAX_STOCK_WEIGHT_PCT, PortfolioRisk, SHARE_OF_DAILY_VOLUME } from '@/lib/risk/portfolio';
+import { getScenario, MOVE_PCT_BY_STRENGTH, runScenario, ScenarioResult, SCENARIOS } from '@/lib/risk/scenarios';
+
+export const dynamic = 'force-dynamic';
+
+// Colour-blind-safe pair used across the app: blue = good, orange = bad.
+const GOOD_TEXT = 'text-blue-700';
+const BAD_TEXT = 'text-orange-700';
+const EXAMPLE_MARKET_FALL_PCT = -10;
+
+const LIQUIDITY_TEXT: Record<LiquidityLevel, { label: string; style: string }> = {
+  easy: { label: 'Easy to sell', style: 'bg-blue-100 text-blue-900' },
+  ok: { label: 'Fine', style: 'muted border' },
+  slow: { label: 'Slow to sell', style: 'bg-yellow-100 text-yellow-900' },
+  stuck: { label: 'Hard to sell', style: 'bg-orange-100 text-orange-900' },
+  unknown: { label: 'No volume data', style: 'muted border' },
+};
+
+function changeClass(value: number): string {
+  if (value > 0) return GOOD_TEXT;
+  if (value < 0) return BAD_TEXT;
+  return '';
+}
+
+function rupees(value: number): string {
+  const sign = value < 0 ? '-' : '';
+  return `${sign}Rs ${formatNumber(Math.abs(value), 0)}`;
+}
+
+function days(value: number | null): string {
+  if (value === null) return '-';
+  if (value < 1) return 'under 1 day';
+  return `${formatNumber(Math.ceil(value), 0)} days`;
+}
+
+function Bar({ percent, warn }: { percent: number; warn: boolean }) {
+  return (
+    <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: 'var(--line)' }}>
+      <div className={`h-full rounded-full transition-all duration-700 ${warn ? 'bg-orange-500' : 'bg-blue-600'}`} style={{ width: `${Math.min(100, percent)}%` }} />
+    </div>
+  );
+}
+
+function SummaryCard({ title, value, note }: { title: string; value: string; note: string }) {
+  return (
+    <div className="card">
+      <div className="text-xs muted">{title}</div>
+      <div className="text-2xl font-bold">{value}</div>
+      <p className="mt-1 text-xs muted">{note}</p>
+    </div>
+  );
+}
+
+function Summary({ risk }: { risk: PortfolioRisk }) {
+  const beta = risk.beta ?? 1;
+  const exampleMovePct = beta * EXAMPLE_MARKET_FALL_PCT;
+  const effective = risk.effectiveStocks ?? 0;
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <SummaryCard title="Portfolio value" value={rupees(risk.totalValue)} note={`${risk.positions.length} holdings at the latest prices.`} />
+      <SummaryCard
+        title={`If the ASPI falls ${Math.abs(EXAMPLE_MARKET_FALL_PCT)}%`}
+        value={rupees((risk.totalValue * exampleMovePct) / 100)}
+        note={`Beta ${formatNumber(beta)}: about ${formatNumber(Math.abs(exampleMovePct), 1)}% down.${risk.betaAssumedPct > 0 ? ` (Beta unknown for ${formatNumber(risk.betaAssumedPct, 0)}% of the value; taken as 1.)` : ''}`}
+      />
+      <SummaryCard
+        title="Real diversification"
+        value={`${formatNumber(effective, 1)} stocks`}
+        note={`Your ${risk.positions.length} holdings behave like ${formatNumber(effective, 1)} equal-sized ones. Big positions count more.`}
+      />
+      <SummaryCard title="Time to sell everything" value={days(risk.daysToSellAll)} note="Without pushing prices down yourself; the slowest holding decides." />
+    </div>
+  );
+}
+
+function Concentration({ risk }: { risk: PortfolioRisk }) {
+  return (
+    <section className="grid gap-4 md:grid-cols-2">
+      <div className="card space-y-3">
+        <h2 className="font-semibold">By stock</h2>
+        {risk.positions.map((position) => (
+          <div key={position.stockId}>
+            <div className="flex justify-between text-sm">
+              <Link href={`/stocks/${encodeURIComponent(position.symbol)}`} className="font-medium hover:underline">
+                {position.symbol}
+              </Link>
+              <span className="muted">
+                {rupees(position.value)} · {formatNumber(position.weightPct, 1)}%
+              </span>
+            </div>
+            <Bar percent={position.weightPct} warn={position.weightPct > MAX_STOCK_WEIGHT_PCT} />
+          </div>
+        ))}
+        <p className="text-xs muted">Orange = over {MAX_STOCK_WEIGHT_PCT}% in one stock.</p>
+      </div>
+      <div className="card space-y-3">
+        <h2 className="font-semibold">By sector</h2>
+        {risk.sectors.map((sector) => (
+          <div key={sector.sector}>
+            <div className="flex justify-between gap-2 text-sm">
+              <span className="font-medium">{sector.sector}</span>
+              <span className="whitespace-nowrap muted">{formatNumber(sector.weightPct, 1)}%</span>
+            </div>
+            <Bar percent={sector.weightPct} warn={sector.weightPct > MAX_SECTOR_WEIGHT_PCT} />
+            <div className="mt-0.5 text-xs muted">{sector.symbols.join(', ')}</div>
+          </div>
+        ))}
+        <p className="text-xs muted">Orange = over {MAX_SECTOR_WEIGHT_PCT}% in one sector.</p>
+      </div>
+    </section>
+  );
+}
+
+function Liquidity({ risk }: { risk: PortfolioRisk }) {
+  return (
+    <section className="card overflow-x-auto">
+      <h2 className="font-semibold">How easily can you sell?</h2>
+      <p className="mb-2 text-xs muted">
+        Many CSE shares trade very little. Selling more than about {SHARE_OF_DAILY_VOLUME * 100}% of a normal day&apos;s volume tends to push the
+        price down, so this counts the trading days you would need at that pace (30-day average volume).
+      </p>
+      <table className="w-full">
+        <thead>
+          <tr className="text-xs muted">
+            <th className="table-cell">Stock</th>
+            <th className="table-cell text-right">Your shares</th>
+            <th className="table-cell text-right">Avg shares traded / day</th>
+            <th className="table-cell text-right">Days to sell</th>
+            <th className="table-cell" />
+          </tr>
+        </thead>
+        <tbody>
+          {risk.positions.map((position) => (
+            <tr key={position.stockId} className="row-hover">
+              <td className="table-cell font-medium">{position.symbol}</td>
+              <td className="table-cell text-right">{formatNumber(position.quantity, 0)}</td>
+              <td className="table-cell text-right">{formatNumber(position.avgDailyVolume, 0)}</td>
+              <td className="table-cell text-right">{days(position.daysToSell)}</td>
+              <td className="table-cell">
+                <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${LIQUIDITY_TEXT[position.liquidity].style}`} style={{ borderColor: 'var(--line)' }}>
+                  {LIQUIDITY_TEXT[position.liquidity].label}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function ScenarioPicker({ results, selectedKey }: { results: ScenarioResult[]; selectedKey: string }) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      {results.map((result) => {
+        const selected = result.scenario.key === selectedKey;
+        return (
+          <Link
+            key={result.scenario.key}
+            href={`/risk?scenario=${result.scenario.key}#stress`}
+            scroll={false}
+            className={`card card-interactive block p-3 ${selected ? 'ring-2 ring-blue-600' : ''}`}
+          >
+            <div className="text-sm font-medium">{result.scenario.label}</div>
+            <div className={`text-lg font-bold ${changeClass(result.totalChangeRs)}`}>
+              {rupees(result.totalChangeRs)} <span className="text-sm font-medium">({formatPercent(result.totalMovePct)})</span>
+            </div>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+function ScenarioDetail({ result }: { result: ScenarioResult }) {
+  return (
+    <div className="card space-y-3">
+      <div>
+        <h3 className="font-semibold">{result.scenario.label}</h3>
+        <p className="text-sm muted">{result.scenario.description}</p>
+        <p className="mt-1 text-sm">
+          Your portfolio: <span className={`font-semibold ${changeClass(result.totalChangeRs)}`}>{rupees(result.totalChangeRs)}</span> (
+          {formatPercent(result.totalMovePct)}). Market move used: {formatPercent(result.scenario.marketMovePct)}.
+        </p>
+      </div>
+      <ul className="space-y-2">
+        {result.lines.map((line) => (
+          <li key={line.symbol} className="border-t pt-2 text-sm" style={{ borderColor: 'var(--line)' }}>
+            <div className="flex flex-wrap justify-between gap-2">
+              <span className="font-medium">{line.symbol}</span>
+              <span className={`font-semibold ${changeClass(line.changeRs)}`}>
+                {rupees(line.changeRs)} ({formatPercent(line.movePct)})
+              </span>
+            </div>
+            <ul className="mt-1 space-y-0.5 text-xs muted">
+              <li>Market move × its beta: {formatPercent(line.marketPart)}</li>
+              {line.reasons.map((reason) => (
+                <li key={reason.event}>
+                  {reason.event}: <span className={changeClass(reason.movePct)}>{formatPercent(reason.movePct)}</span> ({reason.why})
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export default async function RiskPage({ searchParams }: { searchParams: Promise<{ scenario?: string }> }) {
+  const params = await searchParams;
+  const { client } = await getCurrentUser();
+  const risk = analysePortfolio(await loadRiskInputs(client));
+
+  if (risk.positions.length === 0) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-xl font-bold">Risk</h1>
+        <p className="card text-sm muted">
+          Add your holdings on the{' '}
+          <Link href="/portfolio" className="underline">
+            Portfolio
+          </Link>{' '}
+          page to see how concentrated, how easy to sell and how exposed to the economy your money is.
+        </p>
+      </div>
+    );
+  }
+
+  const selected = getScenario(params.scenario);
+  const results = SCENARIOS.map((scenario) => runScenario(scenario, risk.positions));
+  const selectedResult = results.find((result) => result.scenario.key === selected.key) ?? results[0];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-bold">Risk</h1>
+        <p className="mt-1 text-sm muted">
+          What could go wrong with your portfolio before it happens: how concentrated it is, how easily you could sell, and what common
+          Sri Lankan shocks would do to it.
+        </p>
+      </div>
+
+      <Summary risk={risk} />
+
+      {risk.warnings.length > 0 ? (
+        <section className="card space-y-2 border-orange-300">
+          <h2 className="font-semibold">Worth a look</h2>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {risk.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <p className="card text-sm">No big risk flags: no stock over {MAX_STOCK_WEIGHT_PCT}%, no sector over {MAX_SECTOR_WEIGHT_PCT}%, nothing hard to sell.</p>
+      )}
+
+      <Concentration risk={risk} />
+      <Liquidity risk={risk} />
+
+      <section id="stress" className="space-y-3 scroll-mt-4">
+        <div>
+          <h2 className="font-semibold">Stress tests: what if...?</h2>
+          <p className="text-sm muted">
+            Pick a scenario to see the effect on each holding. Each stock moves by the market move × its beta, plus{' '}
+            {MOVE_PCT_BY_STRENGTH[1]}/{MOVE_PCT_BY_STRENGTH[2]}/{MOVE_PCT_BY_STRENGTH[3]}% for a mild/clear/strong effect on its sector (same
+            sector rules as the Economy section on stock pages). Rough estimates to show where you are exposed, not forecasts.
+          </p>
+        </div>
+        <ScenarioPicker results={results} selectedKey={selectedResult.scenario.key} />
+        <ScenarioDetail result={selectedResult} />
+      </section>
+    </div>
+  );
+}

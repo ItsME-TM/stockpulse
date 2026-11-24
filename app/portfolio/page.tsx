@@ -84,6 +84,13 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
       <section className="grid gap-4 md:grid-cols-2">
         <form action={addHolding} className="card space-y-2">
           <h2 className="font-semibold">Add or update a holding</h2>
+          <p className="text-xs muted">
+            Tracking your return? Record buys and sells on the{' '}
+            <Link href="/performance" className="underline">
+              Performance
+            </Link>{' '}
+            page instead: it updates the holding and keeps your return correct.
+          </p>
           <input className="input" name="symbol" placeholder="Symbol (JKH or JKH.N0000)" required />
           <div className="grid grid-cols-2 gap-2">
             <input className="input" name="quantity" type="number" step="any" placeholder="Quantity" required />

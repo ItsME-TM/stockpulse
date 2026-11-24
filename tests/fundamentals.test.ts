@@ -264,6 +264,13 @@ describe('TradingView ratios', () => {
     expect(filterRows([preference], parseFilters({}))).toEqual([preference]); // no TradingView data at all: hide nothing
   });
 
+  it('shows only my portfolio, including stocks hidden by default', () => {
+    const covered = buildScreenerRow({ ...BASE_SOURCE, ratios: tradingView }, TODAY);
+    const myPreference = buildScreenerRow({ ...BASE_SOURCE, id: 9, symbol: 'AAA.P0000' }, TODAY);
+    const other = buildScreenerRow({ ...BASE_SOURCE, id: 10, ratios: tradingView }, TODAY);
+    expect(filterRows([covered, myPreference, other], parseFilters({ mine: '1' }), new Set([1, 9]))).toEqual([covered, myPreference]);
+  });
+
   it('filters by minimum dividend yield', () => {
     const payer = buildScreenerRow({ ...BASE_SOURCE, id: 8, ratios: tradingView }, TODAY);
     const nonPayer = buildScreenerRow(BASE_SOURCE, TODAY);

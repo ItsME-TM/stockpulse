@@ -51,6 +51,7 @@ function filtersToQuery(filters: ScreenerFilters, overrides: Partial<Record<stri
     minDy: filters.minDy === null ? '' : String(filters.minDy),
     profitable: filters.profitable ? '1' : '',
     all: filters.showAll ? '1' : '',
+    mine: filters.mine ? '1' : '',
     sort: filters.sort,
     dir: filters.dir,
     ...overrides,
@@ -94,7 +95,7 @@ function Cell({ children, className = '' }: { children: React.ReactNode; classNa
   return <td className={`table-cell whitespace-nowrap text-right ${className}`}>{children}</td>;
 }
 
-function RowView({ row }: { row: ScreenerRow }) {
+function RowView({ row, owned }: { row: ScreenerRow; owned: boolean }) {
   const epsNote = row.epsBasis === 'annualised' ? 'Part-year profit scaled up to 12 months (less exact)' : undefined;
   const staleNote = row.stale ? `Latest report read is for ${row.periodEnd}, so earnings figures may be out of date` : undefined;
   return (
@@ -103,6 +104,11 @@ function RowView({ row }: { row: ScreenerRow }) {
         <Link href={`/stocks/${encodeURIComponent(row.symbol)}`} className="font-semibold hover:underline">
           {row.symbol}
         </Link>
+        {owned && (
+          <span className="ml-1.5 rounded-full bg-blue-600 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-white" title="In your portfolio">
+            Yours
+          </span>
+        )}
         <div className="max-w-[14rem] truncate text-xs muted" title={row.name}>
           {row.name}
           {row.sector && row.sector !== UNKNOWN ? ` · ${row.sector}` : ''}
@@ -136,8 +142,10 @@ export default async function ScreenerPage({ searchParams }: { searchParams: Pro
   const { client } = await getCurrentUser();
   const today = todaySLT();
 
-  const allRows = (await loadScreenerSources(client)).map((source) => buildScreenerRow(source, today));
-  const rows = sortRows(filterRows(allRows, filters), filters.sort, filters.dir);
+  const [sources, { data: holdings }] = await Promise.all([loadScreenerSources(client), client.from('holdings').select('stock_id')]);
+  const myStockIds = new Set((holdings ?? []).map((holding) => holding.stock_id as number)); // RLS: only this user's holdings
+  const allRows = sources.map((source) => buildScreenerRow(source, today));
+  const rows = sortRows(filterRows(allRows, filters, myStockIds), filters.sort, filters.dir);
 
   const sectors = Array.from(new Set(allRows.map((row) => row.sector).filter((sector): sector is string => Boolean(sector) && sector !== UNKNOWN))).sort();
   const boards = Array.from(new Set(allRows.map((row) => row.board).filter((board): board is string => Boolean(board) && board !== UNKNOWN))).sort();
@@ -203,6 +211,11 @@ export default async function ScreenerPage({ searchParams }: { searchParams: Pro
           <input type="checkbox" name="profitable" value="1" defaultChecked={filters.profitable} />
           Profitable only (EPS above 0)
         </label>
+        {myStockIds.size > 0 && (
+          <AutoSubmitCheckbox name="mine" defaultChecked={filters.mine}>
+            Only my portfolio ({myStockIds.size} stocks)
+          </AutoSubmitCheckbox>
+        )}
         {hiddenCount > 0 && (
           <AutoSubmitCheckbox name="all" defaultChecked={filters.showAll}>
             Show all CSE securities (+{hiddenCount} preference shares, rights and others not on TradingView)
@@ -245,7 +258,7 @@ export default async function ScreenerPage({ searchParams }: { searchParams: Pro
           </thead>
           <tbody>
             {rows.map((row) => (
-              <RowView key={row.id} row={row} />
+              <RowView key={row.id} row={row} owned={myStockIds.has(row.id)} />
             ))}
           </tbody>
         </table>

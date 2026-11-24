@@ -192,6 +192,7 @@ export interface ScreenerFilters {
   minRoe: number | null;
   minDy: number | null;
   profitable: boolean;
+  mine: boolean; // only the stocks in the signed-in user's portfolio
   showAll: boolean; // also show securities TradingView does not list (preference shares, rights, other share classes ...)
   sort: SortKey;
   dir: 'asc' | 'desc';
@@ -218,6 +219,7 @@ export function parseFilters(params: Record<string, string | undefined>): Screen
     minRoe: numberParam(params.minRoe),
     minDy: numberParam(params.minDy),
     profitable: params.profitable === '1',
+    mine: params.mine === '1',
     showAll: params.all === '1',
     sort,
     dir: params.dir === 'asc' ? 'asc' : 'desc',
@@ -255,9 +257,12 @@ export function hiddenByDefault(rows: ScreenerRow[]): ScreenerRow[] {
   return rows.filter((row) => !row.onTradingView);
 }
 
-export function filterRows(rows: ScreenerRow[], filters: ScreenerFilters): ScreenerRow[] {
-  const hidden = new Set(filters.showAll ? [] : hiddenByDefault(rows).map((row) => row.id));
+// myStockIds: the user's holdings. With "mine", every holding is shown, even a preference share TradingView skips.
+export function filterRows(rows: ScreenerRow[], filters: ScreenerFilters, myStockIds: Set<number> = new Set()): ScreenerRow[] {
+  const showEverything = filters.showAll || filters.mine;
+  const hidden = new Set(showEverything ? [] : hiddenByDefault(rows).map((row) => row.id));
   return rows.filter((row) => {
+    if (filters.mine && !myStockIds.has(row.id)) return false;
     if (hidden.has(row.id)) return false;
     if (!matchesSearch(row, filters.q)) return false;
     if (filters.sector && row.sector !== filters.sector) return false;

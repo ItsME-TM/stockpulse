@@ -1,6 +1,7 @@
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { MoodGauge } from '@/components/MoodGauge';
+import { ForeignFlowCard, MarketDayRow } from '@/components/ForeignFlowCard';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { sectorExposure } from '@/lib/macro/exposure';
 import { eventLabel, SECTOR } from '@/lib/macro/factors';
@@ -8,6 +9,7 @@ import { eventLabel, SECTOR } from '@/lib/macro/factors';
 export const dynamic = 'force-dynamic';
 
 const BRIEF_HISTORY_DAYS = 14;
+const FLOW_DAYS_SHOWN = 20;
 const MOVERS_COUNT = 8;
 
 interface Mover {
@@ -45,11 +47,16 @@ async function loadMovers(client: Awaited<ReturnType<typeof getCurrentUser>>['cl
 
 export default async function MarketPage() {
   const { client } = await getCurrentUser();
-  const [{ data: briefs }, { data: indexRows }, { movers, latestDate }, macroEvents] = await Promise.all([
+  const [{ data: briefs }, { data: indexRows }, { movers, latestDate }, macroEvents, { data: marketDays }] = await Promise.all([
     client.from('market_brief').select('*').order('brief_date', { ascending: false }).limit(BRIEF_HISTORY_DAYS),
     client.from('index_daily').select('*').order('trade_date', { ascending: false }).limit(10),
     loadMovers(client),
     loadRecentMacroEvents(client),
+    client
+      .from('market_daily')
+      .select('trade_date, foreign_net, foreign_purchase, foreign_sales, market_per, market_pbv, market_dy')
+      .order('trade_date', { ascending: false })
+      .limit(FLOW_DAYS_SHOWN),
   ]);
 
   // Which sectors recent economy events help or hurt (strongest first, neutral ones hidden).
@@ -99,12 +106,14 @@ export default async function MarketPage() {
               <div className="font-semibold">{code === 'SPSL20' ? 'S&P SL20' : code}</div>
               <div className="text-2xl font-bold">{formatNumber(row?.value)}</div>
               <div className="text-sm muted">
-                {formatPercent(row?.change_pct)} · turnover {formatNumber(row?.turnover, 0)} · foreign net {formatNumber(row?.foreign_net, 0)}
+                {formatPercent(row?.change_pct)} · turnover {formatNumber(row?.turnover, 0)}
               </div>
             </div>
           );
         })}
       </section>
+
+      <ForeignFlowCard days={(marketDays ?? []) as MarketDayRow[]} />
 
       <section className="grid gap-4 md:grid-cols-2">
         {moverList(`Top gainers${latestDate ? ` (${latestDate})` : ''}`, gainers)}

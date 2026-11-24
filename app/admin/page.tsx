@@ -14,6 +14,7 @@ const JOB_BUTTONS = [
   { job: 'scan-activity', label: 'Scan activity' },
   { job: 'commodities', label: 'World prices' },
   { job: 'ratios', label: 'TradingView ratios' },
+  { job: 'events', label: 'Dividends & AGMs' },
   { job: 'fundamentals', label: 'Stock stats', query: 'stats=1' },
   { job: 'fundamentals', label: 'Read reports' },
   { job: 'scrape-news', label: 'Scrape news' },

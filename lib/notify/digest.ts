@@ -39,6 +39,8 @@ export interface DigestInput {
   watchlist: Explanation[];
   macroEvents: DigestMacroEvent[];
   activity: DigestActivity[];
+  brokenRules?: string[]; // plain sentences, one per breach (lib/rules)
+  comingUp?: { date: string; text: string }[]; // dividends / AGMs in the next few days (lib/events)
 }
 
 const MOOD_ICONS: Record<string, string> = { bullish: '🟢', neutral: '⚪', bearish: '🔴' };
@@ -146,6 +148,10 @@ function activityBlock(activity: DigestActivity[]): string | null {
 export function buildDigestBlocks(input: DigestInput): string[] {
   const blocks: string[] = [briefBlock(input)];
 
+  if (input.brokenRules && input.brokenRules.length > 0) {
+    blocks.push(['📏 Your rules: broken right now', ...input.brokenRules.map((line) => `• ${line}`)].join('\n'));
+  }
+
   const macro = macroBlock(input.macroEvents);
   if (macro) blocks.push(macro);
 
@@ -163,6 +169,10 @@ export function buildDigestBlocks(input: DigestInput): string[] {
 
   const activity = activityBlock(input.activity);
   if (activity) blocks.push(activity);
+
+  if (input.comingUp && input.comingUp.length > 0) {
+    blocks.push(['📅 Coming up for your stocks', ...input.comingUp.map((item) => `• ${item.date}: ${item.text}`)].join('\n'));
+  }
 
   blocks.push(DISCLAIMER);
   return blocks;

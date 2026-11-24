@@ -5,6 +5,7 @@ import { todaySLT } from '@/lib/dates';
 import { loadPerformance, TransactionView } from '@/lib/performance/load';
 import { PerformanceResult } from '@/lib/performance/returns';
 import ReturnsChart from '@/components/ReturnsChart';
+import { JournalSection } from '@/components/performance/JournalSection';
 import SubmitButton from '@/components/SubmitButton';
 import { deleteTrade, recordTrade, restartTracking, saveTbillRate, startTracking } from './actions';
 
@@ -143,7 +144,9 @@ function TradeForm() {
         <input name="price" type="number" step="any" min="0" className="input" placeholder="Price per share (buy/sell)" />
         <input name="fees" type="number" step="any" min="0" className="input" placeholder="Fees in Rs (buy/sell)" />
         <input name="amount" type="number" step="any" min="0" className="input" placeholder="Dividend received, total Rs" />
-        <input name="notes" className="input sm:col-span-2" placeholder="Why? (optional, helps you learn later)" />
+        <input name="target_price" type="number" step="any" min="0" className="input" placeholder="Target price (where you expect it to go)" />
+        <input name="stop_price" type="number" step="any" min="0" className="input" placeholder="Price that proves you wrong" />
+        <input name="notes" className="input sm:col-span-3" placeholder="Why are you buying or selling? (goes into your journal)" />
       </div>
       <SubmitButton variant="primary" pendingLabel="Saving...">
         Save trade
@@ -229,7 +232,7 @@ function History({ transactions }: { transactions: TransactionView[] }) {
 export default async function PerformancePage({ searchParams }: { searchParams: Promise<{ message?: string }> }) {
   const { message } = await searchParams;
   const { client } = await getCurrentUser();
-  const { transactions, tbillRatePct, result } = await loadPerformance(client);
+  const { transactions, tbillRatePct, result, journal } = await loadPerformance(client);
 
   return (
     <div className="space-y-6">
@@ -271,6 +274,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         <TbillForm rate={tbillRatePct} />
       </div>
 
+      {result && <JournalSection entries={journal} />}
       {transactions.length > 0 && <History transactions={transactions} />}
 
       {result && (

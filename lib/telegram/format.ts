@@ -7,6 +7,9 @@ import { PortfolioRisk } from '@/lib/risk/portfolio';
 import { ScenarioResult } from '@/lib/risk/scenarios';
 import { PerformanceResult } from '@/lib/performance/returns';
 import { CommodityTrend, formatPrice, trendWord } from '@/lib/commodities/trend';
+import { RuleCheck } from '@/lib/rules/rules';
+import { CalendarData } from '@/lib/events/load';
+import { PreTradeResult } from '@/lib/risk/pretrade';
 
 const LIST_LIMIT = 10;
 const CLOSE_CALL_POINTS = 0.25;
@@ -193,4 +196,44 @@ export function formatActivity(items: DigestActivity[]): string {
     return `- ${item.symbol}: ${item.label}${risk}${item.reason ? `\n   ${item.reason}` : ''}`;
   });
   return ['Unusual trading in your stocks (last 3 days)', '', ...lines, '', 'Unusual activity is a reason to look, not to buy.'].join('\n');
+}
+
+export function formatRules(checks: RuleCheck[]): string {
+  if (checks.length === 0) return 'No rules yet. Add them in the app: Risk page -> Your rules.';
+  const broken = checks.filter((check) => check.breaches.length > 0);
+  const lines = checks.map((check) => `${check.breaches.length === 0 ? 'OK' : 'BROKEN'} - ${check.description}`);
+  const details = broken.flatMap((check) => check.breaches.map((breach) => `- ${breach.message}`));
+  const headline = broken.length === 0 ? `All ${checks.length} rules kept.` : `${broken.length} of ${checks.length} rules broken.`;
+  return ['Your rules', '', headline, '', ...lines, ...(details.length > 0 ? ['', 'Details:', ...details] : [])].join('\n');
+}
+
+export function formatCalendar(calendar: CalendarData): string {
+  if (calendar.upcoming.length === 0) return 'Nothing announced yet for your held or watched stocks.';
+  const lines = calendar.upcoming.slice(0, LIST_LIMIT * 2).map((item) => `- ${item.date}: ${item.text}`);
+  const income = calendar.yearlyDividendIncome > 0 ? [`Dividends announced in the last 12 months for the shares you hold: about ${rupees(calendar.yearlyDividendIncome)}`] : [];
+  return ['Coming up for your stocks', '', ...lines, '', ...income, 'XD = own the shares before this day to get the dividend.'].join('\n');
+}
+
+export function formatPreTrade(stock: ScreenerRow, shares: number, price: number, result: PreTradeResult, signal: string | null): string {
+  const warnings = [
+    ...result.newlyBrokenRules.map((rule) => `Breaks your rule: ${rule}`),
+    ...(result.tradeVsDailyVolumePct !== null && result.tradeVsDailyVolumePct > 20
+      ? [`Your order is ${formatNumber(result.tradeVsDailyVolumePct, 0)}% of a normal day's volume: consider buying over several days.`]
+      : []),
+  ];
+  const lines = [
+    `Check: buy ${formatNumber(shares, 0)} ${shortSymbol(stock.symbol)} at Rs ${formatNumber(price)}`,
+    '',
+    `Cost with fees: ${rupees(result.totalCost)} (fees about ${rupees(result.fees)})`,
+    `Break-even rise: +${formatNumber(result.breakEvenPct, 2)}%`,
+    `Share of your portfolio: ${formatNumber(result.weightBeforePct, 1)}% -> ${formatNumber(result.weightAfterPct, 1)}%`,
+    result.sectorAfterPct !== null ? `${stock.sector}: ${formatNumber(result.sectorAfterPct, 0)}% of your portfolio after` : '',
+    `Days to sell it all later: ${result.daysToSellAfter === null ? '-' : Math.max(1, Math.ceil(result.daysToSellAfter))}`,
+    `P/E ${times(stock.pe)} · P/BV ${times(stock.pbv)} · AI signal: ${signalText(signal)}`,
+  ].filter(Boolean);
+  if (result.worstScenario) {
+    lines.push(`Worst stress test: ${result.worstScenario.label}, about ${formatPercent(result.worstScenario.movePct)} (${rupees(result.worstScenario.lossRs)})`);
+  }
+  if (warnings.length > 0) lines.push('', 'Watch out:', ...warnings.map((warning) => `- ${warning}`));
+  return lines.join('\n');
 }

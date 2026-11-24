@@ -3,19 +3,25 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { addDays, todaySLT } from '@/lib/dates';
 import { formatNumber, getLatestAnalyses } from '@/lib/db/queries';
-import { loadScreenerSources } from '@/lib/fundamentals/load';
-import { buildScreenerRow, filterRows, parseFilters, ScreenerRow, sortRows } from '@/lib/fundamentals/screener';
+import { filterRows, findStockRow, parseFilters, ScreenerRow, sortRows } from '@/lib/fundamentals/screener';
 import { explainKeyNumbers, sectorAverages } from '@/lib/fundamentals/explain';
-import { loadRiskInputs } from '@/lib/risk/load';
+import { loadCandidateExtras, loadRiskInputs, loadScreenerRows } from '@/lib/risk/load';
+import { loadRuleChecks } from '@/lib/rules/load';
+import { checkPreTrade } from '@/lib/risk/pretrade';
+import { loadCalendar } from '@/lib/events/load';
 import { analysePortfolio } from '@/lib/risk/portfolio';
 import { runScenario, SCENARIOS } from '@/lib/risk/scenarios';
 import { loadPerformance } from '@/lib/performance/load';
 import { loadCommodityTrends } from '@/lib/commodities/load';
 import { loadActivity } from '@/lib/notify/activity';
 import { packMessages } from '@/lib/notify/digest';
+import { resolveOwner } from '@/lib/db/owner';
 import { helpText, isKnownCommand, ParsedCommand } from './commands';
 import {
   formatActivity,
+  formatCalendar,
+  formatPreTrade,
+  formatRules,
   formatMarket,
   formatPerformance,
   formatPortfolio,
@@ -29,7 +35,6 @@ import {
 } from './format';
 
 const ACTIVITY_DAYS = 3;
-const ORDINARY_SHARE_SUFFIX = '.N0000';
 const NO_OWNER =
   'I do not know whose portfolio to show. Set TELEGRAM_USER_ID in Vercel to your Supabase user id (Supabase -> Authentication -> Users).';
 
@@ -38,17 +43,8 @@ interface Context {
   userId: string | null;
 }
 
-// TELEGRAM_USER_ID if set; otherwise the only user with holdings (the app is used by one person today).
-export async function resolveOwner(db: SupabaseClient): Promise<string | null> {
-  if (process.env.TELEGRAM_USER_ID) return process.env.TELEGRAM_USER_ID;
-  const { data } = await db.from('holdings').select('user_id').limit(1000);
-  const owners = Array.from(new Set((data ?? []).map((row) => row.user_id as string)));
-  return owners.length === 1 ? owners[0] : null;
-}
-
 async function screenerRows(db: SupabaseClient): Promise<ScreenerRow[]> {
-  const today = todaySLT();
-  return (await loadScreenerSources(db)).map((source) => buildScreenerRow(source, today));
+  return loadScreenerRows(db);
 }
 
 async function heldStockIds(ctx: Context): Promise<Map<number, { quantity: number; avgCost: number }>> {
@@ -74,19 +70,10 @@ async function portfolioReply(ctx: Context): Promise<string> {
   return formatPortfolio(lines);
 }
 
-// "JKH" finds JKH.N0000 first (the ordinary share), then any other class such as JKH.X0000.
-function findStock(rows: ScreenerRow[], wanted: string): ScreenerRow | undefined {
-  const exact = rows.find((row) => row.symbol === wanted);
-  if (exact) return exact;
-  const ordinary = rows.find((row) => row.symbol === wanted + ORDINARY_SHARE_SUFFIX);
-  if (ordinary) return ordinary;
-  return rows.find((row) => row.symbol.startsWith(wanted + '.'));
-}
-
 async function stockReply(ctx: Context, args: string[]): Promise<string> {
   if (args.length === 0) return 'Which stock? For example: /stock JKH';
   const rows = await screenerRows(ctx.db);
-  const row = findStock(rows, args[0]);
+  const row = findStockRow(rows, args[0]);
   if (!row) return `I could not find ${args[0]}. Use the CSE symbol, for example /stock JKH or /stock COMB.`;
 
   const held = await heldStockIds(ctx);
@@ -167,6 +154,38 @@ async function activityReply(ctx: Context): Promise<string> {
   return formatActivity(items.filter((item) => item.isTracked));
 }
 
+async function rulesReply(ctx: Context): Promise<string> {
+  if (!ctx.userId) return NO_OWNER;
+  return formatRules((await loadRuleChecks(ctx.db, ctx.userId)).checks);
+}
+
+async function calendarReply(ctx: Context): Promise<string> {
+  if (!ctx.userId) return NO_OWNER;
+  return formatCalendar(await loadCalendar(ctx.db, ctx.userId));
+}
+
+// /check JKH 1000 [18.50]
+async function checkReply(ctx: Context, args: string[]): Promise<string> {
+  if (!ctx.userId) return NO_OWNER;
+  if (args.length < 2) return 'Usage: /check SYMBOL SHARES [PRICE], for example /check JKH 1000';
+  const { checks, risk, rows } = await loadRuleChecks(ctx.db, ctx.userId);
+  const stock = findStockRow(rows, args[0]);
+  if (!stock) return `I could not find ${args[0]}.`;
+  const shares = Number(args[1].replace(/,/g, ''));
+  const price = args[2] ? Number(args[2].replace(/,/g, '')) : stock.price;
+  if (!(shares > 0)) return 'The number of shares must be a positive number.';
+  if (!price || !(price > 0)) return `No price known for ${stock.symbol}: add the price, e.g. /check ${args[0]} ${args[1]} 18.50`;
+
+  const extras = await loadCandidateExtras(ctx.db, stock.id);
+  const prices = new Map<number, number>();
+  for (const row of rows) {
+    if (row.price !== null) prices.set(row.id, row.price);
+  }
+  const rules = checks.map((check) => check.rule);
+  const result = checkPreTrade({ stock, shares, price, avgDailyVolume: extras.avgDailyVolume, holdings: risk.positions, rules, prices });
+  return formatPreTrade(stock, shares, price, result, extras.signal);
+}
+
 async function replyText(command: ParsedCommand, ctx: Context): Promise<string> {
   switch (command.name) {
     case 'help':
@@ -181,6 +200,12 @@ async function replyText(command: ParsedCommand, ctx: Context): Promise<string> 
       return stressReply(ctx, command.args);
     case 'performance':
       return performanceReply(ctx);
+    case 'rules':
+      return rulesReply(ctx);
+    case 'check':
+      return checkReply(ctx, command.args);
+    case 'calendar':
+      return calendarReply(ctx);
     case 'market':
       return marketReply(ctx);
     case 'world':

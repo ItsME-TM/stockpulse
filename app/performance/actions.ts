@@ -115,6 +115,8 @@ export async function recordTrade(formData: FormData) {
     price: trade.price,
     fees: trade.fees,
     notes,
+    target_price: positiveNumber(formData, 'target_price'),
+    stop_price: positiveNumber(formData, 'stop_price'),
   });
   if (error) backWith(`Saving failed: ${error.message}`);
   await saveHolding(client, user.id, stock.id, newHolding);

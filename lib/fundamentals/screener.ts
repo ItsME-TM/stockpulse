@@ -174,6 +174,19 @@ export function buildScreenerRow(source: ScreenerSource, today: string): Screene
   };
 }
 
+const ORDINARY_SHARE_SUFFIX = '.N0000';
+
+// "JKH" finds JKH.N0000 first (the ordinary share), then any other class such as JKH.X0000.
+export function findStockRow(rows: ScreenerRow[], wanted: string): ScreenerRow | undefined {
+  const symbol = wanted.trim().toUpperCase();
+  if (!symbol) return undefined;
+  const exact = rows.find((row) => row.symbol === symbol);
+  if (exact) return exact;
+  const ordinary = rows.find((row) => row.symbol === symbol + ORDINARY_SHARE_SUFFIX);
+  if (ordinary) return ordinary;
+  return rows.find((row) => row.symbol.startsWith(symbol + '.'));
+}
+
 // Company size bands in rupees (a rough Sri Lankan rule of thumb, not an official CSE definition).
 export const SIZE_BANDS = [
   { key: 'large', label: 'Large (over Rs 100 bn)', min: 100e9, max: Infinity },

@@ -356,3 +356,124 @@ export async function fetchAnnouncements(): Promise<CseAnnouncement[]> {
   }
   return announcements;
 }
+
+// ---- Corporate events (dividends, AGMs, rights) for the calendar ----
+
+export type CorporateEventKind = 'dividend' | 'scrip' | 'rights' | 'agm';
+
+export interface CseAnnouncementSummary {
+  announcementId: number;
+  category: string;
+  announcedOn: string | null; // YYYY-MM-DD
+}
+
+export interface CseEventDetail {
+  announcementId: number;
+  symbolBase: string | null; // "MELS" (no ".N0000")
+  xdDate: string | null;
+  paymentDate: string | null;
+  eventDate: string | null; // AGM date
+  amountPerShare: number | null;
+  remarks: string | null;
+  url: string | null;
+}
+
+const MONTHS: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
+
+// "02 Dec 2026" -> "2026-12-02". CSE writes announcement dates this way.
+export function parseCseDate(value: unknown): string | null {
+  const match = cleanText(value).match(/^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})$/);
+  if (!match) return null;
+  const month = MONTHS[match[2].toLowerCase()];
+  if (!month) return null;
+  return `${match[3]}-${month}-${match[1].padStart(2, '0')}`;
+}
+
+// Which announcements go into the calendar. "(DATES)" versions carry the XD and payment dates.
+export function eventKindForCategory(category: string): CorporateEventKind | null {
+  const upper = category.toUpperCase();
+  if (upper.includes('SCRIP DIVIDEND')) return 'scrip';
+  if (upper.includes('CASH DIVIDEND')) return 'dividend';
+  if (upper.includes('RIGHTS ISSUE')) return 'rights';
+  if (upper.startsWith('ANNUAL GENERAL MEETING') && upper.includes('INITIAL')) return 'agm';
+  return null;
+}
+
+export function announcementSummariesFromReply(json: unknown): CseAnnouncementSummary[] {
+  const summaries: CseAnnouncementSummary[] = [];
+  for (const row of firstArray(json)) {
+    const announcementId = toNumber(pick(row, ['announcementId']));
+    const category = cleanText(pick(row, ['announcementCategory', 'category']));
+    if (announcementId === null || !category) continue;
+    summaries.push({ announcementId, category, announcedOn: parseCseDate(pick(row, ['dateOfAnnouncement'])) });
+  }
+  return summaries;
+}
+
+export function eventDetailFromReply(json: unknown): CseEventDetail | null {
+  const base = (json as Json)?.reqBaseAnnouncement as Json | undefined;
+  if (!base) return null;
+  const announcementId = toNumber(base.id);
+  if (announcementId === null) return null;
+  const documents = ((json as Json).reqAnnouncementDocs as Json[] | undefined) ?? [];
+  const document = documents[0];
+  const fileUrl = document ? cleanText(document.fileUrl) : '';
+  return {
+    announcementId,
+    symbolBase: cleanText(base.symbol) || null,
+    xdDate: parseCseDate(pick(base, ['xd', 'xr'])),
+    paymentDate: parseCseDate(pick(base, ['payment', 'paymentDate'])),
+    eventDate: parseCseDate(pick(base, ['dateOfAgm', 'agm'])),
+    amountPerShare: toNumber(pick(base, ['votingDivPerShare', 'divPerShare'])),
+    remarks: cleanText(base.remarks) || null,
+    url: fileUrl ? encodeURI((cleanText(document?.baseUrl) || CSE_FILE_BASE_URL) + fileUrl) : null, // file names contain spaces
+  };
+}
+
+export async function fetchRecentAnnouncementSummaries(): Promise<CseAnnouncementSummary[]> {
+  return announcementSummariesFromReply(await csePost('approvedAnnouncement'));
+}
+
+export async function fetchCompanyAnnouncementSummaries(symbol: string): Promise<CseAnnouncementSummary[]> {
+  return announcementSummariesFromReply(await csePost('getAnnouncementByCompany', { symbol }));
+}
+
+export async function fetchEventDetail(announcementId: number): Promise<CseEventDetail | null> {
+  return eventDetailFromReply(await csePost('getAnnouncementById', { announcementId: String(announcementId) }));
+}
+
+// ---- Whole-market daily summary (foreign buying/selling, market ratios) ----
+
+export interface CseMarketDay {
+  tradeDate: string;
+  turnover: number | null;
+  foreignPurchase: number | null;
+  foreignSales: number | null;
+  marketPer: number | null;
+  marketPbv: number | null;
+  marketDy: number | null;
+}
+
+// dailyMarketSummery answers [[today], [previous day]].
+export function marketDaysFromReply(json: unknown): CseMarketDay[] {
+  if (!Array.isArray(json)) return [];
+  const days: CseMarketDay[] = [];
+  for (const row of json.flat() as Json[]) {
+    const tradeDate = toSltDate(row?.tradeDate);
+    if (!tradeDate) continue;
+    days.push({
+      tradeDate,
+      turnover: toNumber(row.equityTurnover),
+      foreignPurchase: toNumber(row.equityForeignPurchase),
+      foreignSales: toNumber(row.equityForeignSales),
+      marketPer: toNumber(row.per),
+      marketPbv: toNumber(row.pbv),
+      marketDy: toNumber(row.dy),
+    });
+  }
+  return days;
+}
+
+export async function fetchMarketDays(): Promise<CseMarketDay[]> {
+  return marketDaysFromReply(await csePost('dailyMarketSummery'));
+}

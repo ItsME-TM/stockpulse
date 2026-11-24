@@ -3,6 +3,8 @@ import SubmitButton from '@/components/SubmitButton';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent, getLastCloses } from '@/lib/db/queries';
 import { addHolding, addWatch, importCsv, removeHolding, removeWatch } from './actions';
+import { loadCalendar } from '@/lib/events/load';
+import { ComingUpCard } from '@/components/ComingUpCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,9 +12,10 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const { error, imported } = await searchParams;
   const { client } = await getCurrentUser();
 
-  const [{ data: holdings }, { data: watchlist }] = await Promise.all([
+  const [{ data: holdings }, { data: watchlist }, calendar] = await Promise.all([
     client.from('holdings').select('id, stock_id, quantity, avg_cost, bought_on, stocks(symbol, name)'),
     client.from('watchlist').select('stock_id, stocks(symbol, name)'),
+    loadCalendar(client),
   ]);
   const closes = await getLastCloses(client, (holdings ?? []).map((holding) => holding.stock_id));
 
@@ -80,6 +83,8 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
         </table>
         {rows.length === 0 && <p className="text-sm muted">No holdings yet.</p>}
       </section>
+
+      <ComingUpCard calendar={calendar} />
 
       <section className="grid gap-4 md:grid-cols-2">
         <form action={addHolding} className="card space-y-2">

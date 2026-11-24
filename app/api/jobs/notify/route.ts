@@ -6,6 +6,10 @@ import { AnalysisForExplain, Explanation, explainAnalysis } from '@/lib/notify/e
 import { buildDigestBlocks, DigestMacroEvent, packMessages } from '@/lib/notify/digest';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { loadActivity } from '@/lib/notify/activity';
+import { resolveOwner } from '@/lib/db/owner';
+import { loadRuleChecks } from '@/lib/rules/load';
+import { brokenRules } from '@/lib/rules/rules';
+import { loadCalendar } from '@/lib/events/load';
 import { eventLabel, getFactor, normalizeSector } from '@/lib/macro/factors';
 
 const ANALYSIS_LOOKBACK_DAYS = 10;
@@ -74,6 +78,26 @@ async function loadMacroEvents(days: number, tracked: TrackedStockInfo[], heldId
   });
 }
 
+const COMING_UP_DAYS = 7;
+
+// The owner's broken rules and the next week's dividends/AGMs. Never fails the digest: these are extras.
+async function loadPersonalBlocks(isMorning: boolean, today: string) {
+  const db = getServiceClient();
+  try {
+    const owner = await resolveOwner(db);
+    if (!owner) return { brokenRules: [], comingUp: [] };
+    const [rules, calendar] = await Promise.all([isMorning ? null : loadRuleChecks(db, owner), loadCalendar(db, owner)]);
+    const lastDay = addDays(today, COMING_UP_DAYS);
+    return {
+      brokenRules: rules ? brokenRules(rules.checks).flatMap((check) => check.breaches.map((breach) => breach.message)) : [],
+      comingUp: calendar.upcoming.filter((item) => item.date <= lastDay),
+    };
+  } catch (error) {
+    console.error('digest personal blocks', error);
+    return { brokenRules: [], comingUp: [] };
+  }
+}
+
 // ?mode=morning : brief, economy events and unusual activity (before the 09:00 pre-open).
 // Default (evening): the same plus every holding explained in plain words.
 const handler = createJobRoute('notify', async (request) => {
@@ -93,10 +117,11 @@ const handler = createJobRoute('notify', async (request) => {
   const { data: trackedStocks } = trackedIds.size > 0 ? await db.from('stocks').select('id, symbol, sector').in('id', Array.from(trackedIds)) : { data: [] };
   const lookbackDays = isMorning ? MORNING_LOOKBACK_DAYS : EVENING_LOOKBACK_DAYS;
 
-  const [explanations, macroEvents, activity] = await Promise.all([
+  const [explanations, macroEvents, activity, personal] = await Promise.all([
     isMorning ? Promise.resolve({ holdings: [], watchlist: [] }) : loadExplanations(heldIds, watchedIds, today),
     loadMacroEvents(lookbackDays, (trackedStocks ?? []) as TrackedStockInfo[], heldIds),
     loadActivity(addDays(today, -lookbackDays), trackedIds),
+    loadPersonalBlocks(isMorning, today),
   ]);
 
   const blocks = buildDigestBlocks({
@@ -107,6 +132,8 @@ const handler = createJobRoute('notify', async (request) => {
     watchlist: explanations.watchlist,
     macroEvents,
     activity,
+    brokenRules: personal.brokenRules,
+    comingUp: personal.comingUp,
   });
   const messages = packMessages(blocks);
 

@@ -1,5 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
+import { todaySLT } from '@/lib/dates';
 import { computePerformance, PerformanceResult, TransactionRow } from './returns';
+import { buildJournal, JournalEntry, JournalTrade } from './journal';
 
 const ASPI_CODE = 'ASPI';
 
@@ -7,12 +9,55 @@ export interface TransactionView extends TransactionRow {
   id: number;
   symbol: string;
   notes: string | null;
+  targetPrice: number | null;
+  stopPrice: number | null;
 }
 
 export interface PerformanceData {
   transactions: TransactionView[]; // newest first
   tbillRatePct: number | null;
   result: PerformanceResult | null;
+  journal: JournalEntry[];
+}
+
+const SIGNAL_LOOKBACK_DAYS = 14; // the AI signal just before the first trade still counts
+
+// AI signals per stock since shortly before the first trade, oldest first.
+async function loadSignals(client: SupabaseClient, stockIds: number[], startDate: string): Promise<Map<number, [string, string][]>> {
+  const since = new Date(Date.parse(startDate) - SIGNAL_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const { data } = await client
+    .from('stock_analysis')
+    .select('stock_id, analysis_date, signal')
+    .in('stock_id', stockIds)
+    .gte('analysis_date', since)
+    .order('analysis_date', { ascending: true })
+    .limit(1000);
+  const signals = new Map<number, [string, string][]>();
+  for (const row of data ?? []) {
+    const list = signals.get(row.stock_id) ?? [];
+    list.push([row.analysis_date, row.signal]);
+    signals.set(row.stock_id, list);
+  }
+  return signals;
+}
+
+function journalTrades(transactions: TransactionView[]): JournalTrade[] {
+  const trades: JournalTrade[] = [];
+  for (const row of transactions) {
+    if ((row.kind !== 'buy' && row.kind !== 'sell') || row.price === null) continue;
+    trades.push({
+      id: row.id,
+      symbol: row.symbol,
+      stockId: row.stockId,
+      tradeDate: row.tradeDate,
+      kind: row.kind,
+      price: row.price,
+      notes: row.notes,
+      targetPrice: row.targetPrice,
+      stopPrice: row.stopPrice,
+    });
+  }
+  return trades;
 }
 
 function numberOrNull(value: unknown): number | null {
@@ -56,7 +101,7 @@ async function loadAspi(client: SupabaseClient, startDate: string): Promise<[str
 export async function loadPerformance(client: SupabaseClient, userId?: string): Promise<PerformanceData> {
   let transactionsQuery = client
     .from('transactions')
-    .select('id, stock_id, trade_date, kind, quantity, price, fees, amount, notes, stocks(symbol)')
+    .select('id, stock_id, trade_date, kind, quantity, price, fees, amount, notes, target_price, stop_price, stocks(symbol)')
     .order('trade_date', { ascending: false })
     .order('id', { ascending: false });
   let settingsQuery = client.from('user_settings').select('tbill_rate_pct');
@@ -79,16 +124,19 @@ export async function loadPerformance(client: SupabaseClient, userId?: string): 
       fees: numberOrNull(row.fees) ?? 0,
       amount: numberOrNull(row.amount),
       notes: row.notes,
+      targetPrice: numberOrNull(row.target_price),
+      stopPrice: numberOrNull(row.stop_price),
     };
   });
   const tbillRatePct = numberOrNull(settings?.tbill_rate_pct);
-  if (transactions.length === 0) return { transactions, tbillRatePct, result: null };
+  if (transactions.length === 0) return { transactions, tbillRatePct, result: null, journal: [] };
 
   const startDate = transactions[transactions.length - 1].tradeDate;
   const stockIds = Array.from(new Set(transactions.map((row) => row.stockId)));
-  const [closes, aspi] = await Promise.all([loadCloses(client, stockIds, startDate), loadAspi(client, startDate)]);
+  const [closes, aspi, signals] = await Promise.all([loadCloses(client, stockIds, startDate), loadAspi(client, startDate), loadSignals(client, stockIds, startDate)]);
   const tradingDates = aspi.map(([date]) => date);
 
   const result = computePerformance({ transactions, closes, aspi, tradingDates, tbillRatePct });
-  return { transactions, tbillRatePct, result };
+  const journal = buildJournal({ trades: journalTrades(transactions), closes, aspi, signals, today: todaySLT() });
+  return { transactions, tbillRatePct, result, journal };
 }

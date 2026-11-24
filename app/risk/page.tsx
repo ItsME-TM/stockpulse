@@ -1,8 +1,16 @@
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
-import { loadRiskInputs } from '@/lib/risk/load';
-import { analysePortfolio, LiquidityLevel, MAX_SECTOR_WEIGHT_PCT, MAX_STOCK_WEIGHT_PCT, PortfolioRisk, SHARE_OF_DAILY_VOLUME } from '@/lib/risk/portfolio';
+import { loadCandidateExtras, loadScreenerRows } from '@/lib/risk/load';
+import { loadRuleChecks } from '@/lib/rules/load';
+import { RuleRow } from '@/lib/rules/rules';
+import { checkPreTrade } from '@/lib/risk/pretrade';
+import { findStockRow, ScreenerRow } from '@/lib/fundamentals/screener';
+import { sectorAverages } from '@/lib/fundamentals/explain';
+import { RulesPanel } from '@/components/risk/RulesPanel';
+import { PreTradePanel, PreTradeView } from '@/components/risk/PreTradePanel';
+import { SupabaseClient } from '@supabase/supabase-js';
+import { LiquidityLevel, RiskPosition, MAX_SECTOR_WEIGHT_PCT, MAX_STOCK_WEIGHT_PCT, PortfolioRisk, SHARE_OF_DAILY_VOLUME } from '@/lib/risk/portfolio';
 import { getScenario, MOVE_PCT_BY_STRENGTH, runScenario, ScenarioResult, SCENARIOS } from '@/lib/risk/scenarios';
 
 export const dynamic = 'force-dynamic';
@@ -186,6 +194,12 @@ function ScenarioDetail({ result }: { result: ScenarioResult }) {
           Your portfolio: <span className={`font-semibold ${changeClass(result.totalChangeRs)}`}>{rupees(result.totalChangeRs)}</span> (
           {formatPercent(result.totalMovePct)}). Market move used: {formatPercent(result.scenario.marketMovePct)}.
         </p>
+        {result.afterVsCostPct !== null && (
+          <p className="text-sm">
+            After this you would be <span className={`font-semibold ${changeClass(result.afterVsCostPct)}`}>{formatPercent(result.afterVsCostPct)}</span>{' '}
+            against what you paid for everything{result.afterVsCostPct >= 0 ? ': still in profit overall.' : ': below your cost.'}
+          </p>
+        )}
       </div>
       <ul className="space-y-2">
         {result.lines.map((line) => (
@@ -198,6 +212,7 @@ function ScenarioDetail({ result }: { result: ScenarioResult }) {
             </div>
             <ul className="mt-1 space-y-0.5 text-xs muted">
               <li>Market move × its beta: {formatPercent(line.marketPart)}</li>
+              {line.afterVsCostPct !== null && <li>Afterwards vs what you paid: {formatPercent(line.afterVsCostPct)}</li>}
               {line.reasons.map((reason) => (
                 <li key={reason.event}>
                   {reason.event}: <span className={changeClass(reason.movePct)}>{formatPercent(reason.movePct)}</span> ({reason.why})
@@ -211,15 +226,52 @@ function ScenarioDetail({ result }: { result: ScenarioResult }) {
   );
 }
 
-export default async function RiskPage({ searchParams }: { searchParams: Promise<{ scenario?: string }> }) {
+interface RiskSearchParams {
+  scenario?: string;
+  message?: string;
+  symbol?: string;
+  shares?: string;
+  price?: string;
+}
+
+// The "Before you buy" check, when the form was submitted.
+async function preTradeView(
+  client: SupabaseClient,
+  params: RiskSearchParams,
+  rows: ScreenerRow[],
+  holdings: RiskPosition[],
+  rules: RuleRow[],
+): Promise<{ view: PreTradeView | null; error: string | null }> {
+  if (!params.symbol) return { view: null, error: null };
+  const stock = findStockRow(rows, params.symbol);
+  if (!stock) return { view: null, error: `Unknown symbol ${params.symbol}.` };
+  const shares = Number(params.shares);
+  const price = params.price ? Number(params.price) : stock.price;
+  if (!(shares > 0)) return { view: null, error: 'Enter how many shares you want to buy.' };
+  if (!price || !(price > 0)) return { view: null, error: 'No price known for this stock: enter the price you would pay.' };
+
+  const extras = await loadCandidateExtras(client, stock.id);
+  const prices = new Map<number, number>();
+  for (const row of rows) {
+    if (row.price !== null) prices.set(row.id, row.price);
+  }
+  const result = checkPreTrade({ stock, shares, price, avgDailyVolume: extras.avgDailyVolume, holdings, rules, prices });
+  return { view: { stock, shares, price, result, extras, sector: sectorAverages(rows, stock.sector) }, error: null };
+}
+
+export default async function RiskPage({ searchParams }: { searchParams: Promise<RiskSearchParams> }) {
   const params = await searchParams;
   const { client } = await getCurrentUser();
-  const risk = analysePortfolio(await loadRiskInputs(client));
+  const rows = await loadScreenerRows(client);
+  const { checks, risk } = await loadRuleChecks(client, undefined, rows);
+  const { view, error } = await preTradeView(client, params, rows, risk.positions, checks.map((check) => check.rule));
+  const defaults = { symbol: params.symbol ?? '', shares: params.shares ?? '', price: params.price ?? '' };
 
   if (risk.positions.length === 0) {
     return (
       <div className="space-y-6">
         <h1 className="text-xl font-bold">Risk</h1>
+        {params.message && <p className="card fade-in text-sm">{params.message}</p>}
         <p className="card text-sm muted">
           Add your holdings on the{' '}
           <Link href="/portfolio" className="underline">
@@ -227,6 +279,8 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
           </Link>{' '}
           page to see how concentrated, how easy to sell and how exposed to the economy your money is.
         </p>
+        <PreTradePanel view={view} error={error} defaults={defaults} />
+        <RulesPanel checks={checks} />
       </div>
     );
   }
@@ -240,10 +294,11 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
       <div>
         <h1 className="text-xl font-bold">Risk</h1>
         <p className="mt-1 text-sm muted">
-          What could go wrong with your portfolio before it happens: how concentrated it is, how easily you could sell, and what common
-          Sri Lankan shocks would do to it.
+          What could go wrong with your portfolio before it happens: how concentrated it is, how easily you could sell, what common
+          Sri Lankan shocks would do to it, and whether you are keeping your own rules.
         </p>
       </div>
+      {params.message && <p className="card fade-in text-sm">{params.message}</p>}
 
       <Summary risk={risk} />
 
@@ -260,6 +315,8 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
         <p className="card text-sm">No big risk flags: no stock over {MAX_STOCK_WEIGHT_PCT}%, no sector over {MAX_SECTOR_WEIGHT_PCT}%, nothing hard to sell.</p>
       )}
 
+      <PreTradePanel view={view} error={error} defaults={defaults} />
+      <RulesPanel checks={checks} />
       <Concentration risk={risk} />
       <Liquidity risk={risk} />
 

@@ -2,9 +2,10 @@ import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { getTrackedStockIds } from '@/lib/db/tracked';
 import { refreshIndicators } from '@/lib/indicators/store';
-import { todaySLT } from '@/lib/dates';
+import { addDays, todaySLT } from '@/lib/dates';
 import { throwIfWriteFailed } from '@/lib/db/write';
-import { fetchAllSecurities, fetchCompanyBasics, fetchIndices, fetchPriceHistory, fetchTradeSummary } from '@/lib/sources/cse';
+import { fetchAllSecurities, fetchCompanyBasics, fetchIndices, fetchMarketDays, fetchPriceHistory, fetchTradeSummary } from '@/lib/sources/cse';
+import { flowSentence, FLOW_WINDOW_DAYS, summariseFlows } from '@/lib/market/flows';
 
 export const maxDuration = 60;
 
@@ -78,11 +79,65 @@ const handler = createJobRoute(
       throwIfWriteFailed(indicesError, 'Saving indices');
     }
 
+    const flowNote = await saveMarketDays();
     const indicatorCount = await refreshIndicators(trackedIds);
-    return { processed: priceRows.length, note: `${indices.length} indices, ${indicatorCount} indicator rows` };
+    return { processed: priceRows.length, note: `${indices.length} indices, ${indicatorCount} indicator rows; ${flowNote}` };
   },
   { tradingDayOnly: true },
 );
+
+const FLOW_EVENT_REPEAT_DAYS = 7; // a run of foreign selling that lasts weeks becomes one economy event per week
+const FLOW_HISTORY_ROWS = 30;
+
+// Whole-market foreign buying/selling and market ratios -> market_daily. A steady 10-day run of foreign buying or
+// selling also becomes an economy event (factor foreign_flows), so stock analysis and the digest pick it up.
+// Never fails the price job: the market summary is extra information.
+async function saveMarketDays(): Promise<string> {
+  const db = getServiceClient();
+  try {
+    const days = await fetchMarketDays();
+    if (days.length === 0) return 'no market summary';
+    const { error } = await db.from('market_daily').upsert(
+      days.map((day) => ({
+        trade_date: day.tradeDate,
+        turnover: day.turnover,
+        foreign_purchase: day.foreignPurchase,
+        foreign_sales: day.foreignSales,
+        foreign_net: day.foreignPurchase !== null && day.foreignSales !== null ? day.foreignPurchase - day.foreignSales : null,
+        market_per: day.marketPer,
+        market_pbv: day.marketPbv,
+        market_dy: day.marketDy,
+      })),
+    );
+    throwIfWriteFailed(error, 'Saving market summary');
+
+    const { data: history } = await db.from('market_daily').select('trade_date, foreign_net').order('trade_date', { ascending: false }).limit(FLOW_HISTORY_ROWS);
+    const flowDays = (history ?? [])
+      .filter((row) => row.foreign_net !== null)
+      .map((row) => ({ date: row.trade_date as string, net: Number(row.foreign_net) }))
+      .reverse();
+    const summary = summariseFlows(flowDays);
+    if (summary.direction === 0) return `foreign flow mixed (${summary.days}/${FLOW_WINDOW_DAYS} days of history)`;
+
+    const today = todaySLT();
+    const { data: recent } = await db
+      .from('market_events')
+      .select('id')
+      .eq('factor_key', 'foreign_flows')
+      .eq('direction', summary.direction)
+      .gte('event_date', addDays(today, -FLOW_EVENT_REPEAT_DAYS))
+      .limit(1);
+    if ((recent ?? []).length > 0) return 'foreign flow event already saved this week';
+    const { error: eventError } = await db
+      .from('market_events')
+      .upsert({ event_date: today, factor_key: 'foreign_flows', direction: summary.direction, title: flowSentence(summary), source: 'flow' }, { onConflict: 'event_date,factor_key,direction', ignoreDuplicates: true });
+    throwIfWriteFailed(eventError, 'Saving foreign flow event');
+    return 'foreign flow event saved';
+  } catch (error) {
+    console.error('market summary', error);
+    return 'market summary failed';
+  }
+}
 
 async function runBackfill(trackedIds: number[]) {
   const db = getServiceClient();

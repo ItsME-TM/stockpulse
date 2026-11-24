@@ -1,7 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { todaySLT } from '@/lib/dates';
 import { loadScreenerSources } from '@/lib/fundamentals/load';
-import { buildScreenerRow } from '@/lib/fundamentals/screener';
+import { buildScreenerRow, ScreenerRow } from '@/lib/fundamentals/screener';
 import { RiskPositionInput } from './portfolio';
 
 const VOLUME_DAYS = 30; // trading days used for the average daily volume
@@ -35,19 +35,32 @@ async function tradingViewVolumes(client: SupabaseClient, stockIds: number[]): P
   return volumes;
 }
 
+// Average daily volume per stock: our own daily prices first, TradingView's 30-day average as a fallback.
+export async function loadAverageVolumes(client: SupabaseClient, stockIds: number[]): Promise<Map<number, number>> {
+  if (stockIds.length === 0) return new Map();
+  const [ourVolumes, theirVolumes] = await Promise.all([averageVolumes(client, stockIds), tradingViewVolumes(client, stockIds)]);
+  const volumes = new Map(theirVolumes);
+  for (const [stockId, volume] of ourVolumes) volumes.set(stockId, volume);
+  return volumes;
+}
+
+export async function loadScreenerRows(client: SupabaseClient): Promise<ScreenerRow[]> {
+  const today = todaySLT();
+  return (await loadScreenerSources(client)).map((source) => buildScreenerRow(source, today));
+}
+
 // One user's holdings with price, sector, beta and trading volume, ready for analysePortfolio.
 // Website: the user's own client, RLS limits the rows. Telegram bot: the service client, so pass userId.
-export async function loadRiskInputs(client: SupabaseClient, userId?: string): Promise<RiskPositionInput[]> {
+// Pass `preloadedRows` when the caller already loaded the screener rows (saves loading the whole market twice).
+export async function loadRiskInputs(client: SupabaseClient, userId?: string, preloadedRows?: ScreenerRow[]): Promise<RiskPositionInput[]> {
   let holdingsQuery = client.from('holdings').select('stock_id, quantity, avg_cost');
   if (userId) holdingsQuery = holdingsQuery.eq('user_id', userId);
-  const [{ data: holdings }, sources] = await Promise.all([holdingsQuery, loadScreenerSources(client)]);
-  const today = todaySLT();
-  const rows = sources.map((source) => buildScreenerRow(source, today));
+  const [{ data: holdings }, rows] = await Promise.all([holdingsQuery, preloadedRows ?? loadScreenerRows(client)]);
   const rowById = new Map(rows.map((row) => [row.id, row]));
 
   const stockIds = (holdings ?? []).map((holding) => holding.stock_id as number);
   if (stockIds.length === 0) return [];
-  const [ourVolumes, theirVolumes] = await Promise.all([averageVolumes(client, stockIds), tradingViewVolumes(client, stockIds)]);
+  const volumes = await loadAverageVolumes(client, stockIds);
 
   const inputs: RiskPositionInput[] = [];
   for (const holding of holdings ?? []) {
@@ -62,8 +75,39 @@ export async function loadRiskInputs(client: SupabaseClient, userId?: string): P
       avgCost: Number(holding.avg_cost),
       price: row.price,
       beta: row.betaAspi,
-      avgDailyVolume: ourVolumes.get(row.id) ?? theirVolumes.get(row.id) ?? null,
+      avgDailyVolume: volumes.get(row.id) ?? null,
     });
   }
   return inputs;
+}
+
+const RISK_FLAG_DAYS = 14;
+
+export interface CandidateExtras {
+  avgDailyVolume: number | null;
+  signal: string | null;
+  signalDate: string | null;
+  action: string | null;
+  riskFlags: string[]; // recent pump-and-dump warnings from the activity scanner
+}
+
+// What else to know about a stock before buying it: trading volume, the latest AI signal and scanner warnings.
+export async function loadCandidateExtras(client: SupabaseClient, stockId: number): Promise<CandidateExtras> {
+  const since = new Date(Date.now() - RISK_FLAG_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const [volumes, { data: analysis }, { data: activity }] = await Promise.all([
+    loadAverageVolumes(client, [stockId]),
+    client.from('stock_analysis').select('signal, analysis_date, action_for_new_buyer').eq('stock_id', stockId).order('analysis_date', { ascending: false }).limit(1).maybeSingle(),
+    client.from('activity_signals').select('trade_date, risk_level, details').eq('stock_id', stockId).gte('trade_date', since).in('risk_level', ['high', 'medium']),
+  ]);
+  const riskFlags = (activity ?? []).map((row: any) => {
+    const reasons = Array.isArray(row.details?.risk_reasons) ? row.details.risk_reasons.join(', ') : '';
+    return `${row.trade_date}: ${row.risk_level} pump-and-dump risk${reasons ? ` (${reasons})` : ''}`;
+  });
+  return {
+    avgDailyVolume: volumes.get(stockId) ?? null,
+    signal: analysis?.signal ?? null,
+    signalDate: analysis?.analysis_date ?? null,
+    action: analysis?.action_for_new_buyer ?? null,
+    riskFlags,
+  };
 }

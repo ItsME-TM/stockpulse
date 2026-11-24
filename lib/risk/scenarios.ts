@@ -31,6 +31,7 @@ export interface ScenarioLine {
   changeRs: number;
   marketPart: number; // % from the market move x beta
   reasons: ScenarioReason[]; // sector effects
+  afterVsCostPct: number | null; // where the holding would stand against what you paid for it
 }
 
 export interface ScenarioResult {
@@ -38,6 +39,7 @@ export interface ScenarioResult {
   lines: ScenarioLine[]; // worst first
   totalChangeRs: number;
   totalMovePct: number;
+  afterVsCostPct: number | null; // whole portfolio after the shock vs what you paid
 }
 
 // Extra % move for a sector effect of strength 1 / 2 / 3 (mild / clear / strong).
@@ -153,15 +155,20 @@ export function runScenario(scenario: Scenario, positions: RiskPosition[]): Scen
     const reasons = sectorReasons(position, scenario.shocks);
     const sectorPart = reasons.reduce((sum, reason) => sum + reason.movePct, 0);
     const movePct = Math.max(WORST_CASE_FLOOR_PCT, marketPart + sectorPart);
-    return { symbol: position.symbol, value: position.value, movePct, changeRs: (position.value * movePct) / 100, marketPart, reasons };
+    const changeRs = (position.value * movePct) / 100;
+    const cost = position.avgCost * position.quantity;
+    const afterVsCostPct = cost > 0 ? ((position.value + changeRs - cost) / cost) * 100 : null;
+    return { symbol: position.symbol, value: position.value, movePct, changeRs, marketPart, reasons, afterVsCostPct };
   });
 
   const totalValue = positions.reduce((sum, position) => sum + position.value, 0);
+  const totalCost = positions.reduce((sum, position) => sum + position.avgCost * position.quantity, 0);
   const totalChangeRs = lines.reduce((sum, line) => sum + line.changeRs, 0);
   return {
     scenario,
     lines: lines.sort((a, b) => a.changeRs - b.changeRs),
     totalChangeRs,
     totalMovePct: totalValue > 0 ? (totalChangeRs / totalValue) * 100 : 0,
+    afterVsCostPct: totalCost > 0 ? ((totalValue + totalChangeRs - totalCost) / totalCost) * 100 : null,
   };
 }

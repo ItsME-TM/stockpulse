@@ -6,6 +6,8 @@ import { askJson } from '@/lib/llm/openrouter';
 import { Deadline } from '@/lib/jobs/deadline';
 import { BRIEF_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { marketBriefSchema } from '@/lib/llm/schemas';
+import { loadRecentMacroEvents } from '@/lib/macro/events';
+import { eventLabel } from '@/lib/macro/factors';
 
 export const maxDuration = 60;
 
@@ -65,6 +67,8 @@ const handler = createJobRoute('market-brief', async (request) => {
     .order('published_at', { ascending: false })
     .limit(MAX_MARKET_ITEMS);
 
+  const macroEvents = await loadRecentMacroEvents(db, MARKET_NEWS_DAYS);
+
   const { data: yesterdayBrief } = await db.from('market_brief').select('headline, mood, drivers').lt('brief_date', today).order('brief_date', { ascending: false }).limit(1).maybeSingle();
 
   const userPrompt = JSON.stringify({
@@ -75,6 +79,7 @@ const handler = createJobRoute('market-brief', async (request) => {
     breadth,
     market_news_last_3_days: marketNews ?? [],
     previous_brief: yesterdayBrief,
+    macro_events: macroEvents.map((event) => ({ date: event.event_date, event: eventLabel(event.factor_key, event.direction), source_title: event.title })),
   });
 
   const { data, model } = await askJson(BRIEF_SYSTEM, userPrompt, marketBriefSchema, deadline);

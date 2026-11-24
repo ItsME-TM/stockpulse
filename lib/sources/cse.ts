@@ -29,6 +29,7 @@ export interface CseDailyTrade {
   volume: number | null;
   turnover: number | null;
   trades: number | null;
+  marketCap: number | null;
 }
 
 export interface CseIndexPoint {
@@ -53,6 +54,7 @@ export interface CseAnnouncement {
   url: string;
   publishedAt: string | null;
   symbol: string | null;
+  company: string | null;
   category: string | null;
 }
 
@@ -136,6 +138,7 @@ export async function fetchTradeSummary(): Promise<CseDailyTrade[]> {
     volume: toNumber(pick(row, ['sharevolume', 'shareVolume', 'volume'])),
     turnover: toNumber(pick(row, ['turnover'])),
     trades: toNumber(pick(row, ['tradevolume', 'trades', 'tradeVolume'])),
+    marketCap: toNumber(pick(row, ['marketCap'])),
   }));
 }
 
@@ -197,8 +200,53 @@ export async function fetchCompanySummary(symbol: string): Promise<CseCompanySum
   };
 }
 
+// GICS industry group as the CSE website shows it ("Banks", "Energy" ...). One call per stock.
+export async function fetchCompanySector(symbol: string): Promise<string | null> {
+  const json = (await csePost('companyProfile', { symbol })) as Json;
+  const info = firstArray(json.reqComSumInfo)[0];
+  const sector = info ? pick(info, ['sector']) : undefined;
+  return typeof sector === 'string' && sector.trim() ? sector.trim() : null;
+}
+
 const ANNOUNCEMENT_ENDPOINTS = ['approvedAnnouncement', 'getFinancialAnnouncement'];
 const CSE_FILE_BASE_URL = 'https://cdn.cse.lk/';
+const CSE_ANNOUNCEMENTS_PAGE = 'https://www.cse.lk/pages/announcements/announcements.component.html';
+
+function cleanText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+// Many disclosures (e.g. "DEALINGS BY DIRECTORS") have no title, remarks or file, only company + category.
+// Build a readable title from what is there, and a URL that is unique per announcement so dedupe keeps them apart.
+export function announcementFromRow(row: Json): CseAnnouncement | null {
+  const company = cleanText(pick(row, ['company', 'companyName', 'name']));
+  const category = cleanText(pick(row, ['announcementCategory', 'category']));
+  const ownTitle = cleanText(pick(row, ['title', 'announcementTitle', 'fileText']));
+  const remarks = cleanText(pick(row, ['remarks']));
+  const dateText = cleanText(pick(row, ['dateOfAnnouncement']));
+
+  const description = ownTitle || [category, remarks].filter(Boolean).join(' - ');
+  if (!description) return null;
+  const title = `${company ? company + ': ' : ''}${description}${dateText ? ` (${dateText})` : ''}`;
+
+  const path = cleanText(pick(row, ['path', 'fileName', 'url', 'link']));
+  const announcementId = pick(row, ['announcementId', 'id']);
+  let url = CSE_ANNOUNCEMENTS_PAGE;
+  if (path.startsWith('http')) url = path;
+  else if (path) url = CSE_FILE_BASE_URL + path.replace(/^\//, '');
+  else if (announcementId !== undefined) url = `${CSE_ANNOUNCEMENTS_PAGE}?announcementId=${announcementId}`;
+
+  const publishedMs = toNumber(pick(row, ['createdDate', 'uploadedDate', 'date']));
+  const symbol = cleanText(pick(row, ['symbol', 'securityCode']));
+  return {
+    title,
+    url,
+    publishedAt: publishedMs ? new Date(publishedMs).toISOString() : null,
+    symbol: symbol || null,
+    company: company || null,
+    category: category || null,
+  };
+}
 
 // Official company disclosures: earnings, dividends, rights issues, director dealings.
 export async function fetchAnnouncements(): Promise<CseAnnouncement[]> {
@@ -207,18 +255,8 @@ export async function fetchAnnouncements(): Promise<CseAnnouncement[]> {
     try {
       const json = await csePost(endpoint);
       for (const row of firstArray(json)) {
-        const title = String(pick(row, ['title', 'announcementTitle', 'fileText', 'remarks']) ?? '').trim();
-        const path = String(pick(row, ['path', 'fileName', 'url', 'link']) ?? '');
-        if (!title) continue;
-        const publishedMs = toNumber(pick(row, ['dateOfAnnouncement', 'uploadedDate', 'date', 'createdDate']));
-        const url = path.startsWith('http') ? path : path ? CSE_FILE_BASE_URL + path.replace(/^\//, '') : 'https://www.cse.lk/pages/company-profile';
-        announcements.push({
-          title,
-          url,
-          publishedAt: publishedMs ? new Date(publishedMs).toISOString() : null,
-          symbol: (pick(row, ['symbol', 'securityCode']) as string | undefined) ?? null,
-          category: (pick(row, ['category', 'announcementCategory']) as string | undefined) ?? null,
-        });
+        const announcement = announcementFromRow(row);
+        if (announcement) announcements.push(announcement);
       }
     } catch {
       // One failing endpoint must not stop the others; source health shows it in /admin.

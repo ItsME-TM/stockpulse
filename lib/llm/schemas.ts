@@ -9,6 +9,8 @@ export const articleSummarySchema = z.object({
   impact: z.enum(['low', 'medium', 'high']),
   horizon: z.enum(['short', 'medium', 'long']),
   key_points: z.array(z.string()).default([]),
+  // Sri Lankan macro factors the article reports (keys from lib/macro/factors.ts); unknown keys are dropped later.
+  factors: z.array(z.object({ key: z.string(), direction: z.enum(['up', 'down']) })).default([]),
 });
 // json_object mode needs an object at the top level, so lists come back as { results: [...] }.
 export const articleSummaryBatchSchema = z.object({ results: z.array(articleSummarySchema) });

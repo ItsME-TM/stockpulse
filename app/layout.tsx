@@ -26,6 +26,7 @@ const NAV_LINKS = [
   { href: '/', label: 'Dashboard' },
   { href: '/market', label: 'Market' },
   { href: '/news', label: 'News' },
+  { href: '/activity', label: 'Activity' },
   { href: '/portfolio', label: 'Portfolio' },
   { href: '/accuracy', label: 'Accuracy' },
   { href: '/admin', label: 'Admin' },

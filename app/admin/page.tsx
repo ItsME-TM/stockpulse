@@ -2,13 +2,16 @@ import SubmitButton from '@/components/SubmitButton';
 import { getCurrentUser } from '@/lib/db/session';
 import { dailyBudget } from '@/lib/llm/budget';
 import { todaySLT } from '@/lib/dates';
-import { runJobNow, saveAliases } from './actions';
+import { addMacroEvent, deleteMacroEvent, runJobNow, saveAliases } from './actions';
+import { eventLabel, MACRO_FACTORS } from '@/lib/macro/factors';
 
 export const dynamic = 'force-dynamic';
 
 const JOB_BUTTONS = [
   { job: 'market-data', label: 'Market data' },
   { job: 'market-data', label: 'Backfill history', query: 'backfill=1' },
+  { job: 'market-data', label: 'Sync sectors', query: 'sectors=1' },
+  { job: 'scan-activity', label: 'Scan activity' },
   { job: 'scrape-news', label: 'Scrape news' },
   { job: 'link-news', label: 'Link news' },
   { job: 'summarize', label: 'Summarize' },
@@ -19,17 +22,19 @@ const JOB_BUTTONS = [
   { job: 'cleanup', label: 'Cleanup' },
 ];
 const STALE_SOURCE_HOURS = 24;
+const RECENT_EVENTS_LIMIT = 20;
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ message?: string }> }) {
   const { message } = await searchParams;
   const { client } = await getCurrentUser();
 
-  const [{ data: runs }, { data: usage }, { data: recentArticles }, { data: holdings }, { data: watchlist }] = await Promise.all([
+  const [{ data: runs }, { data: usage }, { data: recentArticles }, { data: holdings }, { data: watchlist }, { data: events }] = await Promise.all([
     client.from('job_runs').select('*').order('started_at', { ascending: false }).limit(30),
     client.from('llm_usage').select('calls').eq('day', todaySLT()).maybeSingle(),
     client.from('news_articles').select('source, fetched_at').order('fetched_at', { ascending: false }).limit(1000),
     client.from('holdings').select('stock_id'),
     client.from('watchlist').select('stock_id'),
+    client.from('market_events').select('id, event_date, factor_key, direction, title, source').order('event_date', { ascending: false }).limit(RECENT_EVENTS_LIMIT),
   ]);
 
   const stockIds = Array.from(new Set([...(holdings ?? []), ...(watchlist ?? [])].map((row) => row.stock_id)));
@@ -128,6 +133,44 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             ))}
           </tbody>
         </table>
+      </section>
+
+      <section className="card">
+        <h2 className="mb-1 font-semibold">Economy events</h2>
+        <p className="mb-3 text-xs muted">
+          The summarizer adds these from the news automatically. Add one here when it misses something (a fuel price change, a new tax, a flood ...).
+        </p>
+        <form action={addMacroEvent} className="mb-4 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+          <select name="factor_key" className="input" required>
+            {MACRO_FACTORS.map((factor) => (
+              <option key={factor.key} value={factor.key}>
+                {factor.upLabel} / {factor.downLabel}
+              </option>
+            ))}
+          </select>
+          <select name="direction" className="input">
+            <option value="1">Up / happened</option>
+            <option value="-1">Down / eased</option>
+          </select>
+          <input type="date" name="event_date" className="input" defaultValue={todaySLT()} />
+          <input name="title" className="input sm:col-span-2" placeholder="Short description, e.g. Petrol up Rs 20 from 1 Dec" />
+          <SubmitButton pendingLabel="Saving...">Add event</SubmitButton>
+        </form>
+        <ul className="space-y-1 text-sm">
+          {(events ?? []).map((event) => (
+            <li key={event.id} className="flex flex-wrap items-center gap-2">
+              <span className="muted">{event.event_date}</span>
+              <span className="font-medium">{eventLabel(event.factor_key, event.direction)}</span>
+              <span className="truncate text-xs muted">{event.title}</span>
+              <span className="text-xs muted">({event.source})</span>
+              <form action={deleteMacroEvent} className="ml-auto">
+                <input type="hidden" name="event_id" value={event.id} />
+                <SubmitButton pendingLabel="...">Remove</SubmitButton>
+              </form>
+            </li>
+          ))}
+          {(events ?? []).length === 0 && <li className="muted">No economy events yet.</li>}
+        </ul>
       </section>
 
       <section className="card">

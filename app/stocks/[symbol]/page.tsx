@@ -4,12 +4,17 @@ import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { NewsItem } from '@/components/NewsItem';
 import { PriceChart } from '@/components/PriceChart';
 import { SignalBadge } from '@/components/SignalBadge';
+import { explainAnalysis, scoreSentence } from '@/lib/notify/explain';
+import { loadRecentMacroEvents } from '@/lib/macro/events';
+import { sectorExposure } from '@/lib/macro/exposure';
+import { addDays, todaySLT } from '@/lib/dates';
 
 export const dynamic = 'force-dynamic';
 
 const CHART_DAYS = 180;
 const NEWS_LIMIT = 30;
 const HISTORY_LIMIT = 30;
+const ACTIVITY_DAYS = 30;
 
 function bulletList(items: unknown) {
   const list = Array.isArray(items) ? (items as string[]) : [];
@@ -31,7 +36,7 @@ export default async function StockDetailPage({ params }: { params: Promise<{ sy
   const { data: stock } = await client.from('stocks').select('id, symbol, name, sector').eq('symbol', symbol).maybeSingle();
   if (!stock) notFound();
 
-  const [{ data: prices }, { data: analyses }, { data: indicators }, { data: holding }, { data: links }, { data: outcomes }] = await Promise.all([
+  const [{ data: prices }, { data: analyses }, { data: indicators }, { data: holding }, { data: links }, { data: outcomes }, { data: activity }, macroEvents] = await Promise.all([
     client.from('price_daily').select('trade_date, close').eq('stock_id', stock.id).order('trade_date', { ascending: false }).limit(CHART_DAYS),
     client.from('stock_analysis').select('*').eq('stock_id', stock.id).order('analysis_date', { ascending: false }).limit(HISTORY_LIMIT),
     client.from('indicators_daily').select('*').eq('stock_id', stock.id).order('trade_date', { ascending: false }).limit(1).maybeSingle(),
@@ -43,12 +48,24 @@ export default async function StockDetailPage({ params }: { params: Promise<{ sy
       .order('news_articles(published_at)', { ascending: false })
       .limit(NEWS_LIMIT),
     client.from('prediction_outcomes').select('hit_5d, ret_5d, stock_analysis!inner(stock_id)').eq('stock_analysis.stock_id', stock.id),
+    client
+      .from('activity_signals')
+      .select('trade_date, signal_type, severity, risk_level, details')
+      .eq('stock_id', stock.id)
+      .gte('trade_date', addDays(todaySLT(), -ACTIVITY_DAYS))
+      .order('trade_date', { ascending: false }),
+    loadRecentMacroEvents(client),
   ]);
 
   const chartPoints = (prices ?? []).map((row) => ({ date: row.trade_date, close: Number(row.close) })).reverse();
   const today = analyses?.[0];
   const lastClose = chartPoints.at(-1)?.close ?? null;
   const pnl = holding && lastClose ? ((lastClose - Number(holding.avg_cost)) / Number(holding.avg_cost)) * 100 : null;
+
+  const explanation = today
+    ? explainAnalysis({ ...today, symbol: stock.symbol, name: stock.name, previousSignal: analyses?.[1]?.signal, isHolding: Boolean(holding) })
+    : null;
+  const exposure = sectorExposure(stock.sector, macroEvents);
 
   const scored = (outcomes ?? []).filter((row) => row.hit_5d !== null);
   const hits = scored.filter((row) => row.hit_5d).length;
@@ -137,6 +154,59 @@ export default async function StockDetailPage({ params }: { params: Promise<{ sy
           </div>
         </section>
       )}
+
+      {explanation && (
+        <section className="card space-y-2">
+          <h2 className="font-semibold">Why {explanation.signalLabel}? (in plain words)</h2>
+          {explanation.priceLine && <p className="text-sm">{explanation.priceLine}</p>}
+          <p className="text-sm">{scoreSentence(explanation)}</p>
+          <p className="text-sm muted">{explanation.zoneLine}</p>
+          <p className="text-sm muted">{explanation.confidenceLine}</p>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {explanation.reasons.map((reason, index) => (
+              <li key={index}>{reason}</li>
+            ))}
+          </ul>
+          <p className="text-sm font-medium">What to do: {explanation.action}</p>
+        </section>
+      )}
+
+      <section className="grid gap-4 md:grid-cols-2">
+        <div className="card space-y-2">
+          <h2 className="font-semibold">Economy exposure</h2>
+          {!stock.sector || stock.sector === 'Unknown' ? (
+            <p className="text-sm muted">Sector not known yet. Run &quot;Sync sectors&quot; in Admin.</p>
+          ) : (
+            <>
+              <p className="text-sm">
+                {stock.sector}: <span className="font-semibold">{exposure.label}</span> from economy events in the last 14 days.
+              </p>
+              {exposure.items.length === 0 && <p className="text-sm muted">No recent economy events affect this sector.</p>}
+              <ul className="space-y-1 text-sm">
+                {exposure.items.map((item, index) => (
+                  <li key={index}>
+                    <span className={item.effect > 0 ? 'text-blue-700' : 'text-orange-700'}>{item.effect > 0 ? 'Helps' : 'Hurts'}</span>: {item.event} (
+                    {item.eventDate}): {item.why}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+        <div className="card space-y-2">
+          <h2 className="font-semibold">Unusual activity (last {ACTIVITY_DAYS} days)</h2>
+          {(activity ?? []).length === 0 && <p className="text-sm muted">Nothing unusual found.</p>}
+          <ul className="space-y-2 text-sm">
+            {(activity ?? []).map((row: any) => (
+              <li key={`${row.trade_date}-${row.signal_type}`}>
+                <span className="muted">{row.trade_date}</span> · <span className="font-medium">{row.details?.label ?? row.signal_type.replace(/_/g, ' ')}</span>
+                <div>{row.details?.reason}</div>
+                {row.risk_level && row.risk_level !== 'low' && <div className="text-xs text-orange-700">Pump-and-dump risk: {row.risk_level}</div>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
 
       <section className="card">
         <h2 className="mb-2 font-semibold">Signal history</h2>

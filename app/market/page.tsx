@@ -1,6 +1,9 @@
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { MoodGauge } from '@/components/MoodGauge';
+import { loadRecentMacroEvents } from '@/lib/macro/events';
+import { sectorExposure } from '@/lib/macro/exposure';
+import { eventLabel, SECTOR } from '@/lib/macro/factors';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,11 +45,18 @@ async function loadMovers(client: Awaited<ReturnType<typeof getCurrentUser>>['cl
 
 export default async function MarketPage() {
   const { client } = await getCurrentUser();
-  const [{ data: briefs }, { data: indexRows }, { movers, latestDate }] = await Promise.all([
+  const [{ data: briefs }, { data: indexRows }, { movers, latestDate }, macroEvents] = await Promise.all([
     client.from('market_brief').select('*').order('brief_date', { ascending: false }).limit(BRIEF_HISTORY_DAYS),
     client.from('index_daily').select('*').order('trade_date', { ascending: false }).limit(10),
     loadMovers(client),
+    loadRecentMacroEvents(client),
   ]);
+
+  // Which sectors recent economy events help or hurt (strongest first, neutral ones hidden).
+  const sectorExposures = Object.values(SECTOR)
+    .map((sector) => ({ sector, exposure: sectorExposure(sector, macroEvents) }))
+    .filter((entry) => entry.exposure.score !== 0)
+    .sort((a, b) => b.exposure.score - a.exposure.score);
 
   const gainers = [...movers].sort((a, b) => b.change - a.change).slice(0, MOVERS_COUNT);
   const losers = [...movers].sort((a, b) => a.change - b.change).slice(0, MOVERS_COUNT);
@@ -116,6 +126,35 @@ export default async function MarketPage() {
           </div>
         </section>
       )}
+
+      <section className="card space-y-3">
+        <h3 className="font-semibold">Economy events (last 14 days)</h3>
+        {macroEvents.length === 0 && <p className="text-sm muted">No economy events detected yet. They come from the news summaries, or you can add them in Admin.</p>}
+        <ul className="space-y-1 text-sm">
+          {macroEvents.map((event) => (
+            <li key={`${event.event_date}-${event.factor_key}-${event.direction}`}>
+              <span className="muted">{event.event_date}</span> · <span className="font-medium">{eventLabel(event.factor_key, event.direction)}</span>
+              <span className="text-xs muted"> {event.title}</span>
+            </li>
+          ))}
+        </ul>
+        {sectorExposures.length > 0 && (
+          <div>
+            <p className="mb-2 text-xs muted">What these events mean for each sector:</p>
+            <div className="flex flex-wrap gap-2">
+              {sectorExposures.map(({ sector, exposure }) => (
+                <span
+                  key={sector}
+                  title={exposure.items.map((item) => `${item.event}: ${item.why}`).join('; ')}
+                  className={`rounded px-2 py-1 text-xs font-medium ${exposure.score > 0 ? 'bg-blue-100 text-blue-900' : 'bg-orange-100 text-orange-900'}`}
+                >
+                  {sector}: {exposure.label}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
 
       <section className="space-y-3">
         <h2 className="font-semibold">Market brief history</h2>

@@ -8,7 +8,7 @@ on:
     - cron: '0 2 * * 1-5'    # 07:30 SLT  news pipeline (overnight news)
     - cron: '45 2 * * 1-5'   # 08:15 SLT  pre-open market brief
     - cron: '0 3 * * 1-5'    # 08:30 SLT  morning digest
-    - cron: '45 9 * * 1-5'   # 15:15 SLT  end-of-day prices
+    - cron: '45 9 * * 1-5'   # 15:15 SLT  end-of-day prices + unusual activity scan
     - cron: '0 10 * * 1-5'   # 15:30 SLT  news pipeline (same-day news)
     - cron: '30 10 * * 1-5'  # 16:00 SLT  stock analysis
     - cron: '15 11 * * 1-5'  # 16:45 SLT  post-close brief + evaluate
@@ -25,7 +25,9 @@ on:
           - full-day
           - news-pipeline
           - backfill
+          - sync-sectors
           - market-data
+          - scan-activity
           - scrape-news
           - link-news
           - summarize
@@ -56,6 +58,7 @@ jobs:
             full-day)
               # Same order as a normal trading day; notify last, so the Telegram digest means "all done".
               scripts/call-job.sh market-data
+              scripts/call-job.sh scan-activity
               scripts/call-job.sh scrape-news
               scripts/call-job.sh link-news
               scripts/call-job.sh summarize
@@ -67,7 +70,10 @@ jobs:
               scripts/call-job.sh scrape-news
               scripts/call-job.sh link-news
               scripts/call-job.sh summarize ;;
-            backfill) scripts/call-job.sh market-data "backfill=1" ;;
+            backfill)
+              scripts/call-job.sh market-data "backfill=1"
+              scripts/call-job.sh market-data "sectors=1" ;;
+            sync-sectors) scripts/call-job.sh market-data "sectors=1" ;;
             *)        scripts/call-job.sh "$CHOICE" ;;
           esac
 
@@ -84,7 +90,10 @@ jobs:
               scripts/call-job.sh summarize ;;
             "45 2 * * 1-5")  scripts/call-job.sh market-brief "mode=pre" ;;
             "0 3 * * 1-5")   scripts/call-job.sh notify "mode=morning" ;;
-            "45 9 * * 1-5")  scripts/call-job.sh market-data ;;
+            "45 9 * * 1-5")
+              scripts/call-job.sh market-data
+              scripts/call-job.sh scan-activity
+              scripts/call-job.sh market-data "sectors=1" ;;
             "30 10 * * 1-5") scripts/call-job.sh analyze-stocks ;;
             "15 11 * * 1-5")
               scripts/call-job.sh market-brief

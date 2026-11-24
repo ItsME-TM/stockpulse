@@ -1,0 +1,160 @@
+import Link from 'next/link';
+import { getCurrentUser } from '@/lib/db/session';
+import { formatPercent } from '@/lib/db/queries';
+import { addDays, todaySLT } from '@/lib/dates';
+
+export const dynamic = 'force-dynamic';
+
+const LOOKBACK_DAYS = 7;
+const MAX_ROWS = 300;
+
+const TYPE_LABELS: Record<string, string> = {
+  volume_spike: 'Volume spike',
+  accumulation: 'Steady buying',
+  large_trades: 'Large trades',
+  breakout: 'Price breakout',
+};
+
+const SCOPES = [
+  { key: 'mine', label: 'My stocks' },
+  { key: 'all', label: 'Whole market' },
+];
+const KINDS = [
+  { key: 'all', label: 'Everything' },
+  { key: 'disclosure', label: 'Official disclosures' },
+  { key: 'price', label: 'Price & volume' },
+];
+
+const RISK_STYLES: Record<string, string> = {
+  high: 'bg-orange-100 text-orange-900',
+  medium: 'bg-yellow-100 text-yellow-900',
+  low: 'bg-blue-100 text-blue-900',
+};
+
+interface ActivityRow {
+  stock_id: number;
+  trade_date: string;
+  signal_type: string;
+  severity: string;
+  risk_level: string | null;
+  details: any;
+  stocks: { symbol: string; name: string; sector: string | null } | { symbol: string; name: string; sector: string | null }[] | null;
+}
+
+function filterLink(scope: string, kind: string) {
+  return `/activity?scope=${scope}&kind=${kind}`;
+}
+
+export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ scope?: string; kind?: string }> }) {
+  const params = await searchParams;
+  const scope = params.scope === 'all' ? 'all' : 'mine';
+  const kind = KINDS.some((option) => option.key === params.kind) ? (params.kind as string) : 'all';
+  const { client } = await getCurrentUser();
+
+  const [{ data: signals }, { data: holdings }, { data: watchlist }] = await Promise.all([
+    client
+      .from('activity_signals')
+      .select('stock_id, trade_date, signal_type, severity, risk_level, details, stocks(symbol, name, sector)')
+      .gte('trade_date', addDays(todaySLT(), -LOOKBACK_DAYS))
+      .order('trade_date', { ascending: false })
+      .order('severity', { ascending: true }) // 'high' sorts before 'medium'
+      .limit(MAX_ROWS),
+    client.from('holdings').select('stock_id'),
+    client.from('watchlist').select('stock_id'),
+  ]);
+  const trackedIds = new Set<number>([...(holdings ?? []), ...(watchlist ?? [])].map((row) => row.stock_id));
+
+  const rows = ((signals ?? []) as ActivityRow[]).filter((row) => {
+    if (scope === 'mine' && !trackedIds.has(row.stock_id)) return false;
+    const isDisclosure = row.signal_type.startsWith('disclosure_');
+    if (kind === 'disclosure' && !isDisclosure) return false;
+    if (kind === 'price' && isDisclosure) return false;
+    return true;
+  });
+
+  const byDate = new Map<string, ActivityRow[]>();
+  for (const row of rows) byDate.set(row.trade_date, [...(byDate.get(row.trade_date) ?? []), row]);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-bold">Unusual activity</h1>
+        <p className="mt-1 text-sm muted">
+          Footprints big buyers and sellers leave in public CSE data: volume spikes, steady buying, large trades, breakouts, 5% stake changes,
+          director dealings and take-over offers. These are research flags, not buy signals. Rumour-driven jumps in small stocks are often
+          pump-and-dump schemes, so check the risk level.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap gap-2 text-sm">
+        {SCOPES.map((option) => (
+          <Link key={option.key} href={filterLink(option.key, kind)} className={`btn ${scope === option.key ? 'font-semibold' : 'muted'}`}>
+            {option.label}
+          </Link>
+        ))}
+        <span className="mx-1 self-center muted">·</span>
+        {KINDS.map((option) => (
+          <Link key={option.key} href={filterLink(scope, option.key)} className={`btn ${kind === option.key ? 'font-semibold' : 'muted'}`}>
+            {option.label}
+          </Link>
+        ))}
+      </div>
+
+      {rows.length === 0 && (
+        <p className="card text-sm muted">
+          Nothing unusual in the last {LOOKBACK_DAYS} days{scope === 'mine' ? ' for your holdings and watchlist. Try "Whole market".' : '.'}
+        </p>
+      )}
+
+      {Array.from(byDate, ([date, dateRows]) => (
+        <section key={date} className="space-y-3">
+          <h2 className="font-semibold">{date}</h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {dateRows.map((row) => {
+              const stock = Array.isArray(row.stocks) ? row.stocks[0] : row.stocks;
+              const details = row.details ?? {};
+              const label = details.label ?? TYPE_LABELS[row.signal_type] ?? row.signal_type;
+              const riskReasons: string[] = Array.isArray(details.risk_reasons) ? details.risk_reasons : [];
+              return (
+                <Link key={`${row.stock_id}-${row.signal_type}`} href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}`} className="card block hover:shadow-md">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-semibold">
+                        {stock?.symbol}
+                        {trackedIds.has(row.stock_id) && <span className="ml-2 text-xs font-normal muted">yours</span>}
+                      </div>
+                      <div className="text-xs muted">
+                        {stock?.name}
+                        {stock?.sector ? ` · ${stock.sector}` : ''}
+                      </div>
+                    </div>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold text-white ${row.severity === 'high' ? 'bg-strongbuy' : 'bg-buy'}`}>
+                      {label}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm">{details.reason}</p>
+                  {details.price_change_5d_pct !== undefined && details.price_change_5d_pct !== null && (
+                    <p className="mt-1 text-xs muted">
+                      Price 1 day {formatPercent(details.price_change_1d_pct)} · 5 days {formatPercent(details.price_change_5d_pct)}
+                    </p>
+                  )}
+                  {details.title && <p className="mt-1 text-xs muted">{details.title}</p>}
+                  {row.risk_level && (
+                    <p className={`mt-2 inline-block rounded px-2 py-0.5 text-xs font-medium ${RISK_STYLES[row.risk_level] ?? ''}`}>
+                      Pump-and-dump risk: {row.risk_level}
+                      {riskReasons.length > 0 ? ` (${riskReasons.join(', ')})` : ''}
+                    </p>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+
+      <p className="text-xs muted">
+        Built from public CSE data only. Trading on non-public (insider) information is illegal under the SEC Act No. 19 of 2021.
+      </p>
+    </div>
+  );
+}

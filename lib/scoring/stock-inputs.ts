@@ -3,6 +3,7 @@ import { daysAgo } from '@/lib/dates';
 import { percentChange } from '@/lib/indicators/compute';
 import { loadPriceRows } from '@/lib/indicators/store';
 import { NewsItemInput, newsScore, technicalScore } from './scores';
+import { MacroEventRow, sectorExposure } from '@/lib/macro/exposure';
 
 // Plan section 8.1: tiered, time-decayed news window.
 const RECENT_DAYS = 3;
@@ -85,9 +86,10 @@ async function loadArticles(stockId: number): Promise<SummarizedArticle[]> {
 }
 
 export async function buildStockInputs(
-  stock: { id: number; symbol: string; name: string },
+  stock: { id: number; symbol: string; name: string; sector?: string | null },
   marketMood: number,
   aspiReturn20d: number | null,
+  macroEvents: MacroEventRow[] = [],
 ): Promise<StockInputs> {
   const db = getServiceClient();
   const priceRows = await loadPriceRows(stock.id, 120);
@@ -159,9 +161,12 @@ export async function buildStockInputs(
     key_points: article.key_points,
   });
 
+  const exposure = sectorExposure(stock.sector ?? null, macroEvents);
+
   const prompt = {
     symbol: stock.symbol,
     name: stock.name,
+    sector: stock.sector ?? null,
     price: {
       last_close: last?.close ?? null,
       last_date: last?.trade_date ?? null,
@@ -183,6 +188,11 @@ export async function buildStockInputs(
     news_days_4_to_14: mid.map((article) => ({ ...slimArticle(article), key_points: undefined })),
     high_impact_older: long.map((article) => ({ ...slimArticle(article), key_points: undefined })),
     previous_analyses: pastAnalyses ?? [],
+    macro_exposure: {
+      overall: exposure.label,
+      score: exposure.score,
+      events: exposure.items.map((item) => `${item.effect > 0 ? '+' : '-'} ${item.event} (${item.eventDate}): ${item.why}`),
+    },
   };
 
   const articlesIn14Days = articles.filter((article) => article.ageDays <= MID_DAYS).length;

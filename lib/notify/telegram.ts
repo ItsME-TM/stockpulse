@@ -12,3 +12,8 @@ export async function sendTelegram(text: string): Promise<void> {
   });
   if (!response.ok) throw new Error(`Telegram -> ${response.status}`);
 }
+
+// Sends several messages in order (a long digest is split so nothing is cut off at the size limit).
+export async function sendTelegramMessages(messages: string[]): Promise<void> {
+  for (const message of messages) await sendTelegram(message);
+}

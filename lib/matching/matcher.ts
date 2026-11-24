@@ -33,6 +33,27 @@ export const MARKET_KEYWORDS = [
   'forex',
   'tourist arrivals',
   'debt restructuring',
+  // macro factors (lib/macro/factors.ts) so these articles reach the summarizer
+  'fuel price',
+  'cpc',
+  'electricity tariff',
+  'pucsl',
+  'gsp',
+  'tariff',
+  'tea auction',
+  'remittance',
+  'credit rating',
+  'fitch',
+  "moody's",
+  'minimum wage',
+  ' vat', // leading space: plain 'vat' also matches 'private', 'elevated' ...
+  'sscl',
+  'flood',
+  'cyclone',
+  'drought',
+  'foreign reserves',
+  'gdp',
+  'oil price',
 ];
 
 const TITLE_RELEVANCE = 1.0;

@@ -6,7 +6,11 @@ import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/db/session';
 import { getServiceClient } from '@/lib/db/server';
 
-const ALLOWED_JOBS = ['market-data', 'scrape-news', 'link-news', 'summarize', 'analyze-stocks', 'market-brief', 'evaluate', 'notify', 'cleanup'];
+import { getFactor } from '@/lib/macro/factors';
+import { todaySLT } from '@/lib/dates';
+
+const ALLOWED_JOBS = ['market-data', 'scan-activity', 'scrape-news', 'link-news', 'summarize', 'analyze-stocks', 'market-brief', 'evaluate', 'notify', 'cleanup'];
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 async function requireUser() {
   const { user } = await getCurrentUser();
@@ -45,5 +49,32 @@ export async function saveAliases(formData: FormData) {
     .map((alias) => alias.trim())
     .filter(Boolean);
   await getServiceClient().from('stocks').update({ aliases }).eq('id', stockId);
+  revalidatePath('/admin');
+}
+
+// Manual macro event: for news the summarizer missed, or past events (COVID, Easter attacks ...).
+export async function addMacroEvent(formData: FormData) {
+  await requireUser();
+  const factorKey = String(formData.get('factor_key') ?? '');
+  const direction = Number(formData.get('direction')) >= 0 ? 1 : -1;
+  const rawDate = String(formData.get('event_date') ?? '');
+  const eventDate = DATE_PATTERN.test(rawDate) ? rawDate : todaySLT();
+  const title = String(formData.get('title') ?? '').trim();
+  if (!getFactor(factorKey)) redirect('/admin?message=' + encodeURIComponent('Unknown factor'));
+
+  const { error } = await getServiceClient()
+    .from('market_events')
+    .upsert(
+      { event_date: eventDate, factor_key: factorKey, direction, title: title || 'Added by admin', source: 'admin' },
+      { onConflict: 'event_date,factor_key,direction' },
+    );
+  revalidatePath('/admin');
+  redirect('/admin?message=' + encodeURIComponent(error ? `Saving event failed: ${error.message}` : 'Economy event saved'));
+}
+
+export async function deleteMacroEvent(formData: FormData) {
+  await requireUser();
+  const eventId = String(formData.get('event_id') ?? '');
+  await getServiceClient().from('market_events').delete().eq('id', eventId);
   revalidatePath('/admin');
 }

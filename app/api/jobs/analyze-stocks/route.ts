@@ -10,6 +10,7 @@ import { StockAnalysisOutput, stockAnalysisBatchSchema } from '@/lib/llm/schemas
 import { confidence, finalScore, quantScore, signalFromScore } from '@/lib/scoring/scores';
 import { buildStockInputs, StockInputs } from '@/lib/scoring/stock-inputs';
 import { percentChange } from '@/lib/indicators/compute';
+import { loadRecentMacroEvents } from '@/lib/macro/events';
 
 export const maxDuration = 60;
 
@@ -83,6 +84,7 @@ const handler = createJobRoute(
 
     const marketMood = await loadMarketMood();
     const aspiReturn20d = await loadAspiReturn20d();
+    const macroEvents = await loadRecentMacroEvents(db);
     const stocksPerCall = dailyBudget() >= BIG_BUDGET_THRESHOLD ? 1 : STOCKS_PER_CALL_SMALL_BUDGET;
 
     let processed = 0;
@@ -100,7 +102,7 @@ const handler = createJobRoute(
 
       const inputsList: StockInputs[] = [];
       for (const stock of batchStocks) {
-        const inputs = await buildStockInputs(stock, marketMood, aspiReturn20d);
+        const inputs = await buildStockInputs(stock, marketMood, aspiReturn20d, macroEvents);
         if (inputs.hasPrices) inputsList.push(inputs);
       }
       if (inputsList.length === 0) continue;

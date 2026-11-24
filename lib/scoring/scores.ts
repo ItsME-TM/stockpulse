@@ -6,12 +6,13 @@ export const NEWS_HALF_LIFE_DAYS = 5;
 export const MAX_LLM_ADJUSTMENT = 15;
 const IMPACT_WEIGHTS: Record<string, number> = { low: 0.5, medium: 1, high: 2 };
 
-const TECHNICAL_WEIGHT = 0.45;
-const NEWS_WEIGHT = 0.35;
-const MARKET_WEIGHT = 0.2;
+// Exported so the plain-language explanations (lib/notify/explain.ts) show the same maths.
+export const TECHNICAL_WEIGHT = 0.45;
+export const NEWS_WEIGHT = 0.35;
+export const MARKET_WEIGHT = 0.2;
 
-const STRONG_THRESHOLD = 50;
-const NORMAL_THRESHOLD = 20;
+export const STRONG_THRESHOLD = 50;
+export const NORMAL_THRESHOLD = 20;
 
 export interface NewsItemInput {
   sentiment: number; // -1..+1
@@ -99,8 +100,8 @@ export function signalFromScore(score: number): Signal {
   return 'HOLD';
 }
 
-const THIN_COVERAGE_ARTICLES = 2;
-const THIN_COVERAGE_CAP = 0.5;
+export const THIN_COVERAGE_ARTICLES = 2;
+export const THIN_COVERAGE_CAP = 0.5;
 const STALE_DATA_DAYS = 3;
 
 export function confidence(score: number, coverage: number, articlesIn14Days: number, dataAgeDays: number): number {

@@ -5,7 +5,9 @@ import { getTrackedStocks } from '@/lib/db/tracked';
 import { BudgetExhaustedError, askJson } from '@/lib/llm/openrouter';
 import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
 import { SUMMARIZER_SYSTEM } from '@/lib/llm/prompts/prompts';
-import { articleSummaryBatchSchema } from '@/lib/llm/schemas';
+import { ArticleSummary, articleSummaryBatchSchema } from '@/lib/llm/schemas';
+import { getFactor } from '@/lib/macro/factors';
+import { todaySLT } from '@/lib/dates';
 
 export const maxDuration = 60;
 
@@ -15,6 +17,26 @@ const MAX_BATCHES_PER_RUN = 6;
 const MIN_TIME_FOR_BATCH_MS = 20_000;
 const BODY_CHARS_FOR_LLM = 1500;
 const LLM_STOCK_RELEVANCE = 0.7;
+
+// The summarizer also tags macro factors (fuel price up, rate hike ...). Save each one as a market event,
+// at most one per factor, direction and day (the first article wins).
+async function saveMacroEvents(result: ArticleSummary, title: string, publishedAt: string | null): Promise<void> {
+  const rows = result.factors
+    .filter((factor) => getFactor(factor.key))
+    .map((factor) => ({
+      event_date: publishedAt ? todaySLT(new Date(publishedAt)) : todaySLT(),
+      factor_key: factor.key,
+      direction: factor.direction === 'up' ? 1 : -1,
+      title,
+      article_id: result.article_id,
+      source: 'llm',
+    }));
+  if (rows.length === 0) return;
+  const { error } = await getServiceClient()
+    .from('market_events')
+    .upsert(rows, { onConflict: 'event_date,factor_key,direction', ignoreDuplicates: true });
+  throwIfWriteFailed(error, 'Saving macro events');
+}
 
 const handler = createJobRoute('summarize', async () => {
   const deadline = new Deadline();
@@ -57,10 +79,11 @@ const handler = createJobRoute('summarize', async () => {
     try {
       llmCalls += 1;
       const { data, model } = await askJson(SUMMARIZER_SYSTEM, userPrompt, articleSummaryBatchSchema, deadline);
-      const validIds = new Set(articles.map((article) => article.id));
+      const articleById = new Map(articles.map((article) => [article.id, article]));
 
       for (const result of data.results) {
-        if (!validIds.has(result.article_id)) continue;
+        const article = articleById.get(result.article_id);
+        if (!article) continue;
 
         if (result.scope === 'irrelevant') {
           const { error: skipError } = await db.from('news_articles').update({ status: 'skipped', scope: 'irrelevant' }).eq('id', result.article_id);
@@ -79,6 +102,7 @@ const handler = createJobRoute('summarize', async () => {
           model,
         });
         throwIfWriteFailed(summaryError, 'Saving summary');
+        await saveMacroEvents(result, article.title, article.published_at);
 
         const extraLinks = result.stocks
           .map((symbol) => stockIdBySymbol.get(symbol))

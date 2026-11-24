@@ -4,16 +4,18 @@ import { getTrackedStockIds } from '@/lib/db/tracked';
 import { refreshIndicators } from '@/lib/indicators/store';
 import { todaySLT } from '@/lib/dates';
 import { throwIfWriteFailed } from '@/lib/db/write';
-import { fetchAllSecurities, fetchIndices, fetchPriceHistory, fetchTradeSummary } from '@/lib/sources/cse';
+import { fetchAllSecurities, fetchCompanySector, fetchIndices, fetchPriceHistory, fetchTradeSummary } from '@/lib/sources/cse';
 
 export const maxDuration = 60;
 
 const BACKFILL_STOCKS_PER_CALL = 5;
 const BACKFILL_PERIOD_ONE_YEAR = 5;
+const SECTORS_PER_CALL = 25; // one CSE call each, about 1s apart, so this stays well inside 60s
 
 // ?backfill=1 : sync the stock master list, then load 1 year of history for tracked stocks
 //               (a few stocks per call; returns remaining so the scheduler calls it again).
-// default     : store today's end-of-day prices and index levels, then recompute indicators.
+// ?sectors=1  : fill stocks.sector from the CSE company profile (tracked stocks first).
+// default     : store today's end-of-day prices, market caps and index levels, then recompute indicators.
 const handler = createJobRoute(
   'market-data',
   async (request) => {
@@ -22,6 +24,9 @@ const handler = createJobRoute(
 
     if (request.nextUrl.searchParams.get('backfill') === '1') {
       return runBackfill(trackedIds);
+    }
+    if (request.nextUrl.searchParams.get('sectors') === '1') {
+      return runSectorSync(trackedIds);
     }
 
     const today = todaySLT();
@@ -48,6 +53,15 @@ const handler = createJobRoute(
     if (priceRows.length > 0) {
       const { error: pricesError } = await db.from('price_daily').upsert(priceRows);
       throwIfWriteFailed(pricesError, 'Saving prices');
+    }
+
+    // Market cap is in the same CSE reply, so keeping it fresh costs nothing (used by the activity risk score).
+    const capRows = trades
+      .filter((trade) => trade.marketCap !== null && idBySymbol.has(trade.symbol))
+      .map((trade) => ({ id: idBySymbol.get(trade.symbol), symbol: trade.symbol, name: trade.name, market_cap: trade.marketCap }));
+    if (capRows.length > 0) {
+      const { error: capError } = await db.from('stocks').upsert(capRows);
+      throwIfWriteFailed(capError, 'Saving market caps');
     }
 
     const indices = await fetchIndices();
@@ -107,6 +121,29 @@ async function runBackfill(trackedIds: number[]) {
   }
   await refreshIndicators(batch);
   return { processed: batch.length, remaining: Math.max(0, needing.length - batch.length), note: `${securities.length} securities synced` };
+}
+
+async function runSectorSync(trackedIds: number[]) {
+  const db = getServiceClient();
+  const { data: missing } = await db.from('stocks').select('id, symbol').is('sector', null).eq('is_active', true);
+  const tracked = new Set(trackedIds);
+  const ordered = [...(missing ?? [])].sort((a, b) => Number(tracked.has(b.id)) - Number(tracked.has(a.id)));
+
+  const batch = ordered.slice(0, SECTORS_PER_CALL);
+  let filled = 0;
+  for (const stock of batch) {
+    let sector: string | null = null;
+    try {
+      sector = await fetchCompanySector(stock.symbol);
+    } catch {
+      continue; // CSE failed: leave it empty so a later run tries again
+    }
+    // "Unknown" stops a stock with no sector on CSE from being retried forever.
+    const { error } = await db.from('stocks').update({ sector: sector ?? 'Unknown' }).eq('id', stock.id);
+    throwIfWriteFailed(error, 'Saving sector');
+    if (sector) filled += 1;
+  }
+  return { processed: batch.length, remaining: Math.max(0, ordered.length - batch.length), note: `${filled} sectors found` };
 }
 
 export { handler as GET, handler as POST };

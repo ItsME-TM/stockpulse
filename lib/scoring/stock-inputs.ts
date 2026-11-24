@@ -3,7 +3,7 @@ import { daysAgo } from '@/lib/dates';
 import { percentChange } from '@/lib/indicators/compute';
 import { loadPriceRows } from '@/lib/indicators/store';
 import { NewsItemInput, newsScore, technicalScore } from './scores';
-import { MacroEventRow, sectorExposure } from '@/lib/macro/exposure';
+import { MacroEventRow, stockExposure } from '@/lib/macro/exposure';
 
 // Plan section 8.1: tiered, time-decayed news window.
 const RECENT_DAYS = 3;
@@ -161,7 +161,7 @@ export async function buildStockInputs(
     key_points: article.key_points,
   });
 
-  const exposure = sectorExposure(stock.sector ?? null, macroEvents);
+  const exposure = stockExposure(stock.symbol, stock.sector ?? null, macroEvents);
 
   const prompt = {
     symbol: stock.symbol,

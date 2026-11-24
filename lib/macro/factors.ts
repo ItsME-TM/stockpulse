@@ -409,6 +409,33 @@ export const MACRO_FACTORS: MacroFactor[] = [
     ],
   },
   {
+    key: 'lpg_price',
+    category: 'global',
+    upLabel: 'World LP gas (propane) price rises',
+    downLabel: 'World LP gas (propane) price falls',
+    impacts: [
+      hit(SECTOR.consumerServices, -1, 1, 'hotels and restaurants cook with LP gas'),
+      hit(SECTOR.foodBeverage, -1, 1, 'bakeries and food factories use LP gas'),
+    ],
+  },
+  {
+    key: 'coal_price',
+    category: 'global',
+    upLabel: 'World coal price rises',
+    downLabel: 'World coal price falls',
+    impacts: [
+      hit(SECTOR.materials, -1, 2, 'cement and steel making burn a lot of fuel'),
+      hit(SECTOR.apparel, -1, 1, 'the coal power plant gets costlier, so electricity tariffs may rise'),
+    ],
+  },
+  {
+    key: 'cotton_price',
+    category: 'global',
+    upLabel: 'World cotton price rises',
+    downLabel: 'World cotton price falls',
+    impacts: [hit(SECTOR.apparel, -1, 1, 'cotton yarn and fabric (mostly imported) cost more')],
+  },
+  {
     key: 'tea_price',
     category: 'global',
     upLabel: 'Tea auction prices rise',
@@ -582,9 +609,59 @@ export function eventLabel(factorKey: string, direction: number): string {
   return direction >= 0 ? factor.upLabel : factor.downLabel;
 }
 
+// CSE uses a few older sector names that mean the same as a GICS group.
+const SECTOR_ALIASES: Record<string, string> = {
+  powerandenergy: 'utilities',
+};
+
 // "Real Estate Management&Development" and "Real Estate Management & Development" are the same sector.
 export function normalizeSector(sector: string): string {
-  return sector.toLowerCase().replace(/[^a-z]/g, '');
+  const letters = sector.toLowerCase().replace(/[^a-z]/g, '');
+  return SECTOR_ALIASES[letters] ?? letters;
+}
+
+// Companies that do not react like the rest of their sector. Key = symbol without the ".N0000" part.
+// `impacts` replace the sector impact for those factors; `ignore` lists factors that do not matter to the company.
+export interface StockImpactOverride {
+  name: string;
+  impacts: Record<string, Omit<SectorImpact, 'sector'>>;
+  ignore?: string[];
+}
+
+export const STOCK_IMPACTS: Record<string, StockImpactOverride> = {
+  LGL: {
+    name: 'Laugfs Gas',
+    impacts: {
+      lpg_price: { effect: -1, strength: 3, why: 'it imports LP gas, so its cost rises at once while the selling price waits for the government formula' },
+      oil_price: { effect: -1, strength: 1, why: 'LP gas prices follow oil prices' },
+      rupee_weak: { effect: -1, strength: 2, why: 'it pays for gas in US dollars' },
+      price_controls: { effect: -1, strength: 3, why: 'a gas price cap squeezes its margin' },
+    },
+    ignore: ['fuel_price'],
+  },
+  LIOC: {
+    name: 'Lanka IOC',
+    impacts: {
+      fuel_price: { effect: 1, strength: 2, why: 'it sells petrol and diesel, so it earns more per litre after a price hike' },
+      oil_price: { effect: -1, strength: 2, why: 'it buys fuel in dollars and its margin shrinks until local prices follow' },
+    },
+    ignore: ['lpg_price', 'price_controls'],
+  },
+};
+
+export function stockOverride(symbol: string | null | undefined): StockImpactOverride | undefined {
+  if (!symbol) return undefined;
+  return STOCK_IMPACTS[symbol.split('.')[0].toUpperCase()];
+}
+
+// The impact of one factor on one stock: company override first, then its sector. Undefined = not affected.
+export function findImpact(factorKey: string, sector: string | null, symbol?: string | null): Omit<SectorImpact, 'sector'> | undefined {
+  const override = stockOverride(symbol);
+  if (override?.impacts[factorKey]) return override.impacts[factorKey];
+  if (override?.ignore?.includes(factorKey)) return undefined;
+  if (!sector || sector === 'Unknown') return undefined;
+  const wanted = normalizeSector(sector);
+  return getFactor(factorKey)?.impacts.find((impact) => normalizeSector(impact.sector) === wanted);
 }
 
 // Compact list for the summarizer prompt: "policy_rate: up = CBSL interest rate hike, down = CBSL interest rate cut".

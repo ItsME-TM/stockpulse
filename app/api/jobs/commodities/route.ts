@@ -1,0 +1,73 @@
+import { createJobRoute } from '@/lib/jobs/runner';
+import { getServiceClient } from '@/lib/db/server';
+import { throwIfWriteFailed } from '@/lib/db/write';
+import { addDays, todaySLT } from '@/lib/dates';
+import { fetchDailyCloses } from '@/lib/sources/yahoo';
+import { COMMODITIES } from '@/lib/commodities/catalogue';
+import { loadCommodityTrends } from '@/lib/commodities/load';
+import { trendSentence } from '@/lib/commodities/trend';
+
+export const maxDuration = 60;
+
+const FETCH_RANGE = '3mo'; // re-fetching 3 months each run also back-fills days we missed
+const EVENT_REPEAT_DAYS = 7; // a big move that lasts for weeks becomes one economy event per week, not one a day
+
+// World prices (oil, LP gas, gold ...) -> commodity_prices, then big 20-day moves -> market_events (source 'price'),
+// so stock analysis and the Telegram digest see them like any other economy event.
+// Not trading-day-only: world markets trade on Sri Lankan holidays.
+const handler = createJobRoute('commodities', async () => {
+  const db = getServiceClient();
+  const failed: string[] = [];
+  let saved = 0;
+
+  for (const commodity of COMMODITIES) {
+    try {
+      const closes = await fetchDailyCloses(commodity.yahooSymbol, FETCH_RANGE);
+      if (closes.length === 0) {
+        failed.push(commodity.code);
+        continue;
+      }
+      const rows = closes.map((point) => ({ code: commodity.code, trade_date: point.date, close: point.close * commodity.priceScale }));
+      const { error } = await db.from('commodity_prices').upsert(rows);
+      throwIfWriteFailed(error, `Saving ${commodity.code} prices`);
+      saved += rows.length;
+    } catch (error) {
+      // One bad symbol should not stop the others; the next run retries it.
+      failed.push(commodity.code);
+      console.error('commodities', commodity.code, error);
+    }
+  }
+
+  const eventsAdded = await saveBigMoves();
+  const note = [`${eventsAdded} economy event(s) added`, failed.length > 0 ? `failed: ${failed.join(', ')}` : ''].filter(Boolean).join('; ');
+  return { processed: saved, note };
+});
+
+async function saveBigMoves(): Promise<number> {
+  const db = getServiceClient();
+  const today = todaySLT();
+  const trends = await loadCommodityTrends(db);
+  const { data: recent } = await db
+    .from('market_events')
+    .select('factor_key, direction')
+    .eq('source', 'price')
+    .gte('event_date', addDays(today, -EVENT_REPEAT_DAYS));
+  const alreadySaved = new Set((recent ?? []).map((row) => `${row.factor_key}:${row.direction}`));
+
+  const rows = [];
+  for (const trend of trends) {
+    const factorKey = trend.commodity.factorKey;
+    if (!factorKey || trend.direction === 0) continue;
+    const key = `${factorKey}:${trend.direction}`;
+    if (alreadySaved.has(key)) continue;
+    alreadySaved.add(key); // wheat and sugar share a factor: one event is enough
+    rows.push({ event_date: today, factor_key: factorKey, direction: trend.direction, title: trendSentence(trend), source: 'price' });
+  }
+  if (rows.length === 0) return 0;
+
+  const { error } = await db.from('market_events').upsert(rows, { onConflict: 'event_date,factor_key,direction', ignoreDuplicates: true });
+  throwIfWriteFailed(error, 'Saving price events');
+  return rows.length;
+}
+
+export { handler as GET, handler as POST };

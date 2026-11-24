@@ -1,6 +1,6 @@
 // How much recent macro events help or hurt one sector. Pure function: events in, score + reasons out.
 import { daysAgo } from '@/lib/dates';
-import { eventLabel, getFactor, normalizeSector } from './factors';
+import { eventLabel, findImpact, stockOverride } from './factors';
 
 export interface MacroEventRow {
   event_date: string; // YYYY-MM-DD
@@ -38,16 +38,21 @@ export function exposureLabel(score: number): string {
 }
 
 export function sectorExposure(sector: string | null, events: MacroEventRow[], now: Date = new Date()): SectorExposure {
+  return stockExposure(null, sector, events, now);
+}
+
+// Same as sectorExposure, but uses the company's own impacts when it does not behave like its sector (lib/macro/factors STOCK_IMPACTS).
+export function stockExposure(symbol: string | null, sector: string | null, events: MacroEventRow[], now: Date = new Date()): SectorExposure {
   const empty = { score: 0, label: exposureLabel(0), items: [] };
-  if (!sector || sector === 'Unknown') return empty;
-  const wanted = normalizeSector(sector);
+  const hasSector = Boolean(sector) && sector !== 'Unknown';
+  if (!hasSector && !stockOverride(symbol)) return empty;
 
   let score = 0;
   const items: ExposureItem[] = [];
   for (const event of events) {
     const ageDays = Math.max(0, daysAgo(event.event_date + 'T00:00:00Z', now));
     if (ageDays > EXPOSURE_WINDOW_DAYS) continue;
-    const impact = getFactor(event.factor_key)?.impacts.find((candidate) => normalizeSector(candidate.sector) === wanted);
+    const impact = findImpact(event.factor_key, sector, symbol);
     if (!impact) continue;
 
     const effect = (impact.effect * (event.direction >= 0 ? 1 : -1)) as 1 | -1;

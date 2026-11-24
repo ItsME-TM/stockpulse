@@ -12,6 +12,7 @@ const JOB_BUTTONS = [
   { job: 'market-data', label: 'Backfill history', query: 'backfill=1' },
   { job: 'market-data', label: 'Sync sectors', query: 'sectors=1' },
   { job: 'scan-activity', label: 'Scan activity' },
+  { job: 'commodities', label: 'World prices' },
   { job: 'scrape-news', label: 'Scrape news' },
   { job: 'link-news', label: 'Link news' },
   { job: 'summarize', label: 'Summarize' },

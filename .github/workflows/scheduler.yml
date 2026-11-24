@@ -5,7 +5,7 @@ name: StockPulse scheduler
 # GitHub cron can start a few minutes late, which is fine for these jobs.
 on:
   schedule:
-    - cron: '0 2 * * 1-5'    # 07:30 SLT  news pipeline (overnight news)
+    - cron: '0 2 * * 1-5'    # 07:30 SLT  world prices + news pipeline (overnight news)
     - cron: '45 2 * * 1-5'   # 08:15 SLT  pre-open market brief
     - cron: '0 3 * * 1-5'    # 08:30 SLT  morning digest
     - cron: '45 9 * * 1-5'   # 15:15 SLT  end-of-day prices + unusual activity scan
@@ -28,6 +28,7 @@ on:
           - sync-sectors
           - market-data
           - scan-activity
+          - commodities
           - scrape-news
           - link-news
           - summarize
@@ -59,6 +60,7 @@ jobs:
               # Same order as a normal trading day; notify last, so the Telegram digest means "all done".
               scripts/call-job.sh market-data
               scripts/call-job.sh scan-activity
+              scripts/call-job.sh commodities
               scripts/call-job.sh scrape-news
               scripts/call-job.sh link-news
               scripts/call-job.sh summarize
@@ -84,7 +86,13 @@ jobs:
         run: |
           chmod +x scripts/call-job.sh
           case "$SCHEDULE" in
-            "0 2 * * 1-5"|"0 10 * * 1-5")
+            "0 2 * * 1-5")
+              # World markets closed overnight, so their prices are fresh before the morning brief.
+              scripts/call-job.sh commodities
+              scripts/call-job.sh scrape-news
+              scripts/call-job.sh link-news
+              scripts/call-job.sh summarize ;;
+            "0 10 * * 1-5")
               scripts/call-job.sh scrape-news
               scripts/call-job.sh link-news
               scripts/call-job.sh summarize ;;

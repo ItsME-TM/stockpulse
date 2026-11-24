@@ -25,6 +25,7 @@ export const viewport: Viewport = {
 const NAV_LINKS = [
   { href: '/', label: 'Dashboard' },
   { href: '/market', label: 'Market' },
+  { href: '/world', label: 'World' },
   { href: '/news', label: 'News' },
   { href: '/activity', label: 'Activity' },
   { href: '/portfolio', label: 'Portfolio' },

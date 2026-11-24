@@ -6,7 +6,7 @@ import { PriceChart } from '@/components/PriceChart';
 import { SignalBadge } from '@/components/SignalBadge';
 import { explainAnalysis, scoreSentence } from '@/lib/notify/explain';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
-import { sectorExposure } from '@/lib/macro/exposure';
+import { stockExposure } from '@/lib/macro/exposure';
 import { addDays, todaySLT } from '@/lib/dates';
 
 export const dynamic = 'force-dynamic';
@@ -65,7 +65,7 @@ export default async function StockDetailPage({ params }: { params: Promise<{ sy
   const explanation = today
     ? explainAnalysis({ ...today, symbol: stock.symbol, name: stock.name, previousSignal: analyses?.[1]?.signal, isHolding: Boolean(holding) })
     : null;
-  const exposure = sectorExposure(stock.sector, macroEvents);
+  const exposure = stockExposure(stock.symbol, stock.sector, macroEvents);
 
   const scored = (outcomes ?? []).filter((row) => row.hit_5d !== null);
   const hits = scored.filter((row) => row.hit_5d).length;

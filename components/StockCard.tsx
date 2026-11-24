@@ -15,7 +15,7 @@ interface StockCardProps {
 
 export function StockCard({ symbol, name, close, pnlPercent, signal, previousSignal, confidence, reason }: StockCardProps) {
   return (
-    <Link href={`/stocks/${encodeURIComponent(symbol)}`} className="card block hover:shadow-md">
+    <Link href={`/stocks/${encodeURIComponent(symbol)}`} className="card card-interactive block">
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="font-semibold">{symbol}</div>

@@ -21,7 +21,7 @@ function StatsTable({ title, rows }: { title: string; rows: GroupStats[] }) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.label}>
+            <tr key={row.label} className="row-hover">
               <td className="table-cell">{row.label}</td>
               <td className="table-cell">{row.count}</td>
               <td className="table-cell">{row.hitRate5d !== null ? `${row.hitRate5d}%` : '-'}</td>

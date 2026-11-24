@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from 'next';
+import { Suspense } from 'react';
 import Link from 'next/link';
 import './globals.css';
 import { getCurrentUser } from '@/lib/db/session';
 import { signOut } from './login/actions';
 import NavLinks from '@/components/NavLinks';
 import SubmitButton from '@/components/SubmitButton';
+import NavigationProgress from '@/components/NavigationProgress';
 
 export const metadata: Metadata = {
   title: 'StockPulse LK',
@@ -26,6 +28,7 @@ const NAV_LINKS = [
   { href: '/', label: 'Dashboard' },
   { href: '/market', label: 'Market' },
   { href: '/world', label: 'World' },
+  { href: '/screener', label: 'Screener' },
   { href: '/news', label: 'News' },
   { href: '/activity', label: 'Activity' },
   { href: '/portfolio', label: 'Portfolio' },
@@ -39,6 +42,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en">
       <body className="min-h-screen antialiased">
+        {/* useSearchParams needs a Suspense boundary */}
+        <Suspense fallback={null}>
+          <NavigationProgress />
+        </Suspense>
         <header className="border-b" style={{ borderColor: 'var(--line)' }}>
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
             <Link href="/" className="text-lg font-bold">
@@ -54,7 +61,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             )}
           </div>
         </header>
-        <main className="fade-in mx-auto max-w-6xl px-4 py-6">{children}</main>
+        <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
         <footer className="mx-auto max-w-6xl px-4 pb-8 text-xs muted">
           Signals are AI-generated research aids, not financial advice. Free LLMs can be wrong or hallucinate. Do your own checking; you place
           trades yourself in ATrad.

@@ -76,7 +76,7 @@ export default async function MarketPage() {
       <table className="w-full">
         <tbody>
           {list.map((mover) => (
-            <tr key={mover.symbol}>
+            <tr key={mover.symbol} className="row-hover">
               <td className="table-cell">{mover.symbol}</td>
               <td className="table-cell muted">{mover.name}</td>
               <td className={`table-cell text-right ${mover.change >= 0 ? 'text-blue-700' : 'text-orange-700'}`}>{formatPercent(mover.change)}</td>

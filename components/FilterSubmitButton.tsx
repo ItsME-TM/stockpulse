@@ -1,0 +1,36 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+
+const GIVE_UP_AFTER_MS = 15_000; // same filters submitted again: the URL does not change, so stop spinning anyway
+
+// Submit button for filter forms (next/form). next/form navigates with router.push, so React's useFormStatus never
+// reports "pending"; this button spins from the click until the new results (a new query string) arrive.
+export default function FilterSubmitButton({ children, pendingLabel = 'Filtering...' }: { children: React.ReactNode; pendingLabel?: string }) {
+  const searchParams = useSearchParams();
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    setPending(false);
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setPending(false), GIVE_UP_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [pending]);
+
+  function onClick(event: React.MouseEvent<HTMLButtonElement>) {
+    const form = event.currentTarget.form;
+    if (form && !form.checkValidity()) return; // the browser shows the problem instead of submitting
+    setPending(true);
+  }
+
+  return (
+    <button type="submit" onClick={onClick} aria-busy={pending} className="btn-primary">
+      {pending && <span className="spinner" aria-hidden="true" />}
+      <span>{pending ? pendingLabel : children}</span>
+    </button>
+  );
+}

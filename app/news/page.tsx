@@ -1,5 +1,7 @@
 import { getCurrentUser } from '@/lib/db/session';
+import Form from 'next/form';
 import { NewsItem } from '@/components/NewsItem';
+import FilterSubmitButton from '@/components/FilterSubmitButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +52,8 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">News feed</h1>
-      <form className="card grid gap-3 sm:grid-cols-3 lg:grid-cols-5" method="get">
+      {/* next/form: filtering updates the page in place (no full reload) and keeps the scroll position */}
+      <Form action="/news" scroll={false} className="card grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <select className="input" name="stock" defaultValue={filters.stock ?? ''}>
           <option value="">All holdings</option>
           {trackedStocks.map((stock) => (
@@ -85,11 +88,11 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
             <option value="30">30 days</option>
             <option value="90">90 days</option>
           </select>
-          <button className="btn-primary" type="submit">
+          <FilterSubmitButton>
             Filter
-          </button>
+          </FilterSubmitButton>
         </div>
-      </form>
+      </Form>
 
       <p className="text-sm muted">{rows.length} articles</p>
       <div className="space-y-3">

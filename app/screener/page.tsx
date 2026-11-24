@@ -1,0 +1,273 @@
+import Link from 'next/link';
+import Form from 'next/form';
+import FilterSubmitButton from '@/components/FilterSubmitButton';
+import AutoSubmitCheckbox from '@/components/AutoSubmitCheckbox';
+import { getCurrentUser } from '@/lib/db/session';
+import { formatNumber, formatPercent } from '@/lib/db/queries';
+import { todaySLT } from '@/lib/dates';
+import { loadScreenerSources } from '@/lib/fundamentals/load';
+import { buildScreenerRow, filterRows, hiddenByDefault, GLOSSARY, parseFilters, ScreenerFilters, ScreenerRow, SIZE_BANDS, SortKey, sortRows } from '@/lib/fundamentals/screener';
+
+export const dynamic = 'force-dynamic';
+
+const UNKNOWN = 'Unknown';
+
+// Quick starting points for a learner; each is just a set of filters.
+const PRESETS = [
+  { label: 'Profitable and P/E 10 or less', query: 'profitable=1&maxPe=10&sort=pe&dir=asc' },
+  { label: 'Below book value (P/BV 1 or less)', query: 'maxPbv=1&sort=pbv&dir=asc' },
+  { label: 'High ROE (15%+)', query: 'minRoe=15&sort=roePct&dir=desc' },
+  { label: 'Dividend yield 5%+', query: 'minDy=5&sort=dividendYieldPct&dir=desc' },
+  { label: 'Largest companies', query: 'size=large&sort=marketCap&dir=desc' },
+  { label: 'Furthest below 52-week high', query: 'sort=fromHighPct&dir=asc' },
+];
+
+const COLUMNS: { key: SortKey; label: string; numeric: boolean }[] = [
+  { key: 'symbol', label: 'Stock', numeric: false },
+  { key: 'price', label: 'Price', numeric: true },
+  { key: 'changePct', label: 'Today', numeric: true },
+  { key: 'marketCap', label: 'Market cap', numeric: true },
+  { key: 'pe', label: 'P/E', numeric: true },
+  { key: 'pbv', label: 'P/BV', numeric: true },
+  { key: 'epsTtm', label: 'EPS', numeric: true },
+  { key: 'navPerShare', label: 'Book/share', numeric: true },
+  { key: 'roePct', label: 'ROE', numeric: true },
+  { key: 'profitGrowthPct', label: 'Profit growth', numeric: true },
+  { key: 'dividendYieldPct', label: 'Div. yield', numeric: true },
+  { key: 'betaAspi', label: 'Beta', numeric: true },
+  { key: 'fromHighPct', label: 'From 52w high', numeric: true },
+  { key: 'turnoverYtd', label: 'Turnover (yr)', numeric: true },
+];
+
+function filtersToQuery(filters: ScreenerFilters, overrides: Partial<Record<string, string>> = {}): string {
+  const values: Record<string, string> = {
+    q: filters.q,
+    sector: filters.sector,
+    board: filters.board,
+    size: filters.size,
+    maxPe: filters.maxPe === null ? '' : String(filters.maxPe),
+    maxPbv: filters.maxPbv === null ? '' : String(filters.maxPbv),
+    minRoe: filters.minRoe === null ? '' : String(filters.minRoe),
+    minDy: filters.minDy === null ? '' : String(filters.minDy),
+    profitable: filters.profitable ? '1' : '',
+    all: filters.showAll ? '1' : '',
+    sort: filters.sort,
+    dir: filters.dir,
+    ...overrides,
+  };
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value) params.set(key, value);
+  }
+  return params.toString();
+}
+
+// Clicking the sorted column again flips the direction; a new column starts with the biggest values first.
+function sortLink(filters: ScreenerFilters, key: SortKey): string {
+  const firstDirection = key === 'symbol' ? 'asc' : 'desc';
+  const flipped = filters.dir === 'asc' ? 'desc' : 'asc';
+  const dir = filters.sort === key ? flipped : firstDirection;
+  return `/screener?${filtersToQuery(filters, { sort: key, dir })}`;
+}
+
+function sortArrow(filters: ScreenerFilters, key: SortKey): string {
+  if (filters.sort !== key) return '';
+  return filters.dir === 'asc' ? ' ▲' : ' ▼';
+}
+
+function billions(value: number | null): string {
+  if (value === null) return '-';
+  if (value >= 1e9) return `${formatNumber(value / 1e9, 1)} bn`;
+  return `${formatNumber(value / 1e6, 0)} mn`;
+}
+
+function times(value: number | null): string {
+  return value === null ? '-' : `${formatNumber(value, 1)}x`;
+}
+
+function changeClass(value: number | null): string {
+  if (value === null || value === 0) return '';
+  return value > 0 ? 'text-blue-700' : 'text-orange-700';
+}
+
+function Cell({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return <td className={`table-cell whitespace-nowrap text-right ${className}`}>{children}</td>;
+}
+
+function RowView({ row }: { row: ScreenerRow }) {
+  const epsNote = row.epsBasis === 'annualised' ? 'Part-year profit scaled up to 12 months (less exact)' : undefined;
+  const staleNote = row.stale ? `Latest report read is for ${row.periodEnd}, so earnings figures may be out of date` : undefined;
+  return (
+    <tr className="row-hover border-t" style={{ borderColor: 'var(--line)' }}>
+      <td className="table-cell">
+        <Link href={`/stocks/${encodeURIComponent(row.symbol)}`} className="font-semibold hover:underline">
+          {row.symbol}
+        </Link>
+        <div className="max-w-[14rem] truncate text-xs muted" title={row.name}>
+          {row.name}
+          {row.sector && row.sector !== UNKNOWN ? ` · ${row.sector}` : ''}
+        </div>
+      </td>
+      <Cell>{formatNumber(row.price)}</Cell>
+      <Cell className={changeClass(row.changePct)}>{formatPercent(row.changePct)}</Cell>
+      <Cell>{billions(row.marketCap)}</Cell>
+      <Cell className={row.stale ? 'muted' : ''}>
+        <span title={staleNote ?? epsNote}>
+          {times(row.pe)}
+          {row.pe !== null && (row.stale || epsNote) ? '*' : ''}
+        </span>
+      </Cell>
+      <Cell>{times(row.pbv)}</Cell>
+      <Cell className={row.epsTtm !== null && row.epsTtm < 0 ? 'text-orange-700' : ''}>{formatNumber(row.epsTtm)}</Cell>
+      <Cell>{formatNumber(row.navPerShare)}</Cell>
+      <Cell>{row.roePct === null ? '-' : `${formatNumber(row.roePct, 1)}%`}</Cell>
+      <Cell className={changeClass(row.profitGrowthPct)}>{row.profitGrowthPct === null ? '-' : formatPercent(row.profitGrowthPct)}</Cell>
+      <Cell>{row.dividendYieldPct === null ? '-' : `${formatNumber(row.dividendYieldPct, 1)}%`}</Cell>
+      <Cell>{formatNumber(row.betaAspi)}</Cell>
+      <Cell>{row.fromHighPct === null ? '-' : formatPercent(row.fromHighPct)}</Cell>
+      <Cell>{billions(row.turnoverYtd)}</Cell>
+    </tr>
+  );
+}
+
+export default async function ScreenerPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const params = await searchParams;
+  const filters = parseFilters(params);
+  const { client } = await getCurrentUser();
+  const today = todaySLT();
+
+  const allRows = (await loadScreenerSources(client)).map((source) => buildScreenerRow(source, today));
+  const rows = sortRows(filterRows(allRows, filters), filters.sort, filters.dir);
+
+  const sectors = Array.from(new Set(allRows.map((row) => row.sector).filter((sector): sector is string => Boolean(sector) && sector !== UNKNOWN))).sort();
+  const boards = Array.from(new Set(allRows.map((row) => row.board).filter((board): board is string => Boolean(board) && board !== UNKNOWN))).sort();
+  const withStats = allRows.filter((row) => row.price !== null).length;
+  const fromTradingView = allRows.filter((row) => row.figuresSource === 'tradingview').length;
+  const fromReports = allRows.filter((row) => row.figuresSource === 'report').length;
+  const hiddenCount = hiddenByDefault(allRows).length;
+  const lastUpdate = allRows.map((row) => row.figuresUpdated ?? '').sort().at(-1) || null;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-bold">Screener</h1>
+        <p className="mt-1 text-sm muted">
+          Every CSE stock with its key numbers. Search, filter and click a column to sort. Prices come from CSE; P/E, P/BV, EPS, book value,
+          ROE and dividend yield come from TradingView once a day after the close. Stocks TradingView does not cover use figures we read
+          from the company&apos;s own quarterly report.
+        </p>
+        <p className="mt-1 text-xs muted">
+          {allRows.length} stocks · price data for {withStats} · earnings from TradingView for {fromTradingView}
+          {lastUpdate ? ` (updated ${lastUpdate})` : ''} · from quarterly reports for {fromReports}
+        </p>
+        {fromTradingView === 0 && (
+          <p className="mt-1 text-xs muted">
+            P/E, P/BV, EPS, book value and dividend yield are empty until the ratios job runs (Admin → TradingView ratios, or daily after
+            the close).
+          </p>
+        )}
+      </div>
+
+      {/* next/form: filtering updates the page in place (no full reload) and keeps the scroll position */}
+      <Form action="/screener" scroll={false} className="card grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <input name="q" className="input" placeholder="Search symbol or name" defaultValue={filters.q} />
+        <select name="sector" className="input" defaultValue={filters.sector}>
+          <option value="">All sectors</option>
+          {sectors.map((sector) => (
+            <option key={sector} value={sector}>
+              {sector}
+            </option>
+          ))}
+        </select>
+        <select name="board" className="input" defaultValue={filters.board}>
+          <option value="">All boards</option>
+          {boards.map((board) => (
+            <option key={board} value={board}>
+              {board}
+            </option>
+          ))}
+        </select>
+        <select name="size" className="input" defaultValue={filters.size}>
+          <option value="">Any size</option>
+          {SIZE_BANDS.map((band) => (
+            <option key={band.key} value={band.key}>
+              {band.label}
+            </option>
+          ))}
+        </select>
+        <input name="maxPe" type="number" step="any" min="0" className="input" placeholder="Max P/E" defaultValue={filters.maxPe ?? ''} />
+        <input name="maxPbv" type="number" step="any" min="0" className="input" placeholder="Max P/BV" defaultValue={filters.maxPbv ?? ''} />
+        <input name="minRoe" type="number" step="any" className="input" placeholder="Min ROE %" defaultValue={filters.minRoe ?? ''} />
+        <input name="minDy" type="number" step="any" min="0" className="input" placeholder="Min dividend yield %" defaultValue={filters.minDy ?? ''} />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="profitable" value="1" defaultChecked={filters.profitable} />
+          Profitable only (EPS above 0)
+        </label>
+        {hiddenCount > 0 && (
+          <AutoSubmitCheckbox name="all" defaultChecked={filters.showAll}>
+            Show all CSE securities (+{hiddenCount} preference shares, rights and others not on TradingView)
+          </AutoSubmitCheckbox>
+        )}
+        <input type="hidden" name="sort" value={filters.sort} />
+        <input type="hidden" name="dir" value={filters.dir} />
+        <div className="flex gap-2 sm:col-span-2 lg:col-span-4">
+          <FilterSubmitButton>
+            Apply filters
+          </FilterSubmitButton>
+          <Link href="/screener" className="btn">
+            Reset
+          </Link>
+        </div>
+      </Form>
+
+      <div className="flex flex-wrap gap-2 text-sm">
+        <span className="self-center muted">Try:</span>
+        {PRESETS.map((preset) => (
+          <Link key={preset.label} href={`/screener?${preset.query}`} className="btn">
+            {preset.label}
+          </Link>
+        ))}
+      </div>
+
+      <section className="card overflow-x-auto p-0">
+        <table className="w-full">
+          <thead>
+            <tr>
+              {COLUMNS.map((column) => (
+                <th key={column.key} className={`table-cell whitespace-nowrap font-semibold ${column.numeric ? 'text-right' : ''}`}>
+                  <Link href={sortLink(filters, column.key)} className="hover:underline">
+                    {column.label}
+                    {sortArrow(filters, column.key)}
+                  </Link>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <RowView key={row.id} row={row} />
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && <p className="p-4 text-sm muted">No stocks match these filters.</p>}
+      </section>
+      <p className="text-xs muted">
+        {rows.length} shown. * = less exact: the latest report is old, or part-year profit was scaled up to 12 months (hover for details).
+        Figures from TradingView or read by an AI from PDF reports can be wrong; check the company&apos;s quarterly report (linked on the
+        stock page) before you rely on them.
+      </p>
+
+      <section className="card">
+        <h2 className="mb-2 font-semibold">What these numbers mean</h2>
+        <dl className="grid gap-3 text-sm md:grid-cols-2">
+          {GLOSSARY.map((entry) => (
+            <div key={entry.term}>
+              <dt className="font-medium">{entry.term}</dt>
+              <dd className="muted">{entry.meaning}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </div>
+  );
+}

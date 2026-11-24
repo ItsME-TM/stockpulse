@@ -8,6 +8,10 @@ import { explainAnalysis, scoreSentence } from '@/lib/notify/explain';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { stockExposure } from '@/lib/macro/exposure';
 import { addDays, todaySLT } from '@/lib/dates';
+import { KeyNumbersCard, LatestReport } from '@/components/KeyNumbersCard';
+import { loadScreenerSources } from '@/lib/fundamentals/load';
+import { buildScreenerRow } from '@/lib/fundamentals/screener';
+import { sectorAverages } from '@/lib/fundamentals/explain';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,8 +32,21 @@ function bulletList(items: unknown) {
   );
 }
 
-export default async function StockDetailPage({ params }: { params: Promise<{ symbol: string }> }) {
+function numberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export default async function StockDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ symbol: string }>;
+  searchParams: Promise<{ message?: string }>;
+}) {
   const { symbol: rawSymbol } = await params;
+  const { message } = await searchParams;
   const symbol = decodeURIComponent(rawSymbol);
   const { client } = await getCurrentUser();
 
@@ -56,6 +73,37 @@ export default async function StockDetailPage({ params }: { params: Promise<{ sy
       .order('trade_date', { ascending: false }),
     loadRecentMacroEvents(client),
   ]);
+
+  // Key numbers: this stock's screener row, sector medians, and the report the numbers came from.
+  const [screenerSources, { data: reportRows }, { data: statsRow }] = await Promise.all([
+    loadScreenerSources(client),
+    client
+      .from('financial_reports')
+      .select('report_id, title, url, period_end, status, error, months, eps_cumulative, eps_cumulative_prior, nav_per_share')
+      .eq('stock_id', stock.id)
+      .order('period_end', { ascending: false })
+      .limit(5),
+    client.from('stock_stats').select('high_52w, low_52w, shares_issued, beta_spsl').eq('stock_id', stock.id).maybeSingle(),
+  ]);
+  const screenerRows = screenerSources.map((source) => buildScreenerRow(source, todaySLT()));
+  const keyRow = screenerRows.find((row) => row.id === stock.id) ?? null;
+  // Show the report the figures came from; before anything is read, the newest one listed.
+  const usedReport = (reportRows ?? []).find((row) => ['ok', 'manual'].includes(row.status)) ?? reportRows?.[0] ?? null;
+  const latestReport: LatestReport | null = usedReport
+    ? {
+        ...usedReport,
+        months: numberOrNull(usedReport.months),
+        eps_cumulative: numberOrNull(usedReport.eps_cumulative),
+        eps_cumulative_prior: numberOrNull(usedReport.eps_cumulative_prior),
+        nav_per_share: numberOrNull(usedReport.nav_per_share),
+      }
+    : null;
+  const priceRange = {
+    high52w: numberOrNull(statsRow?.high_52w),
+    low52w: numberOrNull(statsRow?.low_52w),
+    sharesIssued: numberOrNull(statsRow?.shares_issued),
+    betaSpsl: numberOrNull(statsRow?.beta_spsl),
+  };
 
   const chartPoints = (prices ?? []).map((row) => ({ date: row.trade_date, close: Number(row.close) })).reverse();
   const today = analyses?.[0];
@@ -98,6 +146,8 @@ export default async function StockDetailPage({ params }: { params: Promise<{ sy
           {pnl !== null && <div className="text-sm muted">your P&amp;L {formatPercent(pnl)}</div>}
         </div>
       </header>
+
+      {message && <p className="card text-sm">{message}</p>}
 
       <section className="card">
         <PriceChart points={chartPoints} markers={(analyses ?? []).map((row) => ({ date: row.analysis_date, signal: row.signal }))} />
@@ -171,6 +221,10 @@ export default async function StockDetailPage({ params }: { params: Promise<{ sy
         </section>
       )}
 
+      {keyRow && (
+        <KeyNumbersCard row={keyRow} sector={sectorAverages(screenerRows, stock.sector)} range={priceRange} report={latestReport} />
+      )}
+
       <section className="grid gap-4 md:grid-cols-2">
         <div className="card space-y-2">
           <h2 className="font-semibold">Economy exposure</h2>
@@ -224,7 +278,7 @@ export default async function StockDetailPage({ params }: { params: Promise<{ sy
           </thead>
           <tbody>
             {(analyses ?? []).map((row) => (
-              <tr key={row.id}>
+              <tr key={row.id} className="row-hover">
                 <td className="table-cell">{row.analysis_date}</td>
                 <td className="table-cell">
                   <SignalBadge signal={row.signal} />

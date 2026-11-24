@@ -137,7 +137,7 @@ export default async function WorldPage() {
           )}
           <div className="grid gap-3 md:grid-cols-2">
             {affected.map(({ stock, effect }) => (
-              <Link key={stock.symbol} href={`/stocks/${encodeURIComponent(stock.symbol)}`} className="card block space-y-2 hover:shadow-md">
+              <Link key={stock.symbol} href={`/stocks/${encodeURIComponent(stock.symbol)}`} className="card card-interactive block space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="font-semibold">

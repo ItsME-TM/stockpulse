@@ -59,16 +59,93 @@ body {
   .spinner {
     @apply inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent;
   }
+  /* A soft light band sweeps across the placeholder while the real content loads. */
   .skeleton {
-    @apply animate-pulse rounded-xl;
-    background: var(--line);
+    @apply rounded-xl;
+    background: linear-gradient(90deg, var(--line) 0%, var(--card) 50%, var(--line) 100%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
   }
   .nav-link {
-    @apply border-b-2 border-transparent pb-0.5 transition-colors duration-150 hover:text-blue-600;
+    @apply relative inline-flex items-center gap-1.5 pb-1 transition-colors duration-200 hover:text-blue-600;
   }
   .nav-link-active {
-    @apply border-blue-600 font-semibold;
+    @apply font-semibold;
     color: var(--ink);
+  }
+  /* One underline that slides to the active tab (position set by NavLinks). */
+  .nav-indicator {
+    @apply pointer-events-none absolute bottom-0 h-0.5 rounded-full bg-blue-600;
+    transition:
+      transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      width 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 200ms ease-out;
+  }
+  /* Shown on the tab you just clicked until its page arrives. */
+  .nav-pending-dot {
+    @apply inline-block h-1.5 w-1.5 rounded-full bg-blue-600;
+    animation: pending-pulse 900ms ease-in-out infinite;
+  }
+  /* Thin bar at the very top while any page or filter result is loading. */
+  .nav-progress {
+    @apply pointer-events-none fixed left-0 top-0 z-50 h-0.5 bg-blue-600;
+    box-shadow: 0 0 8px rgb(37 99 235 / 0.6);
+    transition:
+      width 400ms ease-out,
+      opacity 300ms ease-out;
+  }
+  /* Every page slides in when you open it; its sections follow one after another. */
+  .page-enter > * {
+    animation: fade-in 300ms ease-out both;
+  }
+  .page-enter > * > * {
+    animation: fade-in 350ms ease-out both;
+  }
+  .page-enter > * > *:nth-child(2) {
+    animation-delay: 40ms;
+  }
+  .page-enter > * > *:nth-child(3) {
+    animation-delay: 80ms;
+  }
+  .page-enter > * > *:nth-child(4) {
+    animation-delay: 120ms;
+  }
+  .page-enter > * > *:nth-child(5) {
+    animation-delay: 160ms;
+  }
+  .page-enter > * > *:nth-child(n + 6) {
+    animation-delay: 200ms;
+  }
+  /* Cards that are links lift slightly under the pointer. */
+  .card-interactive {
+    @apply transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.99];
+  }
+  .row-hover {
+    @apply transition-colors duration-150;
+  }
+  .row-hover:hover {
+    background: var(--page);
+  }
+  /* Price lines draw themselves from left to right (needs pathLength="1" on the line). */
+  .chart-line {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: draw-line 900ms ease-out forwards;
+  }
+  .chart-marker {
+    animation: pop-in 300ms ease-out 700ms both;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  /* The mood needle swings in from the middle to its value. */
+  .gauge-needle {
+    animation: needle-in 800ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  details[open] > *:not(summary) {
+    animation: fade-in 200ms ease-out both;
+  }
+  details > summary {
+    @apply transition-colors duration-150 hover:text-blue-600;
   }
   .fade-in {
     animation: fade-in 250ms ease-out both;
@@ -89,9 +166,54 @@ body {
     opacity: 0;
     transform: translateY(6px);
   }
+  /* 'none', not translateY(0): a transform left on a page would break position: fixed / sticky inside it. */
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@keyframes pending-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+@keyframes draw-line {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes needle-in {
+  from {
+    left: calc(50% - 3px);
   }
 }
 

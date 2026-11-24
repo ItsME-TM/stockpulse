@@ -35,13 +35,13 @@ export function PriceChart({ points, markers = [], compact = false }: { points: 
 
   return (
     <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className={compact ? 'h-12 w-full' : 'h-52 w-full'} role="img" aria-label="Price chart">
-      <polyline points={linePoints} fill="none" stroke="currentColor" strokeWidth={compact ? 2 : 1.5} />
+      <polyline className="chart-line" pathLength={1} points={linePoints} fill="none" stroke="currentColor" strokeWidth={compact ? 2 : 1.5} />
       {!compact &&
         markers.map((marker) => {
           const index = indexByDate.get(marker.date);
           if (index === undefined) return null;
           return (
-            <circle key={marker.date} cx={xFor(index)} cy={yFor(points[index].close)} r={5} fill={MARKER_COLORS[marker.signal] ?? '#888'}>
+            <circle key={marker.date} className="chart-marker" cx={xFor(index)} cy={yFor(points[index].close)} r={5} fill={MARKER_COLORS[marker.signal] ?? '#888'}>
               <title>{`${marker.date}: ${marker.signal}`}</title>
             </circle>
           );

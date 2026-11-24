@@ -57,7 +57,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
           </thead>
           <tbody>
             {rows.map(({ holding, stock, close, value, pnlPercent }) => (
-              <tr key={holding.id}>
+              <tr key={holding.id} className="row-hover">
                 <td className="table-cell">
                   <Link className="underline" href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}`}>
                     {stock?.symbol}

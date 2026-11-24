@@ -38,3 +38,20 @@ Reply with a JSON object:
 Write for an ordinary investor, not an expert: short, simple sentences. Explain any jargon in brackets the first time,
 e.g. "OPR (the central bank's main interest rate)", "ASPI (the index of all CSE shares)", "25bps (0.25%)".
 Say what the news means for people holding shares. "macro_events" are structured Sri Lankan macro events already detected; use them.`;
+
+export const FINANCIALS_SYSTEM = `You read Sri Lankan interim financial statements (CSE filings) and copy numbers out of them exactly.
+Use ONLY the text provided. Never calculate or guess a number that is not printed; use null instead. Reply with valid JSON only.
+Use the GROUP (consolidated) columns when both Group and Company columns exist.
+Use the CUMULATIVE columns (financial year to date, e.g. "Six months ended" or "Nine months ended"), not the 3-month quarter columns,
+unless the report only has 3 months (first quarter) or 12 months (year end).
+Reply with a JSON object:
+{"currency": "LKR" or "USD" ..., "amounts_unit": "units|thousands|millions" (how revenue, profit and equity are printed, e.g. "Rs. '000" = thousands),
+ "months": 3|6|9|12 (months the cumulative columns cover),
+ "eps_cumulative": basic earnings per share for that period this year (Rs, negative for a loss),
+ "eps_cumulative_prior": the same for the same period last year,
+ "revenue_cumulative": revenue / turnover / total income this year, "revenue_cumulative_prior": same period last year,
+ "profit_cumulative": profit for the period attributable to equity holders (owners) of the parent/company this year,
+ "profit_cumulative_prior": the same last year,
+ "equity_attributable": equity attributable to equity holders of the parent at the period end (or total equity if not split),
+ "nav_per_share": net assets per share at the period end, if printed}
+Numbers in brackets like (1,234) are negative. Copy amounts as printed (do not multiply by the unit).`;

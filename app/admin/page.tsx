@@ -13,6 +13,9 @@ const JOB_BUTTONS = [
   { job: 'market-data', label: 'Sync sectors', query: 'sectors=1' },
   { job: 'scan-activity', label: 'Scan activity' },
   { job: 'commodities', label: 'World prices' },
+  { job: 'ratios', label: 'TradingView ratios' },
+  { job: 'fundamentals', label: 'Stock stats', query: 'stats=1' },
+  { job: 'fundamentals', label: 'Read reports' },
   { job: 'scrape-news', label: 'Scrape news' },
   { job: 'link-news', label: 'Link news' },
   { job: 'summarize', label: 'Summarize' },
@@ -96,7 +99,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             {Array.from(health, ([source, entry]) => {
               const stale = Date.now() - new Date(entry.last).getTime() > STALE_SOURCE_HOURS * 60 * 60 * 1000;
               return (
-                <tr key={source}>
+                <tr key={source} className="row-hover">
                   <td className="table-cell">{source}</td>
                   <td className="table-cell">{new Date(entry.last).toLocaleString('en-LK')}</td>
                   <td className={`table-cell ${stale ? 'font-semibold text-orange-700' : ''}`}>{stale ? '0 (stale)' : entry.recent}</td>
@@ -123,7 +126,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </thead>
           <tbody>
             {(runs ?? []).map((run) => (
-              <tr key={run.id}>
+              <tr key={run.id} className="row-hover">
                 <td className="table-cell">{run.job}</td>
                 <td className="table-cell">{new Date(run.started_at).toLocaleString('en-LK')}</td>
                 <td className="table-cell">{run.status}</td>

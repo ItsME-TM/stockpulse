@@ -200,12 +200,104 @@ export async function fetchCompanySummary(symbol: string): Promise<CseCompanySum
   };
 }
 
-// GICS industry group as the CSE website shows it ("Banks", "Energy" ...). One call per stock.
-export async function fetchCompanySector(symbol: string): Promise<string | null> {
+export interface CseCompanyBasics {
+  sector: string | null; // GICS industry group as the CSE website shows it ("Banks", "Energy" ...)
+  board: string | null; // "Main Board", "Diri Savi Board" ...
+}
+
+// One call per stock.
+export async function fetchCompanyBasics(symbol: string): Promise<CseCompanyBasics> {
   const json = (await csePost('companyProfile', { symbol })) as Json;
   const info = firstArray(json.reqComSumInfo)[0];
-  const sector = info ? pick(info, ['sector']) : undefined;
-  return typeof sector === 'string' && sector.trim() ? sector.trim() : null;
+  return { sector: info ? textOrNull(pick(info, ['sector'])) : null, board: info ? textOrNull(pick(info, ['boardType'])) : null };
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+export interface CseCompanyStats {
+  sharesIssued: number | null;
+  parValue: number | null;
+  lastPrice: number | null;
+  previousClose: number | null;
+  changePct: number | null;
+  marketCap: number | null;
+  marketCapPct: number | null;
+  high52w: number | null;
+  low52w: number | null;
+  ytdHigh: number | null;
+  ytdLow: number | null;
+  allTimeHigh: number | null;
+  allTimeLow: number | null;
+  betaAspi: number | null;
+  betaSpsl: number | null;
+  volume12m: number | null;
+  turnoverYtd: number | null;
+  isin: string | null;
+}
+
+// Pure parser for companyInfoSummery (kept separate for tests).
+export function companyStatsFromReply(json: unknown): CseCompanyStats | null {
+  const reply = (json ?? {}) as Json;
+  const info = (reply.reqSymbolInfo ?? null) as Json | null;
+  if (!info) return null;
+  const beta = (reply.reqSymbolBetaInfo ?? {}) as Json;
+  return {
+    sharesIssued: toNumber(info.quantityIssued),
+    parValue: toNumber(info.parValue),
+    lastPrice: toNumber(pick(info, ['lastTradedPrice', 'closingPrice'])),
+    previousClose: toNumber(info.previousClose),
+    changePct: toNumber(info.changePercentage),
+    marketCap: toNumber(info.marketCap),
+    marketCapPct: toNumber(info.marketCapPercentage),
+    high52w: toNumber(info.p12HiPrice),
+    low52w: toNumber(info.p12LowPrice),
+    ytdHigh: toNumber(info.ytdHiPrice),
+    ytdLow: toNumber(info.ytdLowPrice),
+    allTimeHigh: toNumber(info.allHiPrice),
+    allTimeLow: toNumber(info.allLowPrice),
+    betaAspi: toNumber(beta.triASIBetaValue),
+    betaSpsl: toNumber(beta.betaValueSPSL),
+    volume12m: toNumber(info.p12ShareVolume),
+    turnoverYtd: toNumber(info.ytdTurnover),
+    isin: textOrNull(info.isin),
+  };
+}
+
+export async function fetchCompanyStats(symbol: string): Promise<CseCompanyStats | null> {
+  return companyStatsFromReply(await csePost('companyInfoSummery', { symbol }));
+}
+
+export interface CseFinancialReport {
+  reportId: number;
+  title: string;
+  url: string;
+  periodEnd: string | null; // CSE's manualDate: the date the statements are made up to
+  uploadedAt: string | null; // ISO timestamp
+}
+
+// Pure parser for the "financials" reply: the interim (quarterly) statements only. Annual reports are
+// 200+ page PDFs; the year-end interim statements carry the same full-year figures.
+export function financialReportsFromReply(json: unknown): CseFinancialReport[] {
+  const reply = (json ?? {}) as Json;
+  return firstArray(reply.infoQuarterlyData)
+    .map((row) => {
+      const path = cleanText(row.path);
+      const uploaded = toNumber(row.uploadedDate);
+      return {
+        reportId: Number(row.id),
+        title: cleanText(row.fileText),
+        url: path ? CSE_FILE_BASE_URL + path : '',
+        periodEnd: toSltDate(row.manualDate),
+        uploadedAt: uploaded ? new Date(uploaded).toISOString() : null,
+      };
+    })
+    .filter((report) => Number.isFinite(report.reportId) && report.url && report.title);
+}
+
+export async function fetchFinancialReports(symbol: string): Promise<CseFinancialReport[]> {
+  return financialReportsFromReply(await csePost('financials', { symbol }));
 }
 
 const ANNOUNCEMENT_ENDPOINTS = ['approvedAnnouncement', 'getFinancialAnnouncement'];

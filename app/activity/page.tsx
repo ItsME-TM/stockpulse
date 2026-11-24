@@ -116,7 +116,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
               const label = details.label ?? TYPE_LABELS[row.signal_type] ?? row.signal_type;
               const riskReasons: string[] = Array.isArray(details.risk_reasons) ? details.risk_reasons : [];
               return (
-                <Link key={`${row.stock_id}-${row.signal_type}`} href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}`} className="card block hover:shadow-md">
+                <Link key={`${row.stock_id}-${row.signal_type}`} href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}`} className="card card-interactive block">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="font-semibold">

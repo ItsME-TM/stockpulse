@@ -42,3 +42,33 @@ export const marketBriefSchema = z.object({
   sectors_to_watch: z.array(z.string()).default([]),
 });
 export type MarketBriefOutput = z.infer<typeof marketBriefSchema>;
+
+// Numbers from financial statements: "1,234", "(56.7)" (= negative), "-" or "" (= none) or real numbers.
+export function parseStatementNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === '-' || trimmed === '–') return null;
+  const negative = /^\(.*\)$/.test(trimmed) || trimmed.startsWith('-');
+  const digits = trimmed.replace(/[(),\s]|Rs\.?|LKR/gi, '').replace(/^-/, '');
+  const parsed = Number(digits);
+  if (!Number.isFinite(parsed) || digits === '') return null;
+  return negative ? -parsed : parsed;
+}
+
+const statementNumber = z.preprocess(parseStatementNumber, z.number().nullable()).default(null);
+
+export const financialReportSchema = z.object({
+  currency: z.string().nullable().default('LKR'),
+  amounts_unit: z.enum(['units', 'thousands', 'millions']).catch('thousands'),
+  months: z.preprocess(parseStatementNumber, z.number().int().min(3).max(12).nullable()).default(null),
+  eps_cumulative: statementNumber,
+  eps_cumulative_prior: statementNumber,
+  revenue_cumulative: statementNumber,
+  revenue_cumulative_prior: statementNumber,
+  profit_cumulative: statementNumber,
+  profit_cumulative_prior: statementNumber,
+  equity_attributable: statementNumber,
+  nav_per_share: statementNumber,
+});
+export type FinancialReportOutput = z.infer<typeof financialReportSchema>;

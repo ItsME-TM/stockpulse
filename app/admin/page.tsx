@@ -2,7 +2,7 @@ import SubmitButton from '@/components/SubmitButton';
 import { getCurrentUser } from '@/lib/db/session';
 import { dailyBudget } from '@/lib/llm/budget';
 import { todaySLT } from '@/lib/dates';
-import { addMacroEvent, deleteMacroEvent, runJobNow, saveAliases } from './actions';
+import { addMacroEvent, connectTelegram, deleteMacroEvent, runJobNow, saveAliases } from './actions';
 import { eventLabel, MACRO_FACTORS } from '@/lib/macro/factors';
 
 export const dynamic = 'force-dynamic';
@@ -82,6 +82,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             </form>
           ))}
         </div>
+        <form action={connectTelegram} className="mt-3 flex flex-wrap items-center gap-2">
+          <SubmitButton pendingLabel="Connecting...">Connect Telegram bot</SubmitButton>
+          <span className="text-xs muted">Once after deploying: lets you send commands like /portfolio to the bot.</span>
+        </form>
         <p className="mt-2 text-xs muted">Manual runs ignore the weekend/holiday skip. A job can take up to a minute: the button shows a spinner until it finishes. Jobs that return remaining &gt; 0 should be run again.</p>
       </section>
 

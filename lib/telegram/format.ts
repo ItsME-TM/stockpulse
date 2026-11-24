@@ -1,0 +1,196 @@
+// Plain-text replies for the bot commands (no Markdown: symbols like "_" and "*" would need escaping). Pure.
+import { formatNumber, formatPercent } from '@/lib/db/queries';
+import { SIGNAL_LABELS } from '@/lib/notify/explain';
+import { DigestActivity } from '@/lib/notify/digest';
+import { ScreenerRow } from '@/lib/fundamentals/screener';
+import { PortfolioRisk } from '@/lib/risk/portfolio';
+import { ScenarioResult } from '@/lib/risk/scenarios';
+import { PerformanceResult } from '@/lib/performance/returns';
+import { CommodityTrend, formatPrice, trendWord } from '@/lib/commodities/trend';
+
+const LIST_LIMIT = 10;
+const CLOSE_CALL_POINTS = 0.25;
+
+function shortSymbol(symbol: string): string {
+  return symbol.split('.')[0];
+}
+
+function rupees(value: number): string {
+  const sign = value < 0 ? '-' : '';
+  return `${sign}Rs ${formatNumber(Math.abs(value), 0)}`;
+}
+
+function times(value: number | null): string {
+  return value === null ? '-' : `${formatNumber(value, 1)}x`;
+}
+
+function signalText(signal: string | null | undefined): string {
+  if (!signal) return 'no signal yet';
+  return SIGNAL_LABELS[signal] ?? signal;
+}
+
+export interface PortfolioLine {
+  symbol: string;
+  quantity: number;
+  avgCost: number;
+  price: number | null;
+  changePct: number | null;
+  signal: string | null;
+}
+
+export function formatPortfolio(lines: PortfolioLine[]): string {
+  if (lines.length === 0) return 'No holdings yet. Add them on the Portfolio page of the app.';
+  let value = 0;
+  let cost = 0;
+  const blocks = lines.map((line) => {
+    const lineValue = (line.price ?? line.avgCost) * line.quantity;
+    const lineCost = line.avgCost * line.quantity;
+    value += lineValue;
+    cost += lineCost;
+    const pnlPct = lineCost > 0 ? ((lineValue - lineCost) / lineCost) * 100 : null;
+    return [
+      `${shortSymbol(line.symbol)}  Rs ${formatNumber(line.price)} (${formatPercent(line.changePct)} today)`,
+      `   ${formatNumber(line.quantity, 0)} shares · ${rupees(lineValue)} · P/L ${formatPercent(pnlPct)} · ${signalText(line.signal)}`,
+    ].join('\n');
+  });
+  const totalPct = cost > 0 ? ((value - cost) / cost) * 100 : null;
+  return ['Your portfolio', '', ...blocks, '', `Total ${rupees(value)} · P/L ${rupees(value - cost)} (${formatPercent(totalPct)})`].join('\n');
+}
+
+export interface StockAnalysisSummary {
+  signal: string | null;
+  confidence: number | null;
+  analysisDate: string | null;
+  action: string | null;
+}
+
+export function formatStock(row: ScreenerRow, explanations: string[], analysis: StockAnalysisSummary | null): string {
+  const lines = [
+    `${row.symbol} · ${row.name}`,
+    `${row.sector ?? 'Sector unknown'}`,
+    '',
+    `Price Rs ${formatNumber(row.price)} (${formatPercent(row.changePct)} today)`,
+    `Market cap ${row.marketCap === null ? '-' : `Rs ${formatNumber(row.marketCap / 1e9, 1)} bn`}`,
+    `P/E ${times(row.pe)} · P/BV ${times(row.pbv)} · EPS ${formatNumber(row.epsTtm)}`,
+    `Dividend yield ${row.dividendYieldPct === null ? '-' : `${formatNumber(row.dividendYieldPct, 1)}%`} · ROE ${row.roePct === null ? '-' : `${formatNumber(row.roePct, 1)}%`}`,
+  ];
+  if (analysis) {
+    const confidence = analysis.confidence === null ? '' : `, confidence ${formatNumber(analysis.confidence, 0)}%`;
+    lines.push('', `Signal: ${signalText(analysis.signal)}${confidence} (${analysis.analysisDate})`);
+    if (analysis.action) lines.push(analysis.action);
+  }
+  if (explanations.length > 0) lines.push('', 'What this means:', ...explanations.map((line) => `- ${line}`));
+  return lines.join('\n');
+}
+
+export function formatRisk(risk: PortfolioRisk): string {
+  if (risk.positions.length === 0) return 'No holdings yet, so there is no risk to show.';
+  const beta = risk.beta ?? 1;
+  const lines = [
+    'Portfolio risk',
+    '',
+    `Value ${rupees(risk.totalValue)} in ${risk.positions.length} holdings`,
+    `Acts like ${formatNumber(risk.effectiveStocks, 1)} equal-sized stocks`,
+    `If the ASPI falls 10%: about ${rupees(risk.totalValue * beta * -0.1)} (beta ${formatNumber(beta)})`,
+    `Time to sell everything: ${risk.daysToSellAll === null ? '-' : `${Math.ceil(risk.daysToSellAll)} trading days`}`,
+    '',
+    'Biggest positions:',
+    ...risk.positions.slice(0, 5).map((position) => `- ${shortSymbol(position.symbol)} ${formatNumber(position.weightPct, 0)}%`),
+    'Biggest sectors:',
+    ...risk.sectors.slice(0, 3).map((sector) => `- ${sector.sector} ${formatNumber(sector.weightPct, 0)}%`),
+  ];
+  if (risk.warnings.length > 0) lines.push('', 'Worth a look:', ...risk.warnings.map((warning) => `- ${warning}`));
+  else lines.push('', 'No big risk flags.');
+  return lines.join('\n');
+}
+
+export function formatStressList(results: ScenarioResult[]): string {
+  const lines = results.map((result) => `- ${result.scenario.key}: ${result.scenario.label} -> ${rupees(result.totalChangeRs)} (${formatPercent(result.totalMovePct)})`);
+  return ['Stress tests on your portfolio (rough estimates)', '', ...lines, '', 'Details for one: /stress rupee (use the name before the colon)'].join('\n');
+}
+
+export function formatStressDetail(result: ScenarioResult): string {
+  const lines = result.lines.map((line) => {
+    const reasons = line.reasons.map((reason) => `${reason.event} ${formatPercent(reason.movePct)}`).join('; ');
+    const extra = reasons ? ` (market ${formatPercent(line.marketPart)}; ${reasons})` : '';
+    return `- ${shortSymbol(line.symbol)}: ${rupees(line.changeRs)} (${formatPercent(line.movePct)})${extra}`;
+  });
+  return [
+    `${result.scenario.label}`,
+    result.scenario.description,
+    '',
+    `Your portfolio: ${rupees(result.totalChangeRs)} (${formatPercent(result.totalMovePct)})`,
+    '',
+    ...lines,
+    '',
+    'Rough estimate: market move x beta, plus sector effects. Not a forecast.',
+  ].join('\n');
+}
+
+function comparison(yours: number, other: number | null, name: string): string {
+  if (other === null) return `${name}: -`;
+  const gap = yours - other;
+  let verdict = 'about level';
+  if (gap >= CLOSE_CALL_POINTS) verdict = `you are ahead by ${formatNumber(gap, 2)} points`;
+  if (gap <= -CLOSE_CALL_POINTS) verdict = `you are behind by ${formatNumber(Math.abs(gap), 2)} points`;
+  return `${name}: ${formatPercent(other)} (${verdict})`;
+}
+
+export function formatPerformance(result: PerformanceResult | null): string {
+  if (!result) return 'Tracking has not started. Open the Performance page in the app and press "Start tracking".';
+  return [
+    `Performance since ${result.startDate} (${result.days} days)`,
+    '',
+    `You: ${formatPercent(result.portfolioPct)}`,
+    comparison(result.portfolioPct, result.aspiPct, 'ASPI'),
+    result.tbillPct === null ? 'T-bill: set the rate on the Performance page' : comparison(result.portfolioPct, result.tbillPct, 'T-bill'),
+    '',
+    `Put in ${rupees(result.invested)} · taken out ${rupees(result.withdrawn)} · dividends ${rupees(result.dividends)}`,
+    `Value now ${rupees(result.currentValue)} · gain ${rupees(result.gainRs)}`,
+  ].join('\n');
+}
+
+export function formatScreenerList(title: string, rows: ScreenerRow[], describe: (row: ScreenerRow) => string): string {
+  if (rows.length === 0) return `${title}\n\nNothing matches right now (or the ratios job has not run yet).`;
+  const lines = rows.slice(0, LIST_LIMIT).map((row, index) => `${index + 1}. ${shortSymbol(row.symbol)} · ${describe(row)}`);
+  return [title, '', ...lines, '', 'Cheap is not the same as good: check why with /stock SYMBOL.'].join('\n');
+}
+
+export interface MarketSummary {
+  headline: string | null;
+  summary: string | null;
+  mood: string | null;
+  briefDate: string | null;
+  aspi: number | null;
+  aspiChangePct: number | null;
+  aspiDate: string | null;
+}
+
+export function formatMarket(market: MarketSummary): string {
+  const lines = [`ASPI ${formatNumber(market.aspi)} (${formatPercent(market.aspiChangePct)}) on ${market.aspiDate ?? '-'}`];
+  if (market.headline) lines.push('', `${market.headline} (${market.briefDate})`);
+  if (market.mood) lines.push(`Mood: ${market.mood}`);
+  if (market.summary) lines.push('', market.summary);
+  if (!market.headline) lines.push('', 'No market brief yet today.');
+  return lines.join('\n');
+}
+
+export function formatWorld(trends: CommodityTrend[]): string {
+  const withPrice = trends.filter((trend) => trend.latest !== null);
+  if (withPrice.length === 0) return 'No world prices yet.';
+  const moving = withPrice.filter((trend) => trend.direction !== 0);
+  const lines = withPrice.map(
+    (trend) => `- ${trend.commodity.name}: ${formatPrice(trend.latest as number)} ${trend.commodity.unit} · 20 days ${formatPercent(trend.change20dPct)} · ${trendWord(trend)}`,
+  );
+  const headline = moving.length > 0 ? `${moving.length} moving a lot this month` : 'All steady this month';
+  return [`World prices (${headline})`, '', ...lines, '', 'Effects on your stocks: World page in the app.'].join('\n');
+}
+
+export function formatActivity(items: DigestActivity[]): string {
+  if (items.length === 0) return 'No unusual trading in your stocks over the last 3 days.';
+  const lines = items.map((item) => {
+    const risk = item.riskLevel && item.riskLevel !== 'low' ? ` · ${item.riskLevel} pump-and-dump risk` : '';
+    return `- ${item.symbol}: ${item.label}${risk}${item.reason ? `\n   ${item.reason}` : ''}`;
+  });
+  return ['Unusual trading in your stocks (last 3 days)', '', ...lines, '', 'Unusual activity is a reason to look, not to buy.'].join('\n');
+}

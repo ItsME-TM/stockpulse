@@ -3,20 +3,15 @@ import { getServiceClient } from '@/lib/db/server';
 import { addDays, todaySLT } from '@/lib/dates';
 import { sendTelegramMessages, telegramConfigured } from '@/lib/notify/telegram';
 import { AnalysisForExplain, Explanation, explainAnalysis } from '@/lib/notify/explain';
-import { buildDigestBlocks, DigestActivity, DigestMacroEvent, packMessages } from '@/lib/notify/digest';
+import { buildDigestBlocks, DigestMacroEvent, packMessages } from '@/lib/notify/digest';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
+import { loadActivity } from '@/lib/notify/activity';
 import { eventLabel, getFactor, normalizeSector } from '@/lib/macro/factors';
 
 const ANALYSIS_LOOKBACK_DAYS = 10;
 const MORNING_LOOKBACK_DAYS = 4; // Monday morning still shows Friday's scan
 const EVENING_LOOKBACK_DAYS = 1;
 const MIN_SECTOR_STRENGTH = 2; // only clear effects in the message, mild ones stay on the website
-const ACTIVITY_LABELS: Record<string, string> = {
-  volume_spike: 'Volume spike',
-  accumulation: 'Steady buying pattern',
-  large_trades: 'Unusually large trades',
-  breakout: 'Price breakout',
-};
 
 interface TrackedStockInfo {
   id: number;
@@ -77,38 +72,6 @@ async function loadMacroEvents(days: number, tracked: TrackedStockInfo[], heldId
     const yourStocksHurt = held.filter((stock) => (effectFor(stock.sector!)?.effect ?? 0) * sign < 0).map((stock) => shortSymbol(stock.symbol));
     return { label: eventLabel(event.factor_key, event.direction), date: event.event_date, helps, hurts, yourStocksHelped, yourStocksHurt };
   });
-}
-
-async function loadActivity(since: string, trackedIds: Set<number>): Promise<DigestActivity[]> {
-  const db = getServiceClient();
-  const { data } = await db
-    .from('activity_signals')
-    .select('stock_id, trade_date, signal_type, severity, risk_level, details, stocks(symbol, name)')
-    .gte('trade_date', since)
-    .order('trade_date', { ascending: false });
-
-  // Keep the newest row per stock and signal type (a 4-day morning window can hold several days).
-  const seen = new Set<string>();
-  const items: DigestActivity[] = [];
-  for (const row of (data ?? []) as any[]) {
-    const key = `${row.stock_id}|${row.signal_type}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const stock = Array.isArray(row.stocks) ? row.stocks[0] : row.stocks;
-    const details = row.details ?? {};
-    items.push({
-      symbol: shortSymbol(stock?.symbol ?? '?'),
-      name: stock?.name ?? '',
-      label: details.label ?? ACTIVITY_LABELS[row.signal_type] ?? row.signal_type,
-      reason: details.reason ?? '',
-      severity: row.severity,
-      riskLevel: row.risk_level,
-      riskReasons: Array.isArray(details.risk_reasons) ? details.risk_reasons : [],
-      isTracked: trackedIds.has(row.stock_id),
-    });
-  }
-  // High severity first; the sort is stable, so newest stays first inside each group.
-  return items.sort((a, b) => Number(b.severity === 'high') - Number(a.severity === 'high'));
 }
 
 // ?mode=morning : brief, economy events and unusual activity (before the 09:00 pre-open).

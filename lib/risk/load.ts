@@ -35,9 +35,12 @@ async function tradingViewVolumes(client: SupabaseClient, stockIds: number[]): P
   return volumes;
 }
 
-// The signed-in user's holdings (RLS) with price, sector, beta and trading volume, ready for analysePortfolio.
-export async function loadRiskInputs(client: SupabaseClient): Promise<RiskPositionInput[]> {
-  const [{ data: holdings }, sources] = await Promise.all([client.from('holdings').select('stock_id, quantity, avg_cost'), loadScreenerSources(client)]);
+// One user's holdings with price, sector, beta and trading volume, ready for analysePortfolio.
+// Website: the user's own client, RLS limits the rows. Telegram bot: the service client, so pass userId.
+export async function loadRiskInputs(client: SupabaseClient, userId?: string): Promise<RiskPositionInput[]> {
+  let holdingsQuery = client.from('holdings').select('stock_id, quantity, avg_cost');
+  if (userId) holdingsQuery = holdingsQuery.eq('user_id', userId);
+  const [{ data: holdings }, sources] = await Promise.all([holdingsQuery, loadScreenerSources(client)]);
   const today = todaySLT();
   const rows = sources.map((source) => buildScreenerRow(source, today));
   const rowById = new Map(rows.map((row) => [row.id, row]));

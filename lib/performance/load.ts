@@ -51,12 +51,20 @@ async function loadAspi(client: SupabaseClient, startDate: string): Promise<[str
   return [...(base ?? []), ...(since ?? [])].map((row) => [row.trade_date as string, Number(row.value)]);
 }
 
-// The signed-in user's trades (RLS) and everything needed to compare them with the ASPI and T-bills.
-export async function loadPerformance(client: SupabaseClient): Promise<PerformanceData> {
-  const [{ data: rows }, { data: settings }] = await Promise.all([
-    client.from('transactions').select('id, stock_id, trade_date, kind, quantity, price, fees, amount, notes, stocks(symbol)').order('trade_date', { ascending: false }).order('id', { ascending: false }),
-    client.from('user_settings').select('tbill_rate_pct').maybeSingle(),
-  ]);
+// One user's trades and everything needed to compare them with the ASPI and T-bills.
+// Website: the user's own client, RLS limits the rows. Telegram bot: the service client, so pass userId.
+export async function loadPerformance(client: SupabaseClient, userId?: string): Promise<PerformanceData> {
+  let transactionsQuery = client
+    .from('transactions')
+    .select('id, stock_id, trade_date, kind, quantity, price, fees, amount, notes, stocks(symbol)')
+    .order('trade_date', { ascending: false })
+    .order('id', { ascending: false });
+  let settingsQuery = client.from('user_settings').select('tbill_rate_pct');
+  if (userId) {
+    transactionsQuery = transactionsQuery.eq('user_id', userId);
+    settingsQuery = settingsQuery.eq('user_id', userId);
+  }
+  const [{ data: rows }, { data: settings }] = await Promise.all([transactionsQuery, settingsQuery.maybeSingle()]);
 
   const transactions: TransactionView[] = (rows ?? []).map((row: any) => {
     const stock = Array.isArray(row.stocks) ? row.stocks[0] : row.stocks;

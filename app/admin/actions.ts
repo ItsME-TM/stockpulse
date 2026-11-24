@@ -8,6 +8,7 @@ import { getServiceClient } from '@/lib/db/server';
 
 import { getFactor } from '@/lib/macro/factors';
 import { todaySLT } from '@/lib/dates';
+import { connectBot } from '@/lib/telegram/setup';
 
 const ALLOWED_JOBS = ['market-data', 'scan-activity', 'commodities', 'ratios', 'fundamentals', 'scrape-news', 'link-news', 'summarize', 'analyze-stocks', 'market-brief', 'evaluate', 'notify', 'cleanup'];
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -38,6 +39,24 @@ export async function runJobNow(formData: FormData) {
     message = `${job} failed: ${error instanceof Error ? error.message : 'unknown error'}`;
   }
   revalidatePath('/admin');
+  redirect('/admin?message=' + encodeURIComponent(message));
+}
+
+// Points the Telegram bot at this site and fills its command menu. Run once after deploying (and after a domain change).
+export async function connectTelegram() {
+  await requireUser();
+  const requestHeaders = await headers();
+  const host = requestHeaders.get('host');
+  let message = 'Telegram bot connected: send /help to it.';
+  if (!process.env.TELEGRAM_BOT_TOKEN || !process.env.TELEGRAM_CHAT_ID) message = 'Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Vercel first.';
+  else if (!host || host.startsWith('localhost')) message = 'Connect from the deployed site: Telegram cannot reach localhost.';
+  else {
+    try {
+      await connectBot(`https://${host}`);
+    } catch (error) {
+      message = `Connecting failed: ${error instanceof Error ? error.message : 'unknown error'}`;
+    }
+  }
   redirect('/admin?message=' + encodeURIComponent(message));
 }
 

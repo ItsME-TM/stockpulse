@@ -9,7 +9,9 @@ import { checkPreTrade } from '@/lib/risk/pretrade';
 import { findStockRow, ScreenerRow } from '@/lib/fundamentals/screener';
 import { sectorAverages } from '@/lib/fundamentals/explain';
 import { RulesPanel } from '@/components/risk/RulesPanel';
-import { PreTradePanel, PreTradeView } from '@/components/risk/PreTradePanel';
+import { PreTradeDefaults, PreTradePanel, PreTradeView } from '@/components/risk/PreTradePanel';
+import { RebalancePanel } from '@/components/risk/RebalancePanel';
+import { DEFAULT_RISK_PCT, maxWeightFromRules, positionSize, rebalance, SizingResult } from '@/lib/risk/sizing';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { LiquidityLevel, RiskPosition, MAX_SECTOR_WEIGHT_PCT, MAX_STOCK_WEIGHT_PCT, PortfolioRisk, SHARE_OF_DAILY_VOLUME } from '@/lib/risk/portfolio';
 import { getScenario, MOVE_PCT_BY_STRENGTH, runScenario, ScenarioResult, SCENARIOS } from '@/lib/risk/scenarios';
@@ -228,12 +230,25 @@ function ScenarioDetail({ result }: { result: ScenarioResult }) {
   );
 }
 
+async function loadTargets(client: SupabaseClient): Promise<Map<number, number>> {
+  const { data } = await client.from('holdings').select('stock_id, target_pct').not('target_pct', 'is', null);
+  return new Map((data ?? []).map((row) => [row.stock_id as number, Number(row.target_pct)]));
+}
+
+function sharesError(usedSuggestedSize: boolean, sizing: SizingResult | null): string {
+  if (usedSuggestedSize) return 'Your limits leave no room for this stock: the suggested size is 0 shares.';
+  if (sizing && !sizing.ok) return sizing.reason;
+  return 'Enter how many shares you want to buy, or a stop price to size the buy.';
+}
+
 interface RiskSearchParams {
   scenario?: string;
   message?: string;
   symbol?: string;
   shares?: string;
   price?: string;
+  stop?: string;
+  risk?: string;
 }
 
 // The "Before you buy" check, when the form was submitted.
@@ -247,10 +262,20 @@ async function preTradeView(
   if (!params.symbol) return { view: null, error: null };
   const stock = findStockRow(rows, params.symbol);
   if (!stock) return { view: null, error: `Unknown symbol ${params.symbol}.` };
-  const shares = Number(params.shares);
   const price = params.price ? Number(params.price) : stock.price;
-  if (!(shares > 0)) return { view: null, error: 'Enter how many shares you want to buy.' };
   if (!price || !(price > 0)) return { view: null, error: 'No price known for this stock: enter the price you would pay.' };
+
+  const riskPct = params.risk ? Number(params.risk) : DEFAULT_RISK_PCT;
+  let sizing: SizingResult | null = null;
+  if (params.stop) {
+    const portfolioValue = holdings.reduce((sum, holding) => sum + holding.value, 0);
+    const existingValue = holdings.find((holding) => holding.stockId === stock.id)?.value ?? 0;
+    sizing = positionSize({ portfolioValue, existingValue, entryPrice: price, stopPrice: Number(params.stop), riskPct, maxWeightPct: maxWeightFromRules(rules) });
+  }
+  const useSuggestedSize = !params.shares && sizing !== null && sizing.ok;
+  let shares = Number(params.shares);
+  if (useSuggestedSize && sizing?.ok) shares = sizing.size.suggestedShares;
+  if (!(shares > 0)) return { view: null, error: sharesError(useSuggestedSize, sizing) };
 
   const extras = await loadCandidateExtras(client, stock.id);
   const prices = new Map<number, number>();
@@ -258,7 +283,8 @@ async function preTradeView(
     if (row.price !== null) prices.set(row.id, row.price);
   }
   const result = checkPreTrade({ stock, shares, price, avgDailyVolume: extras.avgDailyVolume, holdings, rules, prices });
-  return { view: { stock, shares, price, result, extras, sector: sectorAverages(rows, stock.sector) }, error: null };
+  const view: PreTradeView = { stock, shares, price, result, extras, sector: sectorAverages(rows, stock.sector), sizing, riskPct, sharesFromSizing: useSuggestedSize };
+  return { view, error: null };
 }
 
 export default async function RiskPage({ searchParams }: { searchParams: Promise<RiskSearchParams> }) {
@@ -267,7 +293,13 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
   const rows = await loadScreenerRows(client);
   const { checks, risk } = await loadRuleChecks(client, undefined, rows);
   const { view, error } = await preTradeView(client, params, rows, risk.positions, checks.map((check) => check.rule));
-  const defaults = { symbol: params.symbol ?? '', shares: params.shares ?? '', price: params.price ?? '' };
+  const defaults: PreTradeDefaults = {
+    symbol: params.symbol ?? '',
+    shares: params.shares ?? '',
+    price: params.price ?? '',
+    stop: params.stop ?? '',
+    risk: params.risk ?? '',
+  };
 
   if (risk.positions.length === 0) {
     return (
@@ -319,6 +351,7 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
 
       <PreTradePanel view={view} error={error} defaults={defaults} />
       <RulesPanel checks={checks} />
+      <RebalancePanel plan={rebalance(risk, await loadTargets(client))} />
       <Concentration risk={risk} />
       <Liquidity risk={risk} />
 

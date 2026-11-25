@@ -21,3 +21,9 @@ export function addDays(dateString: string, days: number): string {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
+
+// Minutes since midnight in Sri Lanka time (e.g. 09:30 -> 570), for trading-hours checks.
+export function minutesOfDaySLT(now: Date = new Date()): number {
+  const shifted = new Date(now.getTime() + SLT_OFFSET_MINUTES * 60 * 1000);
+  return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+}

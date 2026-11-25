@@ -16,7 +16,8 @@ const JOB_BUTTONS = [
   { job: 'scan-activity', label: 'Scan activity' },
   { job: 'commodities', label: 'World prices' },
   { job: 'ratios', label: 'TradingView ratios' },
-  { job: 'events', label: 'Dividends & AGMs' },
+  { job: 'events', label: 'Dividends, AGMs & director dealings' },
+  { job: 'intraday', label: 'Check live prices now' },
   { job: 'fundamentals', label: 'Stock stats', query: 'stats=1' },
   { job: 'fundamentals', label: 'Read reports' },
   { job: 'scrape-news', label: 'Scrape news' },
@@ -26,6 +27,7 @@ const JOB_BUTTONS = [
   { job: 'market-brief', label: 'Market brief' },
   { job: 'evaluate', label: 'Evaluate' },
   { job: 'notify', label: 'Notify' },
+  { job: 'notify', label: 'Weekly report', query: 'mode=weekly' },
   { job: 'cleanup', label: 'Cleanup' },
 ];
 const STALE_SOURCE_HOURS = 24;

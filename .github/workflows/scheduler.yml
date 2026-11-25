@@ -5,15 +5,17 @@ name: StockPulse scheduler
 # GitHub cron can start a few minutes late, which is fine for these jobs.
 on:
   schedule:
-    - cron: '0 2 * * 1-5'    # 07:30 SLT  world prices + dividends/AGMs calendar + news pipeline (overnight news)
+    - cron: '0 2 * * 1-5'    # 07:30 SLT  world prices + dividends/AGMs/director dealings + news pipeline (overnight news)
     - cron: '45 2 * * 1-5'   # 08:15 SLT  pre-open market brief
     - cron: '0 3 * * 1-5'    # 08:30 SLT  morning digest
+    - cron: '*/15 4-8 * * 1-5' # 09:30-14:15 SLT every 15 min: live price alerts (one CSE call, Telegram only when something triggers)
+    - cron: '0 9 * * 1-5'    # 14:30 SLT  last live check at the close
     - cron: '45 9 * * 1-5'   # 15:15 SLT  end-of-day prices + unusual activity scan + screener stats and ratios
     - cron: '0 10 * * 1-5'   # 15:30 SLT  news pipeline (same-day news)
     - cron: '30 10 * * 1-5'  # 16:00 SLT  stock analysis
     - cron: '15 11 * * 1-5'  # 16:45 SLT  post-close brief + evaluate + read quarterly reports
     - cron: '30 11 * * 1-5'  # 17:00 SLT  evening digest
-    - cron: '30 4 * * 6'     # Sat 10:00 SLT cleanup + read quarterly reports (spare weekend LLM budget)
+    - cron: '30 4 * * 6'     # Sat 10:00 SLT weekly report + cleanup + read quarterly reports (spare weekend LLM budget)
   # Manual "Run workflow" button in the Actions tab, with a dropdown.
   workflow_dispatch:
     inputs:
@@ -31,6 +33,7 @@ on:
           - commodities
           - ratios
           - events
+          - intraday
           - stock-stats
           - read-reports
           - scrape-news
@@ -40,6 +43,7 @@ on:
           - analyze-stocks
           - evaluate
           - notify
+          - weekly-report
           - cleanup
 
 jobs:
@@ -83,6 +87,7 @@ jobs:
             sync-sectors) scripts/call-job.sh market-data "sectors=1" ;;
             stock-stats)  scripts/call-job.sh fundamentals "stats=1" ;;
             read-reports) scripts/call-job.sh fundamentals ;;
+            weekly-report) scripts/call-job.sh notify "mode=weekly" ;;
             *)        scripts/call-job.sh "$CHOICE" ;;
           esac
 
@@ -106,6 +111,7 @@ jobs:
               scripts/call-job.sh link-news
               scripts/call-job.sh summarize ;;
             "45 2 * * 1-5")  scripts/call-job.sh market-brief "mode=pre" ;;
+            "*/15 4-8 * * 1-5" | "0 9 * * 1-5") scripts/call-job.sh intraday ;;
             "0 3 * * 1-5")   scripts/call-job.sh notify "mode=morning" ;;
             "45 9 * * 1-5")
               scripts/call-job.sh market-data
@@ -120,6 +126,7 @@ jobs:
               scripts/call-job.sh fundamentals ;;
             "30 11 * * 1-5") scripts/call-job.sh notify ;;
             "30 4 * * 6")
+              scripts/call-job.sh notify "mode=weekly"
               scripts/call-job.sh cleanup
               scripts/call-job.sh fundamentals ;;
             *) echo "No job mapped to schedule: $SCHEDULE"; exit 1 ;;

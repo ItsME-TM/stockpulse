@@ -2,12 +2,16 @@ import Link from 'next/link';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatPercent } from '@/lib/db/queries';
 import { addDays, todaySLT } from '@/lib/dates';
+import { loadDealings } from '@/lib/directors/load';
+import { isMeaningful, summariseByStock } from '@/lib/directors/dealings';
+import { MarketDealingsCard } from '@/components/DirectorDealingsCard';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Unusual activity' };
 
 const LOOKBACK_DAYS = 7;
 const MAX_ROWS = 300;
+const DEALINGS_DAYS = 30;
 
 const TYPE_LABELS: Record<string, string> = {
   volume_spike: 'Volume spike',
@@ -52,7 +56,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const kind = KINDS.some((option) => option.key === params.kind) ? (params.kind as string) : 'all';
   const { client } = await getCurrentUser();
 
-  const [{ data: signals }, { data: holdings }, { data: watchlist }] = await Promise.all([
+  const [{ data: signals }, { data: holdings }, { data: watchlist }, dealings] = await Promise.all([
     client
       .from('activity_signals')
       .select('stock_id, trade_date, signal_type, severity, risk_level, details, stocks(symbol, name, sector)')
@@ -62,6 +66,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       .limit(MAX_ROWS),
     client.from('holdings').select('stock_id'),
     client.from('watchlist').select('stock_id'),
+    loadDealings(client, { since: addDays(todaySLT(), -DEALINGS_DAYS) }),
   ]);
   const trackedIds = new Set<number>([...(holdings ?? []), ...(watchlist ?? [])].map((row) => row.stock_id));
 
@@ -72,6 +77,13 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     if (kind === 'price' && isDisclosure) return false;
     return true;
   });
+
+  // Your stocks: every dealing. Whole market: only stocks where the net amount is meaningful.
+  const dealingSummaries = summariseByStock(dealings).filter((summary) => {
+    if (scope === 'mine') return trackedIds.has(summary.stockId);
+    return isMeaningful(summary);
+  });
+  const showDealings = kind !== 'price';
 
   const byDate = new Map<string, ActivityRow[]>();
   for (const row of rows) byDate.set(row.trade_date, [...(byDate.get(row.trade_date) ?? []), row]);
@@ -100,6 +112,8 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
           </Link>
         ))}
       </div>
+
+      {showDealings && <MarketDealingsCard summaries={dealingSummaries} days={DEALINGS_DAYS} trackedIds={trackedIds} />}
 
       {rows.length === 0 && (
         <p className="card text-sm muted">

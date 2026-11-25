@@ -2,6 +2,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { todaySLT } from '@/lib/dates';
 import { computePerformance, PerformanceResult, TransactionRow } from './returns';
 import { buildJournal, JournalEntry, JournalTrade } from './journal';
+import { SavedGoal } from './goal';
 
 const ASPI_CODE = 'ASPI';
 
@@ -11,11 +12,13 @@ export interface TransactionView extends TransactionRow {
   notes: string | null;
   targetPrice: number | null;
   stopPrice: number | null;
+  costBasis: number | null;
 }
 
 export interface PerformanceData {
   transactions: TransactionView[]; // newest first
   tbillRatePct: number | null;
+  goal: SavedGoal | null;
   result: PerformanceResult | null;
   journal: JournalEntry[];
 }
@@ -66,8 +69,15 @@ function numberOrNull(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function savedGoal(settings: Record<string, unknown> | null): SavedGoal | null {
+  const goalRs = numberOrNull(settings?.goal_rs);
+  const years = numberOrNull(settings?.goal_years);
+  if (goalRs === null || years === null) return null;
+  return { goalRs, years, monthlyRs: numberOrNull(settings?.goal_monthly_rs) ?? 0, expectedPct: numberOrNull(settings?.goal_expected_pct) };
+}
+
 // Daily closes since the start date, one query per stock so each stays under Supabase's 1000-row limit.
-async function loadCloses(client: SupabaseClient, stockIds: number[], startDate: string): Promise<Map<number, [string, number][]>> {
+export async function loadCloses(client: SupabaseClient, stockIds: number[], startDate: string): Promise<Map<number, [string, number][]>> {
   const closes = new Map<number, [string, number][]>();
   await Promise.all(
     stockIds.map(async (stockId) => {
@@ -88,7 +98,7 @@ async function loadCloses(client: SupabaseClient, stockIds: number[], startDate:
 }
 
 // The ASPI from the last close before the start (the base) onwards.
-async function loadAspi(client: SupabaseClient, startDate: string): Promise<[string, number][]> {
+export async function loadAspi(client: SupabaseClient, startDate: string): Promise<[string, number][]> {
   const [{ data: base }, { data: since }] = await Promise.all([
     client.from('index_daily').select('trade_date, value').eq('index_code', ASPI_CODE).lte('trade_date', startDate).order('trade_date', { ascending: false }).limit(1),
     client.from('index_daily').select('trade_date, value').eq('index_code', ASPI_CODE).gt('trade_date', startDate).order('trade_date', { ascending: true }).limit(1000),
@@ -101,10 +111,10 @@ async function loadAspi(client: SupabaseClient, startDate: string): Promise<[str
 export async function loadPerformance(client: SupabaseClient, userId?: string): Promise<PerformanceData> {
   let transactionsQuery = client
     .from('transactions')
-    .select('id, stock_id, trade_date, kind, quantity, price, fees, amount, notes, target_price, stop_price, stocks(symbol)')
+    .select('id, stock_id, trade_date, kind, quantity, price, fees, amount, notes, target_price, stop_price, cost_basis, stocks(symbol)')
     .order('trade_date', { ascending: false })
     .order('id', { ascending: false });
-  let settingsQuery = client.from('user_settings').select('tbill_rate_pct');
+  let settingsQuery = client.from('user_settings').select('tbill_rate_pct, goal_rs, goal_years, goal_monthly_rs, goal_expected_pct');
   if (userId) {
     transactionsQuery = transactionsQuery.eq('user_id', userId);
     settingsQuery = settingsQuery.eq('user_id', userId);
@@ -126,10 +136,12 @@ export async function loadPerformance(client: SupabaseClient, userId?: string): 
       notes: row.notes,
       targetPrice: numberOrNull(row.target_price),
       stopPrice: numberOrNull(row.stop_price),
+      costBasis: numberOrNull(row.cost_basis),
     };
   });
   const tbillRatePct = numberOrNull(settings?.tbill_rate_pct);
-  if (transactions.length === 0) return { transactions, tbillRatePct, result: null, journal: [] };
+  const goal = savedGoal(settings);
+  if (transactions.length === 0) return { transactions, tbillRatePct, goal, result: null, journal: [] };
 
   const startDate = transactions[transactions.length - 1].tradeDate;
   const stockIds = Array.from(new Set(transactions.map((row) => row.stockId)));
@@ -138,5 +150,5 @@ export async function loadPerformance(client: SupabaseClient, userId?: string): 
 
   const result = computePerformance({ transactions, closes, aspi, tradingDates, tbillRatePct });
   const journal = buildJournal({ trades: journalTrades(transactions), closes, aspi, signals, today: todaySLT() });
-  return { transactions, tbillRatePct, result, journal };
+  return { transactions, tbillRatePct, goal, result, journal };
 }

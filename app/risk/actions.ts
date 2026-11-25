@@ -8,9 +8,37 @@ import { getRuleDefinition } from '@/lib/rules/rules';
 
 const PAGE = '/risk';
 
-function backWith(message: string): never {
+const TARGET_FIELD_PREFIX = 'target_';
+const MAX_TARGET_PCT = 100;
+
+function backWith(message: string, section = 'rules'): never {
   revalidatePath(PAGE);
-  redirect(`${PAGE}?message=${encodeURIComponent(message)}#rules`);
+  redirect(`${PAGE}?message=${encodeURIComponent(message)}#${section}`);
+}
+
+// One field per holding: target_<stockId>. Blank clears the target.
+export async function saveTargets(formData: FormData) {
+  const { client, user } = await getCurrentUser();
+  if (!user) redirect('/login');
+  const updates: { stockId: number; targetPct: number | null }[] = [];
+  for (const [field, value] of formData.entries()) {
+    if (!field.startsWith(TARGET_FIELD_PREFIX)) continue;
+    const stockId = Number(field.slice(TARGET_FIELD_PREFIX.length));
+    const text = String(value).trim();
+    const targetPct = text === '' ? null : Number(text);
+    if (targetPct !== null && (!Number.isFinite(targetPct) || targetPct < 0 || targetPct > MAX_TARGET_PCT)) {
+      backWith('Each target must be a number from 0 to 100.', 'rebalance');
+    }
+    updates.push({ stockId, targetPct });
+  }
+  const total = updates.reduce((sum, update) => sum + (update.targetPct ?? 0), 0);
+  if (total > MAX_TARGET_PCT) backWith(`Targets add up to ${Math.round(total)}%: they must not go over 100%.`, 'rebalance');
+
+  for (const update of updates) {
+    const { error } = await client.from('holdings').update({ target_pct: update.targetPct }).eq('user_id', user.id).eq('stock_id', update.stockId);
+    if (error) backWith(`Saving failed: ${error.message}`, 'rebalance');
+  }
+  backWith('Targets saved. The plan below shows what to buy or sell to reach them.', 'rebalance');
 }
 
 export async function addRule(formData: FormData) {

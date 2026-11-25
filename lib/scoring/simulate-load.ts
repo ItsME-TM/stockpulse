@@ -1,0 +1,39 @@
+import { SupabaseClient } from '@supabase/supabase-js';
+import { addDays, todaySLT } from '@/lib/dates';
+import { loadAspi, loadCloses } from '@/lib/performance/load';
+import { simulateFollowingAi, SimulationResult } from './simulate';
+
+const LOOKBACK_DAYS = 365;
+const PAGE_SIZE = 1000; // Supabase returns at most 1000 rows per request
+const MAX_PAGES = 20;
+
+async function loadSignals(client: SupabaseClient, since: string): Promise<Map<number, [string, string][]>> {
+  const signals = new Map<number, [string, string][]>();
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const { data } = await client
+      .from('stock_analysis')
+      .select('stock_id, analysis_date, signal')
+      .gte('analysis_date', since)
+      .order('analysis_date', { ascending: true })
+      .order('stock_id', { ascending: true })
+      .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
+    for (const row of data ?? []) {
+      const list = signals.get(row.stock_id) ?? [];
+      list.push([row.analysis_date, row.signal]);
+      signals.set(row.stock_id, list);
+    }
+    if ((data ?? []).length < PAGE_SIZE) break;
+  }
+  return signals;
+}
+
+// The last year of AI signals replayed as a paper portfolio (Accuracy page, /aitest).
+export async function loadAiSimulation(client: SupabaseClient): Promise<SimulationResult | null> {
+  const since = addDays(todaySLT(), -LOOKBACK_DAYS);
+  const signals = await loadSignals(client, since);
+  if (signals.size === 0) return null;
+  const firstDate = Array.from(signals.values()).reduce((earliest, list) => (list[0][0] < earliest ? list[0][0] : earliest), todaySLT());
+  const [closes, aspi] = await Promise.all([loadCloses(client, Array.from(signals.keys()), firstDate), loadAspi(client, firstDate)]);
+  const dates = aspi.map(([date]) => date).filter((date) => date >= firstDate);
+  return simulateFollowingAi({ signals, closes, aspi, dates });
+}

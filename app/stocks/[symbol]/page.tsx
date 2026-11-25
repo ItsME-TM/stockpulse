@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import Form from 'next/form';
 import FlashMessage from '@/components/FlashMessage';
 import BackLink from '@/components/BackLink';
 import { getCurrentUser } from '@/lib/db/session';
@@ -14,6 +15,11 @@ import { KeyNumbersCard, LatestReport } from '@/components/KeyNumbersCard';
 import { loadScreenerSources } from '@/lib/fundamentals/load';
 import { buildScreenerRow } from '@/lib/fundamentals/screener';
 import { sectorAverages } from '@/lib/fundamentals/explain';
+import { loadDealings } from '@/lib/directors/load';
+import { summariseByStock } from '@/lib/directors/dealings';
+import { DirectorDealingsCard } from '@/components/DirectorDealingsCard';
+import { ResultsCard } from '@/components/ResultsCard';
+import { loadLatestResults } from '@/lib/fundamentals/results-load';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +27,7 @@ const CHART_DAYS = 180;
 const NEWS_LIMIT = 30;
 const HISTORY_LIMIT = 30;
 const ACTIVITY_DAYS = 30;
+const DEALINGS_DAYS = 365;
 
 function bulletList(items: unknown) {
   const list = Array.isArray(items) ? (items as string[]) : [];
@@ -83,7 +90,7 @@ export default async function StockDetailPage({
   ]);
 
   // Key numbers: this stock's screener row, sector medians, and the report the numbers came from.
-  const [screenerSources, { data: reportRows }, { data: statsRow }] = await Promise.all([
+  const [screenerSources, { data: reportRows }, { data: statsRow }, dealings, latestResults] = await Promise.all([
     loadScreenerSources(client),
     client
       .from('financial_reports')
@@ -92,7 +99,10 @@ export default async function StockDetailPage({
       .order('period_end', { ascending: false })
       .limit(5),
     client.from('stock_stats').select('high_52w, low_52w, shares_issued, beta_spsl').eq('stock_id', stock.id).maybeSingle(),
+    loadDealings(client, { since: addDays(todaySLT(), -DEALINGS_DAYS), stockIds: [stock.id] }),
+    loadLatestResults(client, [stock.id]),
   ]);
+  const dealingSummary = summariseByStock(dealings)[0] ?? null;
   const screenerRows = screenerSources.map((source) => buildScreenerRow(source, todaySLT()));
   const keyRow = screenerRows.find((row) => row.id === stock.id) ?? null;
   // Show the report the figures came from; before anything is read, the newest one listed.
@@ -157,6 +167,17 @@ export default async function StockDetailPage({
       </header>
 
       <FlashMessage message={message} />
+
+      <Form action="/compare" className="flex flex-wrap items-center gap-2 text-sm">
+        <input type="hidden" name="a" value={stock.symbol} />
+        <label htmlFor="compare-with" className="muted">
+          Compare with
+        </label>
+        <input id="compare-with" name="b" className="input w-36" placeholder="e.g. HAYL" required />
+        <button type="submit" className="btn">
+          Compare
+        </button>
+      </Form>
 
       <section className="card">
         <PriceChart points={chartPoints} markers={(analyses ?? []).map((row) => ({ date: row.analysis_date, signal: row.signal }))} />
@@ -270,6 +291,10 @@ export default async function StockDetailPage({
           </ul>
         </div>
       </section>
+
+      {latestResults[0] && <ResultsCard results={latestResults[0]} />}
+
+      <DirectorDealingsCard dealings={dealings} summary={dealingSummary} days={DEALINGS_DAYS} />
 
       <section className="card">
         <h2 className="mb-2 font-semibold">Signal history</h2>

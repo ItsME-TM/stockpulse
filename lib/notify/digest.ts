@@ -2,6 +2,7 @@
 // messages under Telegram's size limit. No database access here, so it is easy to test.
 import { Explanation, scoreSentence } from './explain';
 import { NORMAL_THRESHOLD } from '@/lib/scoring/scores';
+import { RESULTS_NOTE } from '@/lib/fundamentals/results';
 
 export const TELEGRAM_SAFE_CHARS = 3800;
 
@@ -41,6 +42,8 @@ export interface DigestInput {
   activity: DigestActivity[];
   brokenRules?: string[]; // plain sentences, one per breach (lib/rules)
   comingUp?: { date: string; text: string }[]; // dividends / AGMs in the next few days (lib/events)
+  directorDealings?: { yours: string[]; market: string[] }; // plain sentences (lib/directors)
+  newResults?: string[]; // one text per newly read quarterly report of your stocks (lib/fundamentals/results)
 }
 
 const MOOD_ICONS: Record<string, string> = { bullish: '🟢', neutral: '⚪', bearish: '🔴' };
@@ -170,12 +173,28 @@ export function buildDigestBlocks(input: DigestInput): string[] {
   const activity = activityBlock(input.activity);
   if (activity) blocks.push(activity);
 
+  if (input.newResults && input.newResults.length > 0) {
+    blocks.push(['📈 New quarterly results for your stocks', ...input.newResults, RESULTS_NOTE].join('\n\n'));
+  }
+
+  const dealings = directorDealingsBlock(input.directorDealings);
+  if (dealings) blocks.push(dealings);
+
   if (input.comingUp && input.comingUp.length > 0) {
     blocks.push(['📅 Coming up for your stocks', ...input.comingUp.map((item) => `• ${item.date}: ${item.text}`)].join('\n'));
   }
 
   blocks.push(DISCLAIMER);
   return blocks;
+}
+
+function directorDealingsBlock(dealings: DigestInput['directorDealings']): string | null {
+  if (!dealings) return null;
+  if (dealings.yours.length === 0 && dealings.market.length === 0) return null;
+  const lines = ['👔 Director dealings'];
+  if (dealings.yours.length > 0) lines.push('Your stocks:', ...dealings.yours.map((text) => `• ${text}`));
+  if (dealings.market.length > 0) lines.push('Biggest director buying in the market:', ...dealings.market.map((text) => `• ${text}`));
+  return lines.join('\n');
 }
 
 // Packs blocks into as few messages as possible without cutting a block in half.

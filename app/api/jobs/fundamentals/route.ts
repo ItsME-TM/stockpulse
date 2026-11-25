@@ -18,6 +18,7 @@ export const maxDuration = 60;
 const STATS_PER_CALL = 30; // one CSE call each, about 1s apart
 const LISTS_PER_CALL = 8; // report lists checked per call before reading PDFs
 const LIST_RECHECK_DAYS = 7; // new interim reports appear once a quarter
+const TRACKED_LIST_RECHECK_HOURS = 20; // held/watched stocks: once per run day (results-day alerts)
 const DAILY_REPORT_CAP = 60; // PDFs read by the LLM per day
 const LEAVE_BUDGET_FOR_CORE_JOBS = 450; // stop when today's LLM calls reach this (news + analysis come first)
 const MAX_ATTEMPTS = 2;
@@ -42,12 +43,17 @@ async function trackedFirst<T extends { id: number }>(stocks: T[]): Promise<T[]>
   return [...stocks].sort((a, b) => Number(tracked.has(b.id)) - Number(tracked.has(a.id)));
 }
 
-// Stocks with recent TradingView earnings figures (see the ratios job).
+// Stocks with recent TradingView earnings figures (see the ratios job), so no PDF reading is needed.
+// Held and watched stocks are never skipped: their new reports drive the results-day alert.
 async function stockIdsCoveredByTradingView(): Promise<Set<number>> {
   const db = getServiceClient();
   const since = new Date(Date.now() - TRADINGVIEW_FRESH_DAYS * 86_400_000).toISOString();
-  const { data } = await db.from('stock_ratios').select('stock_id').gte('updated_at', since).or('eps_ttm.not.is.null,pbv.not.is.null');
-  return new Set((data ?? []).map((row) => row.stock_id as number));
+  const [{ data }, tracked] = await Promise.all([
+    db.from('stock_ratios').select('stock_id').gte('updated_at', since).or('eps_ttm.not.is.null,pbv.not.is.null'),
+    getTrackedStockIds(),
+  ]);
+  const trackedIds = new Set(tracked);
+  return new Set((data ?? []).map((row) => row.stock_id as number).filter((stockId) => !trackedIds.has(stockId)));
 }
 
 async function runStatsSync(deadline: Deadline) {
@@ -122,15 +128,25 @@ async function countPendingReports(covered: Set<number>): Promise<number> {
   return (data ?? []).filter((row) => !covered.has(row.stock_id)).length;
 }
 
+// Other stocks: weekly. Held and watched stocks: every day, so results are noticed the day they come out.
 async function stocksWithListDue(covered: Set<number>): Promise<{ id: number; symbol: string }[]> {
   const db = getServiceClient();
-  const since = new Date(Date.now() - LIST_RECHECK_DAYS * 86_400_000).toISOString();
-  const [{ data: stocks }, { data: checked }] = await Promise.all([
+  const weekAgo = new Date(Date.now() - LIST_RECHECK_DAYS * 86_400_000).toISOString();
+  const dayAgo = new Date(Date.now() - TRACKED_LIST_RECHECK_HOURS * 3_600_000).toISOString();
+  const [{ data: stocks }, { data: checked }, tracked] = await Promise.all([
     db.from('stocks').select('id, symbol').eq('is_active', true),
-    db.from('stock_fundamentals').select('stock_id').gte('reports_checked_at', since),
+    db.from('stock_fundamentals').select('stock_id, reports_checked_at').gte('reports_checked_at', weekAgo),
+    getTrackedStockIds(),
   ]);
-  const recentlyChecked = new Set((checked ?? []).map((row) => row.stock_id));
-  return trackedFirst((stocks ?? []).filter((stock) => !recentlyChecked.has(stock.id) && !covered.has(stock.id)));
+  const trackedIds = new Set(tracked);
+  const lastChecked = new Map<number, string>((checked ?? []).map((row) => [row.stock_id as number, row.reports_checked_at as string]));
+  const due = (stocks ?? []).filter((stock) => {
+    if (covered.has(stock.id)) return false;
+    const checkedAt = lastChecked.get(stock.id);
+    if (!checkedAt) return true;
+    return trackedIds.has(stock.id) && checkedAt < dayAgo;
+  });
+  return trackedFirst(due);
 }
 
 async function checkReportLists(deadline: Deadline, covered: Set<number>): Promise<number> {

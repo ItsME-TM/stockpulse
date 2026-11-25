@@ -7,6 +7,12 @@ import { loadPerformance, TransactionView } from '@/lib/performance/load';
 import { PerformanceResult } from '@/lib/performance/returns';
 import ReturnsChart from '@/components/ReturnsChart';
 import { JournalSection } from '@/components/performance/JournalSection';
+import { GoalSection } from '@/components/performance/GoalSection';
+import { ratesFromPerformance } from '@/lib/performance/goal';
+import { realizedSummary, unrealizedRs } from '@/lib/performance/realized';
+import { ProfitSummary } from '@/components/performance/ProfitSummary';
+import { getLastCloses } from '@/lib/db/queries';
+import { SupabaseClient } from '@supabase/supabase-js';
 import SubmitButton from '@/components/SubmitButton';
 import { deleteTrade, recordTrade, restartTracking, saveTbillRate, startTracking } from './actions';
 
@@ -235,10 +241,32 @@ function History({ transactions }: { transactions: TransactionView[] }) {
   );
 }
 
+interface HoldingValue {
+  quantity: number;
+  avgCost: number;
+  price: number | null;
+}
+
+async function loadHoldingValues(client: SupabaseClient): Promise<HoldingValue[]> {
+  const { data } = await client.from('holdings').select('stock_id, quantity, avg_cost');
+  const closes = await getLastCloses(client, (data ?? []).map((row) => row.stock_id));
+  return (data ?? []).map((row) => ({ quantity: Number(row.quantity), avgCost: Number(row.avg_cost), price: closes.get(row.stock_id)?.close ?? null }));
+}
+
+// Before tracking starts there is no current value: use what the holdings cost.
+function holdingsCost(holdings: HoldingValue[]): number {
+  return holdings.reduce((sum, holding) => sum + holding.quantity * holding.avgCost, 0);
+}
+
 export default async function PerformancePage({ searchParams }: { searchParams: Promise<{ message?: string }> }) {
   const { message } = await searchParams;
   const { client } = await getCurrentUser();
-  const { transactions, tbillRatePct, result, journal } = await loadPerformance(client);
+  const { transactions, tbillRatePct, goal, result, journal } = await loadPerformance(client);
+  const holdingValues = await loadHoldingValues(client);
+  const startRs = result ? result.currentValue : holdingsCost(holdingValues);
+  const profit = realizedSummary([...transactions].reverse());
+  const startNote = result ? 'your portfolio today' : 'what your holdings cost';
+  const goalRates = ratesFromPerformance(result, tbillRatePct, goal?.expectedPct ?? null);
 
   return (
     <div className="space-y-6">
@@ -279,6 +307,10 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         {result && <TradeForm />}
         <TbillForm rate={tbillRatePct} />
       </div>
+
+      <ProfitSummary summary={profit} unrealized={unrealizedRs(holdingValues)} />
+
+      <GoalSection goal={goal} startRs={startRs} startNote={startNote} rates={goalRates} />
 
       {result && <JournalSection entries={journal} />}
       {transactions.length > 0 && <History transactions={transactions} />}

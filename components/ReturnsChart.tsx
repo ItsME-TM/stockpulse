@@ -19,6 +19,9 @@ const SERIES = [
 
 type SeriesKey = (typeof SERIES)[number]['key'];
 
+// Other pages reuse the chart with their own names for the three lines (same colours and dash).
+export type SeriesLabels = Partial<Record<SeriesKey, string>>;
+
 const WIDTH = 640;
 const HEIGHT = 240;
 const PAD_LEFT = 44;
@@ -37,8 +40,17 @@ function valuesOf(points: ReturnsPoint[], key: SeriesKey): (number | null)[] {
 }
 
 // One % axis for all three lines (they share the same unit and start at 0), crosshair tooltip on hover.
-export default function ReturnsChart({ points }: { points: ReturnsPoint[] }) {
+export default function ReturnsChart({
+  points,
+  labels = {},
+  ariaLabel = 'Your return compared with the ASPI and T-bills',
+}: {
+  points: ReturnsPoint[];
+  labels?: SeriesLabels;
+  ariaLabel?: string;
+}) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const labelOf = (key: SeriesKey, fallback: string) => labels[key] ?? fallback;
   if (points.length < 2) return <p className="text-sm muted">The chart appears after the next trading day&apos;s prices arrive.</p>;
 
   const allValues = SERIES.flatMap((series) => valuesOf(points, series.key)).filter((value): value is number => value !== null);
@@ -74,12 +86,12 @@ export default function ReturnsChart({ points }: { points: ReturnsPoint[] }) {
             <svg width="18" height="6" aria-hidden="true">
               <line x1="0" y1="3" x2="18" y2="3" stroke={series.color} strokeWidth="2" strokeDasharray={series.dash} />
             </svg>
-            {series.label}
+            {labelOf(series.key, series.label)}
           </span>
         ))}
       </div>
       <div className="relative">
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-60 w-full" role="img" aria-label="Your return compared with the ASPI and T-bills">
+        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-60 w-full" role="img" aria-label={ariaLabel}>
           {gridValues.map((value) => (
             <g key={value}>
               <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={yFor(value)} y2={yFor(value)} stroke="var(--line)" strokeWidth="1" />
@@ -106,7 +118,7 @@ export default function ReturnsChart({ points }: { points: ReturnsPoint[] }) {
           {SERIES.map((series) =>
             last[series.key] === null ? null : (
               <text key={series.key} x={WIDTH - PAD_RIGHT + 6} y={yFor(last[series.key] as number) + 3} fontSize="10" fill="var(--ink)">
-                {series.label}
+                {labelOf(series.key, series.label)}
               </text>
             ),
           )}
@@ -128,7 +140,7 @@ export default function ReturnsChart({ points }: { points: ReturnsPoint[] }) {
             {SERIES.map((series) => (
               <div key={series.key} className="flex items-center gap-1.5">
                 <span className="inline-block h-2 w-2 rounded-full" style={{ background: series.color }} />
-                {series.label}: {formatPct(hovered[series.key])}
+                {labelOf(series.key, series.label)}: {formatPct(hovered[series.key])}
               </div>
             ))}
           </div>

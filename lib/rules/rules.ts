@@ -94,19 +94,29 @@ function breachesFor(rule: RuleRow, risk: PortfolioRisk, prices: Map<number, num
     case 'max_beta':
       if (risk.beta === null || risk.beta <= limit) return [];
       return [breach('portfolio', `Your portfolio beta is ${formatNumber(risk.beta, 2)} (limit ${formatNumber(limit, 1)}): it swings more than you wanted.`)];
-    case 'price_below': {
-      const price = rule.stockId === null ? undefined : prices.get(rule.stockId);
-      if (price === undefined || price > limit) return [];
-      return [breach(rule.symbol ?? '?', `${shortSymbol(rule.symbol ?? '?')} is at Rs ${formatNumber(price)}, at or below your alert of Rs ${formatNumber(limit)}.`)];
-    }
-    case 'price_above': {
-      const price = rule.stockId === null ? undefined : prices.get(rule.stockId);
-      if (price === undefined || price < limit) return [];
-      return [breach(rule.symbol ?? '?', `${shortSymbol(rule.symbol ?? '?')} is at Rs ${formatNumber(price)}, at or above your alert of Rs ${formatNumber(limit)}.`)];
-    }
+    case 'price_below':
+    case 'price_above':
+      return priceRuleBreaches(rule, prices);
     default:
       return [];
   }
+}
+
+export const PRICE_RULE_KINDS: RuleKind[] = ['price_below', 'price_above'];
+
+// Price alerts only need a price, so the intraday check uses this on live prices too.
+export function priceRuleBreaches(rule: RuleRow, prices: Map<number, number>): RuleBreach[] {
+  const price = rule.stockId === null ? undefined : prices.get(rule.stockId);
+  if (price === undefined) return [];
+  const name = shortSymbol(rule.symbol ?? '?');
+  const limit = rule.threshold;
+  if (rule.kind === 'price_below' && price <= limit) {
+    return [breach(rule.symbol ?? '?', `${name} is at Rs ${formatNumber(price)}, at or below your alert of Rs ${formatNumber(limit)}.`)];
+  }
+  if (rule.kind === 'price_above' && price >= limit) {
+    return [breach(rule.symbol ?? '?', `${name} is at Rs ${formatNumber(price)}, at or above your alert of Rs ${formatNumber(limit)}.`)];
+  }
+  return [];
 }
 
 // prices: latest price per stock (for price alerts on any stock, held or not).

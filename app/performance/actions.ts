@@ -64,6 +64,7 @@ export async function startTracking() {
     kind: 'opening',
     quantity: Number(holding.quantity),
     price: closes.get(holding.stock_id)?.close ?? Number(holding.avg_cost), // no price yet: the cost is the best guess
+    cost_basis: Number(holding.avg_cost), // what you really paid, for realized profit later
     notes: 'Starting position',
   }));
   const { error } = await client.from('transactions').insert(rows);
@@ -98,9 +99,10 @@ export async function recordTrade(formData: FormData) {
 
   const trade = readTrade(formData);
   if (trade.quantity === 0 || trade.price === 0) backWith('Quantity and price must be positive numbers.');
+  const oldHolding = await loadHolding(client, stock.id);
   let newHolding: HoldingState | null;
   try {
-    newHolding = applyTrade(await loadHolding(client, stock.id), trade);
+    newHolding = applyTrade(oldHolding, trade);
   } catch (error) {
     if (error instanceof TradeError) backWith(error.message);
     throw error;
@@ -117,6 +119,7 @@ export async function recordTrade(formData: FormData) {
     notes,
     target_price: positiveNumber(formData, 'target_price'),
     stop_price: positiveNumber(formData, 'stop_price'),
+    cost_basis: trade.kind === 'sell' ? (oldHolding?.avgCost ?? null) : null, // realized profit = proceeds - this x shares
   });
   if (error) backWith(`Saving failed: ${error.message}`);
   await saveHolding(client, user.id, stock.id, newHolding);
@@ -149,6 +152,37 @@ export async function restartTracking() {
   const { client } = await requireUser();
   const { error } = await client.from('transactions').delete().gte('id', 0);
   backWith(error ? `Could not reset: ${error.message}` : 'History cleared. Press "Start tracking" to begin again from today.');
+}
+
+const MAX_GOAL_YEARS = 50;
+const MAX_EXPECTED_PCT = 50;
+
+function optionalNumber(formData: FormData, field: string): number | null {
+  const text = String(formData.get(field) ?? '').replace(/,/g, '').trim();
+  if (text === '') return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : null;
+}
+
+export async function saveGoal(formData: FormData) {
+  const { client, user } = await requireUser();
+  const goalRs = positiveNumber(formData, 'goal_rs');
+  const years = positiveNumber(formData, 'goal_years');
+  const monthlyRs = optionalNumber(formData, 'goal_monthly_rs') ?? 0;
+  const expectedPct = optionalNumber(formData, 'goal_expected_pct');
+  if (goalRs === null) backWith('Enter the amount you want to reach, for example 10000000.');
+  if (years === null || years > MAX_GOAL_YEARS) backWith(`Enter the number of years, from 1 to ${MAX_GOAL_YEARS}.`);
+  if (monthlyRs < 0) backWith('The monthly amount cannot be negative.');
+  if (expectedPct !== null && (expectedPct < 0 || expectedPct > MAX_EXPECTED_PCT)) backWith(`The expected return must be from 0 to ${MAX_EXPECTED_PCT}%.`);
+  const { error } = await client.from('user_settings').upsert({
+    user_id: user.id,
+    goal_rs: goalRs,
+    goal_years: years,
+    goal_monthly_rs: monthlyRs,
+    goal_expected_pct: expectedPct,
+    updated_at: new Date().toISOString(),
+  });
+  backWith(error ? `Saving failed: ${error.message}` : 'Goal saved. The weekly Telegram report tracks it.');
 }
 
 export async function saveTbillRate(formData: FormData) {

@@ -45,7 +45,7 @@ function trailing(current: number | null, prior: number | null, fullYear: number
   return { value: (current * FULL_YEAR_MONTHS) / months, basis: 'annualised' };
 }
 
-function growthPct(current: number | null, prior: number | null): number | null {
+export function growthPct(current: number | null, prior: number | null): number | null {
   if (current === null || prior === null || prior === 0) return null;
   return ((current - prior) / Math.abs(prior)) * 100;
 }

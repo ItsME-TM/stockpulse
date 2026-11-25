@@ -10,6 +10,12 @@ import { CommodityTrend, formatPrice, trendWord } from '@/lib/commodities/trend'
 import { RuleCheck } from '@/lib/rules/rules';
 import { CalendarData } from '@/lib/events/load';
 import { PreTradeResult } from '@/lib/risk/pretrade';
+import { RESULTS_NOTE, ResultsFigures, resultsText } from '@/lib/fundamentals/results';
+import { SizingResult } from '@/lib/risk/sizing';
+import { durationText, GoalRate, goalPlan, goalSummaryLine, SavedGoal } from '@/lib/performance/goal';
+import { SimulationResult, simulationVerdict } from '@/lib/scoring/simulate';
+import { SectorMove } from '@/lib/market/sectors';
+import { DEALINGS_NOTE, dealingSentence, DirectorDealingRow, isMeaningful, summariseByStock, summarySentence } from '@/lib/directors/dealings';
 
 const LIST_LIMIT = 10;
 const CLOSE_CALL_POINTS = 0.25;
@@ -235,5 +241,81 @@ export function formatPreTrade(stock: ScreenerRow, shares: number, price: number
     lines.push(`Worst stress test: ${result.worstScenario.label}, about ${formatPercent(result.worstScenario.movePct)} (${rupees(result.worstScenario.lossRs)})`);
   }
   if (warnings.length > 0) lines.push('', 'Watch out:', ...warnings.map((warning) => `- ${warning}`));
+  return lines.join('\n');
+}
+
+export function formatSizing(symbol: string, price: number, stopPrice: number, riskPct: number, result: SizingResult): string {
+  const title = `Position size: ${shortSymbol(symbol)} at Rs ${formatNumber(price)}, stop Rs ${formatNumber(stopPrice)}`;
+  if (!result.ok) return `${title}\n\n${result.reason}`;
+  const size = result.size;
+  const limit =
+    size.limitedBy === 'weight'
+      ? `Limited by your stock weight limit (risk alone would allow ${formatNumber(size.sharesByRisk, 0)}).`
+      : `Risk budget ${rupees(size.riskBudgetRs)} (${formatNumber(riskPct, 1)}% of your portfolio) / ${rupees(size.lossPerShare)} lost per share at the stop.`;
+  return [
+    title,
+    '',
+    `Buy at most ${formatNumber(size.suggestedShares, 0)} shares (about ${rupees(size.cost)} with fees).`,
+    `If it falls to your stop you lose about ${rupees(size.lossIfStopped)}.`,
+    limit,
+    '',
+    `Then: /check ${shortSymbol(symbol)} ${size.suggestedShares} for the full pre-trade check.`,
+  ].join('\n');
+}
+
+export function formatGoal(goal: SavedGoal | null, startRs: number, rates: GoalRate[]): string {
+  if (!goal) return 'No goal set yet. Set one in the app: Performance page -> Wealth goal.';
+  const title = `Goal ${rupees(goal.goalRs)} in ${goal.years} years, adding ${rupees(goal.monthlyRs)} a month (from ${rupees(startRs)} now)`;
+  if (rates.length === 0) return `${title}\n\nAdd an expected return or the T-bill rate in the app to see when you get there.`;
+  const rows = goalPlan({ startRs, monthlyRs: goal.monthlyRs, goalRs: goal.goalRs, years: goal.years, rates }).map(
+    (row) => `- ${row.label} (${formatNumber(row.yearlyPct, 1)}%): ${rupees(row.valueAtEnd)} after ${goal.years} years; goal in ${durationText(row.monthsToGoal)}`,
+  );
+  const summary = goalSummaryLine(goal, startRs, rates);
+  return [title, '', ...(summary ? [summary, ''] : []), ...rows, '', 'Before tax and inflation.'].join('\n');
+}
+
+export function formatAiTest(result: SimulationResult | null): string {
+  if (!result || result.points.length < 2) return 'Not enough signal history yet. This fills in as the analysis runs each evening.';
+  const days = result.points.length - 1;
+  return [
+    `Following the AI signals (paper portfolio, ${days} trading days)`,
+    '',
+    `AI picks: ${formatPercent(result.aiPct)} (fees cost ${formatNumber(result.feesPct, 1)} points)`,
+    `ASPI: ${formatPercent(result.aspiPct)}`,
+    `Every analysed stock: ${formatPercent(result.allPct)}`,
+    '',
+    simulationVerdict(result),
+    '',
+    'Each day: equal amounts of every stock rated BUY the evening before, cash when none. Past results do not promise future ones.',
+  ].join('\n');
+}
+
+export function formatSectors(moves: SectorMove[], asOf: string | null): string {
+  if (moves.length === 0) return 'No sector figures yet: they need a few weeks of prices.';
+  const lines = moves.map((move) => {
+    const yours = move.isYours ? ' (yours)' : '';
+    return `- ${move.sector}${yours}: week ${formatPercent(move.changes.week)}, month ${formatPercent(move.changes.month)}, 3 months ${formatPercent(move.changes.quarter)}`;
+  });
+  return [`Sector moves to ${asOf ?? '?'} (typical stock in each sector, best month first)`, '', ...lines].join('\n');
+}
+
+// /results: newest quarterly report of each held or watched stock, newest period first.
+export function formatResults(results: ResultsFigures[]): string {
+  if (results.length === 0) return 'No quarterly reports read yet for your stocks. The fundamentals job reads them after the close.';
+  const sorted = [...results].sort((a, b) => (b.periodEnd ?? '').localeCompare(a.periodEnd ?? ''));
+  return ['Latest results for your stocks', ...sorted.slice(0, LIST_LIMIT).map(resultsText), RESULTS_NOTE].join('\n\n');
+}
+
+// /directors: every dealing in your stocks, then the market's biggest net buying and selling.
+export function formatDirectorDealings(dealings: DirectorDealingRow[], trackedIds: Set<number>, days: number): string {
+  const yours = dealings.filter((row) => trackedIds.has(row.stockId)).slice(0, LIST_LIMIT).map((row) => `- ${dealingSentence(row)}`);
+  const summaries = summariseByStock(dealings.filter((row) => !trackedIds.has(row.stockId))).filter(isMeaningful);
+  const buying = summaries.filter((summary) => summary.lean === 'buying').slice(0, LIST_LIMIT / 2).map((summary) => `- ${summarySentence(summary)}`);
+  const selling = summaries.filter((summary) => summary.lean === 'selling').slice(0, LIST_LIMIT / 2).map((summary) => `- ${summarySentence(summary)}`);
+  const lines = [`Director dealings, last ${days} days`, ''];
+  lines.push('Your stocks:', ...(yours.length > 0 ? yours : ['- none reported']), '');
+  if (buying.length > 0) lines.push('Biggest director buying elsewhere:', ...buying, '');
+  if (selling.length > 0) lines.push('Biggest director selling elsewhere:', ...selling, '');
+  lines.push(DEALINGS_NOTE);
   return lines.join('\n');
 }

@@ -1,6 +1,8 @@
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber } from '@/lib/db/queries';
 import { confidenceBucket, groupBy, GroupStats, groupStats, OutcomeRow } from '@/lib/scoring/accuracy';
+import { loadAiSimulation } from '@/lib/scoring/simulate-load';
+import { AiSimulationCard } from '@/components/AiSimulationCard';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Accuracy' };
@@ -39,9 +41,10 @@ function StatsTable({ title, rows }: { title: string; rows: GroupStats[] }) {
 
 export default async function AccuracyPage() {
   const { client } = await getCurrentUser();
-  const { data } = await client
-    .from('prediction_outcomes')
-    .select('ret_5d, ret_20d, aspi_ret_5d, hit_5d, hit_20d, stock_analysis(signal, confidence, model, stocks(symbol))');
+  const [{ data }, simulation] = await Promise.all([
+    client.from('prediction_outcomes').select('ret_5d, ret_20d, aspi_ret_5d, hit_5d, hit_20d, stock_analysis(signal, confidence, model, stocks(symbol))'),
+    loadAiSimulation(client),
+  ]);
 
   const rows: OutcomeRow[] = ((data ?? []) as any[])
     .map((row) => {
@@ -72,6 +75,7 @@ export default async function AccuracyPage() {
         Compares each past signal with what the price did afterwards. BUY is a hit if the price rose, SELL if it fell, HOLD if it stayed within 3%. Let the system run for
         4-6 weeks before trusting these numbers.
       </p>
+      <AiSimulationCard result={simulation} />
       {rows.length === 0 ? (
         <p className="card text-sm muted">No evaluated signals yet. The evaluate job scores signals once they are 1, 5 and 20 trading days old.</p>
       ) : (

@@ -11,6 +11,12 @@ import { loadRuleChecks } from '@/lib/rules/load';
 import { brokenRules } from '@/lib/rules/rules';
 import { loadCalendar } from '@/lib/events/load';
 import { eventLabel, getFactor, normalizeSector } from '@/lib/macro/factors';
+import { loadDealings } from '@/lib/directors/load';
+import { loadUnsentResults, markResultsSent, ResultsRow } from '@/lib/fundamentals/results-load';
+import { resultsText } from '@/lib/fundamentals/results';
+import { loadWeeklyInput } from '@/lib/notify/weekly-load';
+import { buildWeeklyBlocks } from '@/lib/notify/weekly';
+import { dealingSentence, isMeaningful, summariseByStock, summarySentence } from '@/lib/directors/dealings';
 
 const ANALYSIS_LOOKBACK_DAYS = 10;
 const MORNING_LOOKBACK_DAYS = 4; // Monday morning still shows Friday's scan
@@ -79,6 +85,23 @@ async function loadMacroEvents(days: number, tracked: TrackedStockInfo[], heldId
 }
 
 const COMING_UP_DAYS = 7;
+const MARKET_DEALINGS_SHOWN = 3;
+
+// Every dealing in your stocks, plus the market's biggest net director buying, since the last digest. Never fails the digest.
+async function loadDirectorDealings(since: string, trackedIds: Set<number>) {
+  try {
+    const dealings = await loadDealings(getServiceClient(), { since });
+    const yours = dealings.filter((row) => trackedIds.has(row.stockId)).map(dealingSentence);
+    const market = summariseByStock(dealings.filter((row) => !trackedIds.has(row.stockId)))
+      .filter((summary) => summary.lean === 'buying' && isMeaningful(summary))
+      .slice(0, MARKET_DEALINGS_SHOWN)
+      .map(summarySentence);
+    return { yours, market };
+  } catch (error) {
+    console.error('digest director dealings', error);
+    return { yours: [], market: [] };
+  }
+}
 
 // The owner's broken rules and the next week's dividends/AGMs. Never fails the digest: these are extras.
 async function loadPersonalBlocks(isMorning: boolean, today: string) {
@@ -98,12 +121,36 @@ async function loadPersonalBlocks(isMorning: boolean, today: string) {
   }
 }
 
+// Quarterly results read since the last digest. Never fails the digest (e.g. before migration 0009 is applied).
+async function loadNewResults(trackedIds: Set<number>): Promise<ResultsRow[]> {
+  try {
+    return await loadUnsentResults(getServiceClient(), Array.from(trackedIds));
+  } catch (error) {
+    console.error('digest new results', error);
+    return [];
+  }
+}
+
+// Saturday: the week in your portfolio, trades due for review, what is coming, and your goal.
+async function runWeekly(today: string) {
+  const db = getServiceClient();
+  const owner = await resolveOwner(db);
+  if (!owner) return { processed: 0, note: 'no owner (set TELEGRAM_USER_ID); weekly report not sent' };
+  const messages = packMessages(buildWeeklyBlocks(await loadWeeklyInput(db, owner, today)));
+  if (!telegramConfigured()) return { processed: 0, note: 'Telegram not configured; weekly report not sent' };
+  await sendTelegramMessages(messages);
+  return { processed: messages.length, note: `weekly report: ${messages.length} message(s)` };
+}
+
 // ?mode=morning : brief, economy events and unusual activity (before the 09:00 pre-open).
-// Default (evening): the same plus every holding explained in plain words.
+// ?mode=weekly  : the Saturday weekly report.
+// Default (evening): the same as morning plus every holding explained in plain words.
 const handler = createJobRoute('notify', async (request) => {
   const db = getServiceClient();
   const today = todaySLT();
-  const isMorning = request.nextUrl.searchParams.get('mode') === 'morning';
+  const mode = request.nextUrl.searchParams.get('mode');
+  if (mode === 'weekly') return runWeekly(today);
+  const isMorning = mode === 'morning';
 
   const [{ data: brief }, { data: holdings }, { data: watchlist }] = await Promise.all([
     db.from('market_brief').select('headline, summary, mood').eq('brief_date', today).maybeSingle(),
@@ -117,11 +164,13 @@ const handler = createJobRoute('notify', async (request) => {
   const { data: trackedStocks } = trackedIds.size > 0 ? await db.from('stocks').select('id, symbol, sector').in('id', Array.from(trackedIds)) : { data: [] };
   const lookbackDays = isMorning ? MORNING_LOOKBACK_DAYS : EVENING_LOOKBACK_DAYS;
 
-  const [explanations, macroEvents, activity, personal] = await Promise.all([
+  const [explanations, macroEvents, activity, personal, directorDealings, newResults] = await Promise.all([
     isMorning ? Promise.resolve({ holdings: [], watchlist: [] }) : loadExplanations(heldIds, watchedIds, today),
     loadMacroEvents(lookbackDays, (trackedStocks ?? []) as TrackedStockInfo[], heldIds),
     loadActivity(addDays(today, -lookbackDays), trackedIds),
     loadPersonalBlocks(isMorning, today),
+    loadDirectorDealings(addDays(today, -lookbackDays), trackedIds),
+    loadNewResults(trackedIds),
   ]);
 
   const blocks = buildDigestBlocks({
@@ -134,12 +183,17 @@ const handler = createJobRoute('notify', async (request) => {
     activity,
     brokenRules: personal.brokenRules,
     comingUp: personal.comingUp,
+    directorDealings,
+    newResults: newResults.map((row) => resultsText(row.figures)),
   });
   const messages = packMessages(blocks);
 
   if (!telegramConfigured()) return { processed: 0, note: 'Telegram not configured; digest not sent' };
   await sendTelegramMessages(messages);
-  return { processed: messages.length, note: `${messages.length} message(s)` };
+  // Only after a successful send, so a failed send repeats the results next time.
+  await markResultsSent(db, newResults.map((row) => row.reportId));
+  const resultsNote = newResults.length > 0 ? `; ${newResults.length} new result(s)` : '';
+  return { processed: messages.length, note: `${messages.length} message(s)${resultsNote}` };
 });
 
 export { handler as GET, handler as POST };

@@ -168,7 +168,10 @@ export default async function ScreenerPage({ searchParams }: { searchParams: Pro
         </p>
         <p className="mt-1 text-xs muted">
           {allRows.length} stocks · price data for {withStats} · earnings from TradingView for {fromTradingView}
-          {lastUpdate ? ` (updated ${lastUpdate})` : ''} · from quarterly reports for {fromReports}
+          {lastUpdate ? ` (updated ${lastUpdate})` : ''} · from quarterly reports for {fromReports} ·{' '}
+          <Link href="/compare" className="underline">
+            compare two stocks
+          </Link>
         </p>
         {fromTradingView === 0 && (
           <p className="mt-1 text-xs muted">

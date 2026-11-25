@@ -16,10 +16,22 @@ import { loadCommodityTrends } from '@/lib/commodities/load';
 import { loadActivity } from '@/lib/notify/activity';
 import { packMessages } from '@/lib/notify/digest';
 import { resolveOwner } from '@/lib/db/owner';
+import { loadDealings } from '@/lib/directors/load';
+import { loadLatestResults } from '@/lib/fundamentals/results-load';
+import { DEFAULT_RISK_PCT, maxWeightFromRules, positionSize } from '@/lib/risk/sizing';
+import { ratesFromPerformance } from '@/lib/performance/goal';
+import { loadAiSimulation } from '@/lib/scoring/simulate-load';
+import { loadSectorMoves } from '@/lib/market/sectors-load';
 import { helpText, isKnownCommand, ParsedCommand } from './commands';
 import {
   formatActivity,
   formatCalendar,
+  formatDirectorDealings,
+  formatResults,
+  formatSizing,
+  formatGoal,
+  formatAiTest,
+  formatSectors,
   formatPreTrade,
   formatRules,
   formatMarket,
@@ -35,6 +47,7 @@ import {
 } from './format';
 
 const ACTIVITY_DAYS = 3;
+const DEALINGS_DAYS = 30;
 const NO_OWNER =
   'I do not know whose portfolio to show. Set TELEGRAM_USER_ID in Vercel to your Supabase user id (Supabase -> Authentication -> Users).';
 
@@ -164,6 +177,56 @@ async function calendarReply(ctx: Context): Promise<string> {
   return formatCalendar(await loadCalendar(ctx.db, ctx.userId));
 }
 
+async function trackedStockIds(ctx: Context): Promise<Set<number>> {
+  const trackedIds = new Set<number>();
+  if (!ctx.userId) return trackedIds;
+  for (const stockId of (await heldStockIds(ctx)).keys()) trackedIds.add(stockId);
+  const { data: watched } = await ctx.db.from('watchlist').select('stock_id').eq('user_id', ctx.userId);
+  for (const row of watched ?? []) trackedIds.add(row.stock_id);
+  return trackedIds;
+}
+
+async function directorsReply(ctx: Context): Promise<string> {
+  const dealings = await loadDealings(ctx.db, { since: addDays(todaySLT(), -DEALINGS_DAYS) });
+  return formatDirectorDealings(dealings, await trackedStockIds(ctx), DEALINGS_DAYS);
+}
+
+async function resultsReply(ctx: Context): Promise<string> {
+  if (!ctx.userId) return NO_OWNER;
+  const results = await loadLatestResults(ctx.db, Array.from(await trackedStockIds(ctx)));
+  return formatResults(results.map((row) => row.figures));
+}
+
+async function goalReply(ctx: Context): Promise<string> {
+  if (!ctx.userId) return NO_OWNER;
+  const performance = await loadPerformance(ctx.db, ctx.userId);
+  const startRs = performance.result?.currentValue ?? analysePortfolio(await loadRiskInputs(ctx.db, ctx.userId)).totalValue;
+  const rates = ratesFromPerformance(performance.result, performance.tbillRatePct, performance.goal?.expectedPct ?? null);
+  return formatGoal(performance.goal, startRs, rates);
+}
+
+// /size JKH 16 [1.5]: shares to buy at the last price so a fall to the stop loses at most RISK% of the portfolio.
+async function sizeReply(ctx: Context, args: string[]): Promise<string> {
+  if (!ctx.userId) return NO_OWNER;
+  if (args.length < 2) return 'Usage: /size SYMBOL STOP [RISK%], for example /size JKH 16';
+  const { checks, risk, rows } = await loadRuleChecks(ctx.db, ctx.userId);
+  const stock = findStockRow(rows, args[0]);
+  if (!stock) return `I could not find ${args[0]}.`;
+  if (!stock.price) return `No price known for ${stock.symbol}.`;
+  const stopPrice = Number(args[1].replace(/,/g, ''));
+  const riskPct = args[2] ? Number(args[2].replace('%', '')) : DEFAULT_RISK_PCT;
+  const existingValue = risk.positions.find((position) => position.stockId === stock.id)?.value ?? 0;
+  const result = positionSize({
+    portfolioValue: risk.totalValue,
+    existingValue,
+    entryPrice: stock.price,
+    stopPrice,
+    riskPct,
+    maxWeightPct: maxWeightFromRules(checks.map((check) => check.rule)),
+  });
+  return formatSizing(stock.symbol, stock.price, stopPrice, riskPct, result);
+}
+
 // /check JKH 1000 [18.50]
 async function checkReply(ctx: Context, args: string[]): Promise<string> {
   if (!ctx.userId) return NO_OWNER;
@@ -200,12 +263,22 @@ async function replyText(command: ParsedCommand, ctx: Context): Promise<string> 
       return stressReply(ctx, command.args);
     case 'performance':
       return performanceReply(ctx);
+    case 'goal':
+      return goalReply(ctx);
     case 'rules':
       return rulesReply(ctx);
     case 'check':
       return checkReply(ctx, command.args);
+    case 'size':
+      return sizeReply(ctx, command.args);
     case 'calendar':
       return calendarReply(ctx);
+    case 'sectors': {
+      const { moves, asOf } = await loadSectorMoves(ctx.db, ctx.userId ?? undefined);
+      return formatSectors(moves, asOf);
+    }
+    case 'aitest':
+      return formatAiTest(await loadAiSimulation(ctx.db));
     case 'market':
       return marketReply(ctx);
     case 'world':
@@ -214,6 +287,10 @@ async function replyText(command: ParsedCommand, ctx: Context): Promise<string> 
       return cheapReply(ctx);
     case 'dividends':
       return dividendsReply(ctx);
+    case 'results':
+      return resultsReply(ctx);
+    case 'directors':
+      return directorsReply(ctx);
     case 'activity':
       return activityReply(ctx);
     default:

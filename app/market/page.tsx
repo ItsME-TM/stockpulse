@@ -2,6 +2,8 @@ import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { MoodGauge } from '@/components/MoodGauge';
 import { ForeignFlowCard, MarketDayRow } from '@/components/ForeignFlowCard';
+import { SectorHeatmap } from '@/components/SectorHeatmap';
+import { loadSectorMoves } from '@/lib/market/sectors-load';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { sectorExposure } from '@/lib/macro/exposure';
 import { eventLabel, SECTOR } from '@/lib/macro/factors';
@@ -48,7 +50,7 @@ async function loadMovers(client: Awaited<ReturnType<typeof getCurrentUser>>['cl
 
 export default async function MarketPage() {
   const { client } = await getCurrentUser();
-  const [{ data: briefs }, { data: indexRows }, { movers, latestDate }, macroEvents, { data: marketDays }] = await Promise.all([
+  const [{ data: briefs }, { data: indexRows }, { movers, latestDate }, macroEvents, { data: marketDays }, sectorHeat] = await Promise.all([
     client.from('market_brief').select('*').order('brief_date', { ascending: false }).limit(BRIEF_HISTORY_DAYS),
     client.from('index_daily').select('*').order('trade_date', { ascending: false }).limit(10),
     loadMovers(client),
@@ -58,6 +60,7 @@ export default async function MarketPage() {
       .select('trade_date, foreign_net, foreign_purchase, foreign_sales, market_per, market_pbv, market_dy')
       .order('trade_date', { ascending: false })
       .limit(FLOW_DAYS_SHOWN),
+    loadSectorMoves(client),
   ]);
 
   // Which sectors recent economy events help or hurt (strongest first, neutral ones hidden).
@@ -115,6 +118,8 @@ export default async function MarketPage() {
       </section>
 
       <ForeignFlowCard days={(marketDays ?? []) as MarketDayRow[]} />
+
+      <SectorHeatmap moves={sectorHeat.moves} asOf={sectorHeat.asOf} />
 
       <section className="grid gap-4 md:grid-cols-2">
         {moverList(`Top gainers${latestDate ? ` (${latestDate})` : ''}`, gainers)}

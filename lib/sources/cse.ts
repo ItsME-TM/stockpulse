@@ -30,6 +30,8 @@ export interface CseDailyTrade {
   turnover: number | null;
   trades: number | null;
   marketCap: number | null;
+  previousClose: number | null;
+  changePct: number | null; // today vs the previous close; live during trading hours
 }
 
 export interface CseIndexPoint {
@@ -123,7 +125,7 @@ export async function fetchAllSecurities(): Promise<CseSecurity[]> {
     .filter((security) => Number.isFinite(security.id) && security.symbol);
 }
 
-// End-of-day snapshot of every traded security.
+// Every traded security: last traded price (live during the session, the close after it).
 export async function fetchTradeSummary(): Promise<CseDailyTrade[]> {
   const json = await csePost('tradeSummary');
   return firstArray(json).map((row) => ({
@@ -139,6 +141,8 @@ export async function fetchTradeSummary(): Promise<CseDailyTrade[]> {
     turnover: toNumber(pick(row, ['turnover'])),
     trades: toNumber(pick(row, ['tradevolume', 'trades', 'tradeVolume'])),
     marketCap: toNumber(pick(row, ['marketCap'])),
+    previousClose: toNumber(pick(row, ['previousClose'])),
+    changePct: toNumber(pick(row, ['percentageChange', 'changePercentage'])),
   }));
 }
 
@@ -415,9 +419,6 @@ export function eventDetailFromReply(json: unknown): CseEventDetail | null {
   if (!base) return null;
   const announcementId = toNumber(base.id);
   if (announcementId === null) return null;
-  const documents = ((json as Json).reqAnnouncementDocs as Json[] | undefined) ?? [];
-  const document = documents[0];
-  const fileUrl = document ? cleanText(document.fileUrl) : '';
   return {
     announcementId,
     symbolBase: cleanText(base.symbol) || null,
@@ -426,7 +427,7 @@ export function eventDetailFromReply(json: unknown): CseEventDetail | null {
     eventDate: parseCseDate(pick(base, ['dateOfAgm', 'agm'])),
     amountPerShare: toNumber(pick(base, ['votingDivPerShare', 'divPerShare'])),
     remarks: cleanText(base.remarks) || null,
-    url: fileUrl ? encodeURI((cleanText(document?.baseUrl) || CSE_FILE_BASE_URL) + fileUrl) : null, // file names contain spaces
+    url: documentUrl(json),
   };
 }
 
@@ -438,8 +439,82 @@ export async function fetchCompanyAnnouncementSummaries(symbol: string): Promise
   return announcementSummariesFromReply(await csePost('getAnnouncementByCompany', { symbol }));
 }
 
+// The raw reply: the events job reads it as a dividend/AGM or as a director dealing, depending on the category.
+export async function fetchAnnouncementDetail(announcementId: number): Promise<unknown> {
+  return csePost('getAnnouncementById', { announcementId: String(announcementId) });
+}
+
 export async function fetchEventDetail(announcementId: number): Promise<CseEventDetail | null> {
-  return eventDetailFromReply(await csePost('getAnnouncementById', { announcementId: String(announcementId) }));
+  return eventDetailFromReply(await fetchAnnouncementDetail(announcementId));
+}
+
+// ---- Director dealings (listing rule 7.7.1) ----
+
+export type DealingSide = 'buy' | 'sell' | 'other';
+
+export interface CseDealingTrade {
+  side: DealingSide;
+  date: string | null;
+  quantity: number;
+  price: number | null;
+}
+
+export interface CseDirectorDealing {
+  announcementId: number;
+  symbolBase: string | null;
+  announcedOn: string | null;
+  directorNames: string | null;
+  directorRole: string | null;
+  ownAccount: boolean;
+  relatedParty: string | null;
+  trades: CseDealingTrade[];
+  url: string | null;
+}
+
+export function isDirectorDealingCategory(category: string): boolean {
+  return category.toUpperCase().includes('DEALINGS BY DIRECTORS');
+}
+
+// CSE writes "Purchase ", "Sale", sometimes "Buy" / "Sell"; transfers and gifts are kept as 'other'.
+export function dealingSide(transType: unknown): DealingSide {
+  const word = cleanText(transType).toLowerCase();
+  if (word.startsWith('purchase') || word.startsWith('buy') || word.startsWith('acqui')) return 'buy';
+  if (word.startsWith('sale') || word.startsWith('sell') || word.startsWith('sold') || word.startsWith('dispos')) return 'sell';
+  return 'other';
+}
+
+function documentUrl(json: unknown): string | null {
+  const documents = ((json as Json)?.reqAnnouncementDocs as Json[] | undefined) ?? [];
+  const document = documents[0];
+  const fileUrl = document ? cleanText(document.fileUrl) : '';
+  if (!fileUrl) return null;
+  return encodeURI((cleanText(document?.baseUrl) || CSE_FILE_BASE_URL) + fileUrl); // file names contain spaces
+}
+
+export function directorDealingFromReply(json: unknown): CseDirectorDealing | null {
+  const base = (json as Json)?.reqBaseAnnouncement as Json | undefined;
+  if (!base) return null;
+  const announcementId = toNumber(base.id);
+  if (announcementId === null) return null;
+  const rows = Array.isArray(base.directorTransactions) ? (base.directorTransactions as Json[]) : [];
+  const trades: CseDealingTrade[] = [];
+  for (const row of rows) {
+    const quantity = toNumber(row.quantity);
+    if (quantity === null || quantity <= 0) continue;
+    trades.push({ side: dealingSide(row.transType), date: parseCseDate(row.transactionDate), quantity, price: toNumber(row.price) });
+  }
+  const ownAccount = base.accTypeRelInterest === true && base.accTypeOwnAcc !== true ? false : true;
+  return {
+    announcementId,
+    symbolBase: cleanText(base.symbol) || null,
+    announcedOn: parseCseDate(base.dateOfAnnouncement),
+    directorNames: cleanText(base.dircetorsName) || null, // sic: CSE's field name
+    directorRole: cleanText(base.natureOfDir) || null,
+    ownAccount,
+    relatedParty: cleanText(base.relInterestAccountName) || null,
+    trades,
+    url: documentUrl(json),
+  };
 }
 
 // ---- Whole-market daily summary (foreign buying/selling, market ratios) ----

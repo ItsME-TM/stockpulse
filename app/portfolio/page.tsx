@@ -117,9 +117,14 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
           <p className="text-xs muted">Needs columns for symbol, quantity and average cost. Existing holdings with the same symbol are updated.</p>
           <input className="input" name="file" type="file" accept=".csv,text/csv" />
           <textarea className="input" name="csv_text" rows={4} placeholder="...or paste CSV text here" />
-          <SubmitButton variant="primary" pendingLabel="Importing...">
-            Import
-          </SubmitButton>
+          <div className="flex flex-wrap items-center gap-2">
+            <SubmitButton variant="primary" pendingLabel="Importing...">
+              Import
+            </SubmitButton>
+            <a href="/api/export?kind=holdings" className="btn" download>
+              Download my holdings (CSV)
+            </a>
+          </div>
         </form>
       </section>
 

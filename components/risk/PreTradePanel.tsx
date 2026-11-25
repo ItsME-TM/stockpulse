@@ -8,6 +8,7 @@ import { PreTradeResult, TYPICAL_FEE_RATE } from '@/lib/risk/pretrade';
 import { MAX_SECTOR_WEIGHT_PCT, MAX_STOCK_WEIGHT_PCT } from '@/lib/risk/portfolio';
 import { SIGNAL_LABELS } from '@/lib/notify/explain';
 import FilterSubmitButton from '@/components/FilterSubmitButton';
+import { DEFAULT_RISK_PCT, SizingResult } from '@/lib/risk/sizing';
 
 const BIG_ORDER_PCT = 20; // an order above this share of a normal day's volume moves the price against you
 
@@ -18,6 +19,17 @@ export interface PreTradeView {
   result: PreTradeResult;
   extras: CandidateExtras;
   sector: SectorAverages;
+  sizing: SizingResult | null; // when a stop price was given
+  riskPct: number;
+  sharesFromSizing: boolean; // shares left blank, so the suggested size was used
+}
+
+export interface PreTradeDefaults {
+  symbol: string;
+  shares: string;
+  price: string;
+  stop: string;
+  risk: string;
 }
 
 function rupees(value: number): string {
@@ -55,6 +67,28 @@ function pointsToConsider(view: PreTradeView): { text: string; warn: boolean }[]
   return points;
 }
 
+function SizingBlock({ view }: { view: PreTradeView }) {
+  const sizing = view.sizing;
+  if (!sizing) return null;
+  if (!sizing.ok) return <p className="text-sm text-orange-700">Position size: {sizing.reason}</p>;
+  const size = sizing.size;
+  const limitText =
+    size.limitedBy === 'weight'
+      ? `Your stock limit allows ${formatNumber(size.sharesByWeight, 0)}, fewer than the ${formatNumber(size.sharesByRisk, 0)} your risk budget allows.`
+      : `Risk budget: ${rupees(size.riskBudgetRs)} (${formatNumber(view.riskPct, 1)}% of your portfolio) ÷ ${rupees(size.lossPerShare)} lost per share at the stop.`;
+  return (
+    <div className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--line)' }}>
+      <h3 className="font-semibold">Position size</h3>
+      <p>
+        Buy at most <span className="font-semibold">{formatNumber(size.suggestedShares, 0)} shares</span> (about {rupees(size.cost)}). If it falls to
+        your stop you lose about {rupees(size.lossIfStopped)}, fees included.
+      </p>
+      <p className="text-xs muted">{limitText}</p>
+      {view.sharesFromSizing && <p className="text-xs muted">The check below uses this size because you left Shares blank.</p>}
+    </div>
+  );
+}
+
 function Results({ view }: { view: PreTradeView }) {
   const { result, extras, stock } = view;
   const points = pointsToConsider(view);
@@ -63,6 +97,7 @@ function Results({ view }: { view: PreTradeView }) {
 
   return (
     <div className="space-y-3">
+      <SizingBlock view={view} />
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm md:grid-cols-4">
         <div>
           <dt className="text-xs muted">Cost with fees</dt>
@@ -129,17 +164,32 @@ function Results({ view }: { view: PreTradeView }) {
 }
 
 // "Before you buy" form + results. The form uses GET, so a check can be bookmarked or shared.
-export function PreTradePanel({ view, error, defaults }: { view: PreTradeView | null; error: string | null; defaults: { symbol: string; shares: string; price: string } }) {
+export function PreTradePanel({ view, error, defaults }: { view: PreTradeView | null; error: string | null; defaults: PreTradeDefaults }) {
   return (
     <section id="check" className="card space-y-3 scroll-mt-4">
       <div>
         <h2 className="font-semibold">Before you buy</h2>
-        <p className="text-sm muted">Check a buy against your portfolio, your rules and the stress tests before you place the order.</p>
+        <p className="text-sm muted">
+          Check a buy against your portfolio, your rules and the stress tests before you place the order. Add the price that would prove
+          you wrong (stop) to get a position size; leave Shares blank to use it.
+        </p>
       </div>
-      <Form action="/risk" scroll={false} className="grid gap-2 sm:grid-cols-4">
+      <Form action="/risk" scroll={false} className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
         <input name="symbol" className="input" placeholder="Symbol (JKH)" defaultValue={defaults.symbol} required />
-        <input name="shares" type="number" step="any" min="1" className="input" placeholder="Shares" defaultValue={defaults.shares} required />
+        <input name="shares" type="number" step="any" min="1" className="input" placeholder="Shares" defaultValue={defaults.shares} />
         <input name="price" type="number" step="any" min="0" className="input" placeholder="Price (blank = last)" defaultValue={defaults.price} />
+        <input name="stop" type="number" step="any" min="0" className="input" placeholder="Stop price (optional)" defaultValue={defaults.stop} />
+        <input
+          name="risk"
+          type="number"
+          step="any"
+          min="0.1"
+          max="5"
+          className="input"
+          placeholder={`Risk % (${DEFAULT_RISK_PCT})`}
+          title="How much of your portfolio you accept to lose if the stop is hit"
+          defaultValue={defaults.risk}
+        />
         <FilterSubmitButton pendingLabel="Checking...">Check this buy</FilterSubmitButton>
       </Form>
       {error && <p className="text-sm text-orange-700">{error}</p>}

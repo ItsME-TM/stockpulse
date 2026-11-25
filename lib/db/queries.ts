@@ -54,6 +54,15 @@ export function formatNumber(value: number | null | undefined, digits = 2): stri
   return Number(value).toLocaleString('en-LK', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+// Large rupee amounts in short form: "Rs 1.5 bn", "Rs 12.3 mn", "Rs 85,000".
+export function formatRupeesShort(value: number): string {
+  const sign = value < 0 ? '-' : '';
+  const size = Math.abs(value);
+  if (size >= 1e9) return `${sign}Rs ${formatNumber(size / 1e9, 1)} bn`;
+  if (size >= 1e6) return `${sign}Rs ${formatNumber(size / 1e6, 1)} mn`;
+  return `${sign}Rs ${formatNumber(size, 0)}`;
+}
+
 export function formatPercent(value: number | null | undefined): string {
   if (value === null || value === undefined) return '-';
   const sign = Number(value) > 0 ? '+' : '';

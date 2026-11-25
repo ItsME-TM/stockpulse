@@ -1,4 +1,5 @@
 import SubmitButton from '@/components/SubmitButton';
+import FlashMessage from '@/components/FlashMessage';
 import { getCurrentUser } from '@/lib/db/session';
 import { dailyBudget } from '@/lib/llm/budget';
 import { todaySLT } from '@/lib/dates';
@@ -6,6 +7,7 @@ import { addMacroEvent, connectTelegram, deleteMacroEvent, runJobNow, saveAliase
 import { eventLabel, MACRO_FACTORS } from '@/lib/macro/factors';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Admin' };
 
 const JOB_BUTTONS = [
   { job: 'market-data', label: 'Market data' },
@@ -60,7 +62,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-bold">Admin</h1>
-      {message && <p className="card fade-in break-words text-sm">{message}</p>}
+      <FlashMessage message={message} />
 
       <section className="card">
         <h2 className="mb-1 font-semibold">LLM usage today</h2>
@@ -174,7 +176,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <span className="text-xs muted">({event.source})</span>
               <form action={deleteMacroEvent} className="ml-auto">
                 <input type="hidden" name="event_id" value={event.id} />
-                <SubmitButton pendingLabel="...">Remove</SubmitButton>
+                <SubmitButton pendingLabel="..." confirmMessage="Remove this economy event?">
+                  Remove
+                </SubmitButton>
               </form>
             </li>
           ))}

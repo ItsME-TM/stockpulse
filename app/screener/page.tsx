@@ -9,6 +9,7 @@ import { loadScreenerSources } from '@/lib/fundamentals/load';
 import { buildScreenerRow, filterRows, hiddenByDefault, GLOSSARY, parseFilters, ScreenerFilters, ScreenerRow, SIZE_BANDS, SortKey, sortRows } from '@/lib/fundamentals/screener';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Screener' };
 
 const UNKNOWN = 'Unknown';
 
@@ -22,21 +23,22 @@ const PRESETS = [
   { label: 'Furthest below 52-week high', query: 'sort=fromHighPct&dir=asc' },
 ];
 
-const COLUMNS: { key: SortKey; label: string; numeric: boolean }[] = [
-  { key: 'symbol', label: 'Stock', numeric: false },
-  { key: 'price', label: 'Price', numeric: true },
-  { key: 'changePct', label: 'Today', numeric: true },
-  { key: 'marketCap', label: 'Market cap', numeric: true },
-  { key: 'pe', label: 'P/E', numeric: true },
-  { key: 'pbv', label: 'P/BV', numeric: true },
-  { key: 'epsTtm', label: 'EPS', numeric: true },
-  { key: 'navPerShare', label: 'Book/share', numeric: true },
-  { key: 'roePct', label: 'ROE', numeric: true },
-  { key: 'profitGrowthPct', label: 'Profit growth', numeric: true },
-  { key: 'dividendYieldPct', label: 'Div. yield', numeric: true },
-  { key: 'betaAspi', label: 'Beta', numeric: true },
-  { key: 'fromHighPct', label: 'From 52w high', numeric: true },
-  { key: 'turnoverYtd', label: 'Turnover (yr)', numeric: true },
+// hint: shown when you point at a column header (the full explanations are in the glossary below the table).
+const COLUMNS: { key: SortKey; label: string; numeric: boolean; hint: string }[] = [
+  { key: 'symbol', label: 'Stock', numeric: false, hint: 'Click a symbol for the stock page' },
+  { key: 'price', label: 'Price', numeric: true, hint: 'Latest closing price (Rs)' },
+  { key: 'changePct', label: 'Today', numeric: true, hint: 'Change on the latest trading day' },
+  { key: 'marketCap', label: 'Market cap', numeric: true, hint: 'Price x shares: what the market says the company is worth' },
+  { key: 'pe', label: 'P/E', numeric: true, hint: 'Price / yearly earnings per share. Lower can mean cheaper; compare within a sector' },
+  { key: 'pbv', label: 'P/BV', numeric: true, hint: 'Price / book value per share. Below 1 = less than the accounting value' },
+  { key: 'epsTtm', label: 'EPS', numeric: true, hint: 'Earnings per share over the last 12 months (Rs). Negative = loss' },
+  { key: 'navPerShare', label: 'Book/share', numeric: true, hint: 'What the company owns minus what it owes, per share (Rs)' },
+  { key: 'roePct', label: 'ROE', numeric: true, hint: 'Profit / the shareholders’ money. 15%+ is generally good' },
+  { key: 'profitGrowthPct', label: 'Profit growth', numeric: true, hint: 'Profit vs a year earlier' },
+  { key: 'dividendYieldPct', label: 'Div. yield', numeric: true, hint: 'Dividends over the last year / price' },
+  { key: 'betaAspi', label: 'Beta', numeric: true, hint: 'Swing vs the ASPI: 1 = same, above 1 = bigger swings' },
+  { key: 'fromHighPct', label: 'From 52w high', numeric: true, hint: 'How far below its highest price of the last 12 months' },
+  { key: 'turnoverYtd', label: 'Turnover (yr)', numeric: true, hint: 'Rupees traded this year: low = hard to buy or sell' },
 ];
 
 function filtersToQuery(filters: ScreenerFilters, overrides: Partial<Record<string, string>> = {}): string {
@@ -242,12 +244,13 @@ export default async function ScreenerPage({ searchParams }: { searchParams: Pro
         ))}
       </div>
 
-      <section className="card overflow-x-auto p-0">
-        <table className="w-full">
+      {/* Scrolls inside the card so the column headers can stay visible. */}
+      <section className="card max-h-[75vh] overflow-auto p-0">
+        <table className="sticky-head w-full">
           <thead>
             <tr>
               {COLUMNS.map((column) => (
-                <th key={column.key} className={`table-cell whitespace-nowrap font-semibold ${column.numeric ? 'text-right' : ''}`}>
+                <th key={column.key} title={column.hint} className={`table-cell whitespace-nowrap font-semibold ${column.numeric ? 'text-right' : ''}`}>
                   <Link href={sortLink(filters, column.key)} className="hover:underline">
                     {column.label}
                     {sortArrow(filters, column.key)}

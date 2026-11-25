@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import FlashMessage from '@/components/FlashMessage';
 import SubmitButton from '@/components/SubmitButton';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent, getLastCloses } from '@/lib/db/queries';
@@ -7,9 +8,10 @@ import { loadCalendar } from '@/lib/events/load';
 import { ComingUpCard } from '@/components/ComingUpCard';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Portfolio' };
 
-export default async function PortfolioPage({ searchParams }: { searchParams: Promise<{ error?: string; imported?: string }> }) {
-  const { error, imported } = await searchParams;
+export default async function PortfolioPage({ searchParams }: { searchParams: Promise<{ error?: string; imported?: string; saved?: string }> }) {
+  const { error, imported, saved } = await searchParams;
   const { client } = await getCurrentUser();
 
   const [{ data: holdings }, { data: watchlist }, calendar] = await Promise.all([
@@ -36,8 +38,8 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-bold">Portfolio</h1>
-      {error && <p className="card fade-in text-sm text-red-600">{error}</p>}
-      {imported && <p className="card fade-in text-sm">Imported {imported} holdings.</p>}
+      <FlashMessage message={error} tone="problem" />
+      <FlashMessage message={imported ? `Imported ${imported} holdings.` : saved} tone="success" />
 
       <section className="card overflow-x-auto">
         <div className="mb-2 flex justify-between text-sm">
@@ -74,7 +76,9 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
                 <td className="table-cell">
                   <form action={removeHolding}>
                     <input type="hidden" name="id" value={holding.id} />
-                    <SubmitButton pendingLabel="Removing...">Remove</SubmitButton>
+                    <SubmitButton pendingLabel="Removing..." confirmMessage={`Remove ${stock?.symbol} from your holdings?`}>
+                      Remove
+                    </SubmitButton>
                   </form>
                 </td>
               </tr>

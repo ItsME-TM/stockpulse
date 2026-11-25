@@ -4,6 +4,7 @@ import { formatPercent } from '@/lib/db/queries';
 import { addDays, todaySLT } from '@/lib/dates';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Unusual activity' };
 
 const LOOKBACK_DAYS = 7;
 const MAX_ROWS = 300;

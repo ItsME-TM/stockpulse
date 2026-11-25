@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import FlashMessage from '@/components/FlashMessage';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { todaySLT } from '@/lib/dates';
@@ -10,6 +11,7 @@ import SubmitButton from '@/components/SubmitButton';
 import { deleteTrade, recordTrade, restartTracking, saveTbillRate, startTracking } from './actions';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Performance' };
 
 const GOOD_TEXT = 'text-blue-700';
 const BAD_TEXT = 'text-orange-700';
@@ -214,7 +216,11 @@ function History({ transactions }: { transactions: TransactionView[] }) {
                   {row.kind !== 'opening' && (
                     <form action={deleteTrade}>
                       <input type="hidden" name="id" value={row.id} />
-                      <SubmitButton pendingLabel="Deleting..." ariaLabel={`Delete ${KIND_LABEL[row.kind]} ${row.symbol}`}>
+                      <SubmitButton
+                        pendingLabel="Deleting..."
+                        ariaLabel={`Delete ${KIND_LABEL[row.kind]} ${row.symbol}`}
+                        confirmMessage={`Delete this ${KIND_LABEL[row.kind].toLowerCase()} of ${row.symbol}? Its effect on your holding is undone.`}
+                      >
                         Delete
                       </SubmitButton>
                     </form>
@@ -243,7 +249,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
           over the same days. Measured the way funds do it, so adding money on a good or bad day does not skew the percentage.
         </p>
       </div>
-      {message && <p className="card fade-in text-sm">{message}</p>}
+      <FlashMessage message={message} />
 
       {!result && (
         <section className="card space-y-2">
@@ -282,7 +288,9 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
           <summary className="cursor-pointer muted">Start again</summary>
           <form action={restartTracking} className="mt-2 space-y-2">
             <p className="text-xs muted">Deletes the whole trade history (your holdings stay). Use it only if the history got messed up.</p>
-            <SubmitButton pendingLabel="Clearing...">Delete history and start again</SubmitButton>
+            <SubmitButton pendingLabel="Clearing..." confirmMessage="Delete your whole trade history and journal? This cannot be undone.">
+              Delete history and start again
+            </SubmitButton>
           </form>
         </details>
       )}

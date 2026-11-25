@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import FlashMessage from '@/components/FlashMessage';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { loadCandidateExtras, loadScreenerRows } from '@/lib/risk/load';
@@ -14,6 +15,7 @@ import { LiquidityLevel, RiskPosition, MAX_SECTOR_WEIGHT_PCT, MAX_STOCK_WEIGHT_P
 import { getScenario, MOVE_PCT_BY_STRENGTH, runScenario, ScenarioResult, SCENARIOS } from '@/lib/risk/scenarios';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Risk' };
 
 // Colour-blind-safe pair used across the app: blue = good, orange = bad.
 const GOOD_TEXT = 'text-blue-700';
@@ -271,7 +273,7 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
     return (
       <div className="space-y-6">
         <h1 className="text-xl font-bold">Risk</h1>
-        {params.message && <p className="card fade-in text-sm">{params.message}</p>}
+        <FlashMessage message={params.message} />
         <p className="card text-sm muted">
           Add your holdings on the{' '}
           <Link href="/portfolio" className="underline">
@@ -298,7 +300,7 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
           Sri Lankan shocks would do to it, and whether you are keeping your own rules.
         </p>
       </div>
-      {params.message && <p className="card fade-in text-sm">{params.message}</p>}
+      <FlashMessage message={params.message} />
 
       <Summary risk={risk} />
 

@@ -7,6 +7,7 @@ import { PriceChart } from '@/components/PriceChart';
 import { StockCard } from '@/components/StockCard';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Dashboard' };
 
 const TOP_NEWS_COUNT = 5;
 const SPARKLINE_DAYS = 30;

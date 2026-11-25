@@ -8,15 +8,20 @@ interface SubmitButtonProps {
   variant?: 'secondary' | 'primary';
   className?: string;
   ariaLabel?: string;
+  confirmMessage?: string; // for actions that delete something: asks "are you sure?" first
 }
 
 // Must be rendered inside a <form>: useFormStatus tells us when that form's action is running.
-export default function SubmitButton({ children, pendingLabel, variant = 'secondary', className = '', ariaLabel }: SubmitButtonProps) {
+export default function SubmitButton({ children, pendingLabel, variant = 'secondary', className = '', ariaLabel, confirmMessage }: SubmitButtonProps) {
   const { pending } = useFormStatus();
   const variantClass = variant === 'primary' ? 'btn-primary' : 'btn';
 
+  function onClick(event: React.MouseEvent<HTMLButtonElement>) {
+    if (confirmMessage && !window.confirm(confirmMessage)) event.preventDefault();
+  }
+
   return (
-    <button type="submit" disabled={pending} aria-busy={pending} aria-label={ariaLabel} className={`${variantClass} ${className}`}>
+    <button type="submit" onClick={onClick} disabled={pending} aria-busy={pending} aria-label={ariaLabel} className={`${variantClass} ${className}`}>
       {pending && <span className="spinner" aria-hidden="true" />}
       <span>{pending && pendingLabel ? pendingLabel : children}</span>
     </button>

@@ -1,4 +1,6 @@
 import { notFound } from 'next/navigation';
+import FlashMessage from '@/components/FlashMessage';
+import BackLink from '@/components/BackLink';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { NewsItem } from '@/components/NewsItem';
@@ -36,6 +38,12 @@ function numberOrNull(value: unknown): number | null {
   if (value === null || value === undefined) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+// Browser tab shows the stock, e.g. "JKH.N0000 · StockPulse LK".
+export async function generateMetadata({ params }: { params: Promise<{ symbol: string }> }) {
+  const { symbol } = await params;
+  return { title: decodeURIComponent(symbol).toUpperCase() };
 }
 
 export default async function StockDetailPage({
@@ -131,6 +139,7 @@ export default async function StockDetailPage({
 
   return (
     <div className="space-y-6">
+      <BackLink fallbackHref="/screener" fallbackLabel="the Screener" />
       <header className="flex flex-wrap items-center gap-3">
         <div>
           <h1 className="text-xl font-bold">{stock.symbol}</h1>
@@ -147,7 +156,7 @@ export default async function StockDetailPage({
         </div>
       </header>
 
-      {message && <p className="card text-sm">{message}</p>}
+      <FlashMessage message={message} />
 
       <section className="card">
         <PriceChart points={chartPoints} markers={(analyses ?? []).map((row) => ({ date: row.analysis_date, signal: row.signal }))} />

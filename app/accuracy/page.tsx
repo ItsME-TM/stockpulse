@@ -3,6 +3,7 @@ import { formatNumber } from '@/lib/db/queries';
 import { confidenceBucket, groupBy, GroupStats, groupStats, OutcomeRow } from '@/lib/scoring/accuracy';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Accuracy' };
 
 function StatsTable({ title, rows }: { title: string; rows: GroupStats[] }) {
   return (

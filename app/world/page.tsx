@@ -7,6 +7,7 @@ import { loadCommodityTrends } from '@/lib/commodities/load';
 import { CommodityTrend, formatPrice, sectorEffects, stockCommodityEffect, trendWord } from '@/lib/commodities/trend';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'World prices' };
 
 const GROUP_ORDER: CommodityGroup[] = ['Energy', 'Metals', 'Food & farming', 'Currency'];
 const GOOD_STYLE = 'bg-blue-100 text-blue-900';

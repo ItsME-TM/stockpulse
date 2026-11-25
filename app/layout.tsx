@@ -9,7 +9,8 @@ import SubmitButton from '@/components/SubmitButton';
 import NavigationProgress from '@/components/NavigationProgress';
 
 export const metadata: Metadata = {
-  title: 'StockPulse LK',
+  // Each page sets its own title: the browser tab reads "Risk · StockPulse LK".
+  title: { default: 'StockPulse LK', template: '%s · StockPulse LK' },
   description: 'Daily Sri Lankan market news, AI summaries and buy/hold/sell signals for your CSE holdings.',
   // Lets iPhone's "Add to Home Screen" open it like an app, with its own name and no Safari bars.
   appleWebApp: { capable: true, title: 'StockPulse', statusBarStyle: 'default' },
@@ -38,8 +39,15 @@ const NAV_LINKS = [
   { href: '/admin', label: 'Admin' },
 ];
 
+// Date of the newest closing prices, shown in the footer so you know how fresh the numbers are.
+async function latestPriceDate(client: Awaited<ReturnType<typeof getCurrentUser>>['client']): Promise<string | null> {
+  const { data } = await client.from('price_daily').select('trade_date').order('trade_date', { ascending: false }).limit(1).maybeSingle();
+  return data?.trade_date ?? null;
+}
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const { user } = await getCurrentUser();
+  const { client, user } = await getCurrentUser();
+  const pricesAsOf = user ? await latestPriceDate(client) : null;
 
   return (
     <html lang="en">
@@ -48,13 +56,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <Suspense fallback={null}>
           <NavigationProgress />
         </Suspense>
-        <header className="border-b" style={{ borderColor: 'var(--line)' }}>
+        <a href="#main" className="skip-link">
+          Skip to content
+        </a>
+        <header className="site-header">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
             <Link href="/" className="text-lg font-bold">
               StockPulse LK
             </Link>
             {user && (
-              <NavLinks links={NAV_LINKS} className="order-last w-full sm:order-none sm:w-auto" />
+              <NavLinks links={NAV_LINKS} className="nav-scroll order-last w-full sm:order-none sm:w-auto" />
             )}
             {user && (
               <form action={signOut} className="ml-auto">
@@ -63,10 +74,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             )}
           </div>
         </header>
-        <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
-        <footer className="mx-auto max-w-6xl px-4 pb-8 text-xs muted">
-          Signals are AI-generated research aids, not financial advice. Free LLMs can be wrong or hallucinate. Do your own checking; you place
-          trades yourself in ATrad.
+        <main id="main" tabIndex={-1} className="mx-auto outline-none max-w-6xl px-4 py-6">{children}</main>
+        <footer className="mx-auto max-w-6xl space-y-1 px-4 pb-8 text-xs muted">
+          {pricesAsOf && <p>Prices as of the close on {pricesAsOf}. Numbers update once a day after the market closes.</p>}
+          <p>
+            Signals are AI-generated research aids, not financial advice. Free LLMs can be wrong or hallucinate. Do your own checking; you
+            place trades yourself in ATrad.
+          </p>
         </footer>
       </body>
     </html>

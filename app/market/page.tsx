@@ -7,6 +7,7 @@ import { sectorExposure } from '@/lib/macro/exposure';
 import { eventLabel, SECTOR } from '@/lib/macro/factors';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Market' };
 
 const BRIEF_HISTORY_DAYS = 14;
 const FLOW_DAYS_SHOWN = 20;

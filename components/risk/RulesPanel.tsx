@@ -36,7 +36,7 @@ export function RulesPanel({ checks }: { checks: RuleCheck[] }) {
                 </div>
                 <form action={deleteRule}>
                   <input type="hidden" name="id" value={check.rule.id} />
-                  <SubmitButton pendingLabel="Removing..." ariaLabel={`Remove rule: ${check.description}`}>
+                  <SubmitButton pendingLabel="Removing..." ariaLabel={`Remove rule: ${check.description}`} confirmMessage={`Remove the rule "${check.description}"?`}>
                     Remove
                   </SubmitButton>
                 </form>

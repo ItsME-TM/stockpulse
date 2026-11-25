@@ -4,6 +4,7 @@ import { NewsItem } from '@/components/NewsItem';
 import FilterSubmitButton from '@/components/FilterSubmitButton';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'News' };
 
 const FETCH_LIMIT = 200;
 const DEFAULT_DAYS = 7;

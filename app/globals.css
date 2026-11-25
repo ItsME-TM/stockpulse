@@ -150,6 +150,33 @@ body {
   .fade-in {
     animation: fade-in 250ms ease-out both;
   }
+  /* Stays at the top while you scroll, so the tabs are always one tap away. */
+  .site-header {
+    @apply sticky top-0 z-40 border-b backdrop-blur;
+    border-color: var(--line);
+    background: color-mix(in srgb, var(--page) 85%, transparent);
+  }
+  /* Hidden until a keyboard user presses Tab: jumps past the navigation. */
+  .skip-link {
+    @apply sr-only rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white;
+  }
+  .skip-link:focus {
+    @apply not-sr-only fixed left-3 top-3 z-50;
+  }
+  /* On phones the tab row scrolls sideways: fade its right edge so it is clear there is more. */
+  @media (max-width: 639px) {
+    .nav-scroll {
+      mask-image: linear-gradient(to right, black 85%, transparent);
+      -webkit-mask-image: linear-gradient(to right, black 85%, transparent);
+      padding-right: 2rem;
+    }
+  }
+  /* Table header that stays visible while the table scrolls (inside a scrolling card). */
+  .sticky-head th {
+    @apply sticky top-0 z-10;
+    background: var(--card);
+    box-shadow: inset 0 -1px 0 var(--line);
+  }
   .input {
     /* 16px on phones: iOS zooms the page when a smaller input gets focus. */
     @apply w-full rounded-lg border px-3 py-1.5 text-base transition duration-150 sm:text-sm;
@@ -219,6 +246,8 @@ body {
 
 html {
   scroll-behavior: smooth;
+  /* Room for the sticky header when jumping to #rules, #stress ... */
+  scroll-padding-top: 6rem;
 }
 
 /* Respect people who turn animations off in their system settings. */

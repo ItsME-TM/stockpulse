@@ -33,12 +33,14 @@ export async function addHolding(formData: FormData) {
     { onConflict: 'user_id,stock_id' },
   );
   revalidatePath('/portfolio');
+  redirect('/portfolio?saved=' + encodeURIComponent(`${stock.symbol} saved: ${quantity} shares at Rs ${avgCost}.`));
 }
 
 export async function removeHolding(formData: FormData) {
   const { client } = await requireUser();
   await client.from('holdings').delete().eq('id', String(formData.get('id')));
   revalidatePath('/portfolio');
+  redirect('/portfolio?saved=' + encodeURIComponent('Holding removed.'));
 }
 
 export async function importCsv(formData: FormData) {
@@ -99,6 +101,7 @@ export async function addWatch(formData: FormData) {
   if (!stock) redirect('/portfolio?error=' + encodeURIComponent('Unknown symbol.'));
   await client.from('watchlist').upsert({ user_id: user.id, stock_id: stock.id }, { onConflict: 'user_id,stock_id' });
   revalidatePath('/portfolio');
+  redirect('/portfolio?saved=' + encodeURIComponent(`${stock.symbol} added to your watchlist.`));
 }
 
 export async function removeWatch(formData: FormData) {

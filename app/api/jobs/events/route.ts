@@ -19,7 +19,7 @@ import { totalsFromTrades } from '@/lib/directors/dealings';
 
 export const maxDuration = 60;
 
-const HISTORY_DAYS = 400; // a year of dividends (for the income estimate) plus slack
+const HISTORY_DAYS = 1100; // three years of dividends: the income plan checks how steadily each company pays
 const TIME_PER_CALL_MS = 3_000;
 const KEEP_FOR_LISTS_MS = 15_000; // stop listing companies early enough to fetch some details in the same run
 

@@ -11,6 +11,13 @@ export const TECHNICAL_WEIGHT = 0.45;
 export const NEWS_WEIGHT = 0.35;
 export const MARKET_WEIGHT = 0.2;
 
+// The weights can be tuned by the self-calibration (lib/scoring/calibration.ts); these are the defaults.
+export interface ScoreWeights {
+  technical: number;
+  news: number;
+  market: number;
+}
+
 export const STRONG_THRESHOLD = 50;
 export const NORMAL_THRESHOLD = 20;
 
@@ -82,8 +89,13 @@ export function technicalScore(input: TechnicalInput): number {
   return clamp(trend + momentum + volume + relativeStrength, -100, 100);
 }
 
-export function quantScore(technical: number, news: number, marketMood: number): number {
-  const total = TECHNICAL_WEIGHT * technical + NEWS_WEIGHT * (news * 100) + MARKET_WEIGHT * (marketMood * 100);
+export function quantScore(
+  technical: number,
+  news: number,
+  marketMood: number,
+  weights: ScoreWeights = { technical: TECHNICAL_WEIGHT, news: NEWS_WEIGHT, market: MARKET_WEIGHT },
+): number {
+  const total = weights.technical * technical + weights.news * (news * 100) + weights.market * (marketMood * 100);
   return clamp(total, -100, 100);
 }
 

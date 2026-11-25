@@ -12,9 +12,15 @@ import { CalendarData } from '@/lib/events/load';
 import { PreTradeResult } from '@/lib/risk/pretrade';
 import { RESULTS_NOTE, ResultsFigures, resultsText } from '@/lib/fundamentals/results';
 import { SizingResult } from '@/lib/risk/sizing';
+import { RealReturns } from '@/lib/performance/real';
+import { MarketValuation } from '@/lib/market/valuation';
+import { DIVIDEND_TAX_PCT, IncomePlan, xdSentence } from '@/lib/events/income';
 import { durationText, GoalRate, goalPlan, goalSummaryLine, SavedGoal } from '@/lib/performance/goal';
 import { SimulationResult, simulationVerdict } from '@/lib/scoring/simulate';
 import { SectorMove } from '@/lib/market/sectors';
+import { Idea, IDEAS_NOTE, ideaLine } from '@/lib/ideas/ideas';
+import { HORIZONS, KIND_LABELS, StudyRow, studyVerdict } from '@/lib/evidence/studies';
+import { allocationSentence, maturitySentence, WealthSummary } from '@/lib/wealth/wealth';
 import { DEALINGS_NOTE, dealingSentence, DirectorDealingRow, isMeaningful, summariseByStock, summarySentence } from '@/lib/directors/dealings';
 
 const LIST_LIMIT = 10;
@@ -145,12 +151,16 @@ function comparison(yours: number, other: number | null, name: string): string {
   return `${name}: ${formatPercent(other)} (${verdict})`;
 }
 
-export function formatPerformance(result: PerformanceResult | null): string {
+export function formatPerformance(result: PerformanceResult | null, real: RealReturns | null = null): string {
   if (!result) return 'Tracking has not started. Open the Performance page in the app and press "Start tracking".';
+  const realLines: string[] = [];
+  if (real?.afterInflationPct != null) realLines.push(`After inflation: ${formatPercent(real.afterInflationPct)} (prices rose ${formatNumber(real.inflationPct ?? 0, 1)}%)`);
+  if (real?.usdPct != null) realLines.push(`In US dollars: ${formatPercent(real.usdPct)}`);
   return [
     `Performance since ${result.startDate} (${result.days} days)`,
     '',
     `You: ${formatPercent(result.portfolioPct)}`,
+    ...realLines,
     comparison(result.portfolioPct, result.aspiPct, 'ASPI'),
     result.tbillPct === null ? 'T-bill: set the rate on the Performance page' : comparison(result.portfolioPct, result.tbillPct, 'T-bill'),
     '',
@@ -297,6 +307,55 @@ export function formatSectors(moves: SectorMove[], asOf: string | null): string 
     return `- ${move.sector}${yours}: week ${formatPercent(move.changes.week)}, month ${formatPercent(move.changes.month)}, 3 months ${formatPercent(move.changes.quarter)}`;
   });
   return [`Sector moves to ${asOf ?? '?'} (typical stock in each sector, best month first)`, '', ...lines].join('\n');
+}
+
+export function formatWealth(wealth: WealthSummary): string {
+  const lines = [`Net worth: ${rupees(wealth.netWorth)}`, ''];
+  for (const group of wealth.groups) lines.push(`- ${group.label}: ${rupees(group.value)} (${formatNumber(group.sharePct, 0)}%)`);
+  const allocation = allocationSentence(wealth);
+  if (allocation) lines.push('', allocation);
+  if (wealth.maturingSoon.length > 0) lines.push('', 'Maturing in the next 30 days:', ...wealth.maturingSoon.map((asset) => `- ${maturitySentence(asset)}`));
+  if (wealth.assets.length === 0) lines.push('', 'Add your FDs, T-bills and savings in the app (Wealth page) to see your whole picture.');
+  return lines.join('\n');
+}
+
+export function formatValuation(valuation: MarketValuation): string {
+  return [`Is the market cheap?${valuation.date ? ` (${valuation.date})` : ''}`, '', ...valuation.sentences.map((sentence) => `- ${sentence}`)].join('\n');
+}
+
+export function formatIncome(plan: IncomePlan): string {
+  const months = plan.months
+    .filter((month) => month.announcedRs + month.expectedRs > 0)
+    .map((month) => `- ${month.month}: ${rupees(month.announcedRs + month.expectedRs)}${month.announcedRs > 0 ? ' (declared)' : ''}`);
+  const stocks = plan.stocks
+    .filter((stock) => stock.lastYearPerShare > 0)
+    .map((stock) => `- ${shortSymbol(stock.symbol)}: ${stock.yieldOnCostPct === null ? '-' : formatNumber(stock.yieldOnCostPct, 1) + '%'} on what you paid, pays ${stock.steadiness} (${stock.yearsPaid}/${stock.yearsChecked} years)`);
+  const xd = xdSentence(plan.xdDrop);
+  return [
+    `Dividend income, next 12 months: about ${rupees(plan.nextYearRs)} (${rupees(plan.nextYearAfterTaxRs)} after ${DIVIDEND_TAX_PCT}% tax)`,
+    '',
+    ...(months.length > 0 ? months : ['- nothing declared or expected yet']),
+    ...(stocks.length > 0 ? ['', ...stocks] : []),
+    ...(xd ? ['', xd] : []),
+    '',
+    'Expected = last year repeated; never guaranteed.',
+  ].join('\n');
+}
+
+export function formatIdeas(ideas: Idea[]): string {
+  if (ideas.length === 0) return 'No stock has enough good signs lined up right now.';
+  return ['Ideas worth researching', '', ...ideas.map((idea) => `- ${ideaLine(idea)}`), '', IDEAS_NOTE].join('\n');
+}
+
+export function formatEvidence(studies: StudyRow[]): string {
+  const longest = HORIZONS[HORIZONS.length - 1];
+  const rows = studies.filter((row) => row.horizonDays === longest.days).sort((a, b) => (b.medianExcessPct ?? -99) - (a.medianExcessPct ?? -99));
+  if (rows.length === 0) return 'No evidence yet: the evidence job runs on Saturdays.';
+  const lines = rows.map(
+    (row) =>
+      `- ${KIND_LABELS[row.kind]}: ${formatPercent(row.medianExcessPct)} vs ASPI over ${longest.label}, beat it ${row.beatMarketPct === null ? '-' : formatNumber(row.beatMarketPct, 0) + '%'} of ${row.cases} cases. ${studyVerdict(row)}.`,
+  );
+  return [`What happened next on the CSE (typical case, ${longest.label})`, '', ...lines].join('\n');
 }
 
 // /results: newest quarterly report of each held or watched stock, newest period first.

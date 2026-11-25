@@ -2,6 +2,7 @@ import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { addDays, todaySLT } from '@/lib/dates';
 import { isHit } from '@/lib/scoring/scores';
+import { refreshCalibration } from '@/lib/scoring/calibration-store';
 
 export const maxDuration = 60;
 
@@ -38,16 +39,19 @@ const handler = createJobRoute('evaluate', async () => {
   });
   if (open.length === 0) return { processed: 0 };
 
-  const stockIds = Array.from(new Set(open.map((analysis: any) => analysis.stock_id)));
+  const stockIds = Array.from(new Set(open.map((analysis: any) => analysis.stock_id as number)));
   const closesByStock = new Map<number, CloseRow[]>();
-  for (const stockId of stockIds) {
-    const { data } = await db.from('price_daily').select('trade_date, close').eq('stock_id', stockId).gte('trade_date', since).order('trade_date', { ascending: true });
-    closesByStock.set(stockId as number, (data ?? []).map((row) => ({ trade_date: row.trade_date, close: Number(row.close) })));
-  }
+  // In parallel: one small query per stock instead of one after another.
+  await Promise.all(
+    stockIds.map(async (stockId) => {
+      const { data } = await db.from('price_daily').select('trade_date, close').eq('stock_id', stockId).gte('trade_date', since).order('trade_date', { ascending: true });
+      closesByStock.set(stockId, (data ?? []).map((row) => ({ trade_date: row.trade_date, close: Number(row.close) })));
+    }),
+  );
   const { data: aspiData } = await db.from('index_daily').select('trade_date, value').eq('index_code', 'ASPI').gte('trade_date', since).order('trade_date', { ascending: true });
   const aspiCloses = (aspiData ?? []).map((row) => ({ trade_date: row.trade_date, close: Number(row.value) }));
 
-  let processed = 0;
+  const outcomes = [];
   for (const analysis of open as any[]) {
     const closes = closesByStock.get(analysis.stock_id) ?? [];
     const ret1 = returnAfter(closes, analysis.analysis_date, HORIZONS.oneDay);
@@ -55,7 +59,7 @@ const handler = createJobRoute('evaluate', async () => {
 
     const ret5 = returnAfter(closes, analysis.analysis_date, HORIZONS.fiveDay);
     const ret20 = returnAfter(closes, analysis.analysis_date, HORIZONS.twentyDay);
-    const { error } = await db.from('prediction_outcomes').upsert({
+    outcomes.push({
       analysis_id: analysis.id,
       ret_1d: ret1,
       ret_5d: ret5,
@@ -65,9 +69,20 @@ const handler = createJobRoute('evaluate', async () => {
       hit_20d: isHit(analysis.signal, ret20),
       evaluated_at: new Date().toISOString(),
     });
-    if (!error) processed += 1;
   }
-  return { processed };
+  // One write for all outcomes instead of one per analysis.
+  const { error } = outcomes.length > 0 ? await db.from('prediction_outcomes').upsert(outcomes) : { error: null };
+  if (error) throw new Error(`Saving outcomes failed: ${error.message}`);
+
+  // Re-learn the weights and confidence from all scored signals. An extra: never fails the job (e.g. before migration 0014).
+  let note = `${outcomes.length} outcomes saved`;
+  try {
+    const calibration = await refreshCalibration(db);
+    note += `; calibration from ${calibration.samples} signals`;
+  } catch (calibrationError) {
+    console.error('calibration', calibrationError);
+  }
+  return { processed: outcomes.length, note };
 });
 
 export { handler as GET, handler as POST };

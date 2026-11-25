@@ -4,6 +4,8 @@ import { MoodGauge } from '@/components/MoodGauge';
 import { ForeignFlowCard, MarketDayRow } from '@/components/ForeignFlowCard';
 import { SectorHeatmap } from '@/components/SectorHeatmap';
 import { loadSectorMoves } from '@/lib/market/sectors-load';
+import { MarketValueCard } from '@/components/MarketValueCard';
+import { loadMarketValuation } from '@/lib/market/valuation-load';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { sectorExposure } from '@/lib/macro/exposure';
 import { eventLabel, SECTOR } from '@/lib/macro/factors';
@@ -50,7 +52,7 @@ async function loadMovers(client: Awaited<ReturnType<typeof getCurrentUser>>['cl
 
 export default async function MarketPage() {
   const { client } = await getCurrentUser();
-  const [{ data: briefs }, { data: indexRows }, { movers, latestDate }, macroEvents, { data: marketDays }, sectorHeat] = await Promise.all([
+  const [{ data: briefs }, { data: indexRows }, { movers, latestDate }, macroEvents, { data: marketDays }, sectorHeat, valuation] = await Promise.all([
     client.from('market_brief').select('*').order('brief_date', { ascending: false }).limit(BRIEF_HISTORY_DAYS),
     client.from('index_daily').select('*').order('trade_date', { ascending: false }).limit(10),
     loadMovers(client),
@@ -61,6 +63,7 @@ export default async function MarketPage() {
       .order('trade_date', { ascending: false })
       .limit(FLOW_DAYS_SHOWN),
     loadSectorMoves(client),
+    loadMarketValuation(client),
   ]);
 
   // Which sectors recent economy events help or hurt (strongest first, neutral ones hidden).
@@ -116,6 +119,8 @@ export default async function MarketPage() {
           );
         })}
       </section>
+
+      <MarketValueCard valuation={valuation} />
 
       <ForeignFlowCard days={(marketDays ?? []) as MarketDayRow[]} />
 

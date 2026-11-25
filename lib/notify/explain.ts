@@ -126,10 +126,15 @@ export function scoreParts(snapshot: any, finalScore: number, quantScore: number
   const technical = toNumber(scores.technical_score) ?? 0;
   const news = toNumber(scores.news_score) ?? 0;
   const mood = toNumber(scores.market_mood) ?? 0;
+  // The weights used that day (tuned by the self-calibration); older analyses used the defaults.
+  const weights = scores.weights ?? {};
+  const technicalWeight = toNumber(weights.technical) ?? TECHNICAL_WEIGHT;
+  const newsWeight = toNumber(weights.news) ?? NEWS_WEIGHT;
+  const marketWeight = toNumber(weights.market) ?? MARKET_WEIGHT;
   const parts: ScorePart[] = [
-    { label: 'chart trend', points: Math.round(TECHNICAL_WEIGHT * technical) },
-    { label: 'company news', points: Math.round(NEWS_WEIGHT * news * 100) },
-    { label: 'market mood', points: Math.round(MARKET_WEIGHT * mood * 100) },
+    { label: 'chart trend', points: Math.round(technicalWeight * technical) },
+    { label: 'company news', points: Math.round(newsWeight * news * 100) },
+    { label: 'market mood', points: Math.round(marketWeight * mood * 100) },
   ];
   const aiAdjustment = Math.round(finalScore - quantScore);
   if (aiAdjustment !== 0) parts.push({ label: 'AI review', points: aiAdjustment });

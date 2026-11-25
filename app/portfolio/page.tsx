@@ -6,6 +6,8 @@ import { formatNumber, formatPercent, getLastCloses } from '@/lib/db/queries';
 import { addHolding, addWatch, importCsv, removeHolding, removeWatch } from './actions';
 import { loadCalendar } from '@/lib/events/load';
 import { ComingUpCard } from '@/components/ComingUpCard';
+import { DividendIncomeCard } from '@/components/DividendIncomeCard';
+import { loadIncomePlan } from '@/lib/events/income-load';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Portfolio' };
@@ -14,10 +16,11 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const { error, imported, saved } = await searchParams;
   const { client } = await getCurrentUser();
 
-  const [{ data: holdings }, { data: watchlist }, calendar] = await Promise.all([
+  const [{ data: holdings }, { data: watchlist }, calendar, incomePlan] = await Promise.all([
     client.from('holdings').select('id, stock_id, quantity, avg_cost, bought_on, stocks(symbol, name)'),
     client.from('watchlist').select('stock_id, stocks(symbol, name)'),
     loadCalendar(client),
+    loadIncomePlan(client),
   ]);
   const closes = await getLastCloses(client, (holdings ?? []).map((holding) => holding.stock_id));
 
@@ -89,6 +92,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
       </section>
 
       <ComingUpCard calendar={calendar} />
+      {(holdings ?? []).length > 0 && <DividendIncomeCard plan={incomePlan} />}
 
       <section className="grid gap-4 md:grid-cols-2">
         <form action={addHolding} className="card space-y-2">

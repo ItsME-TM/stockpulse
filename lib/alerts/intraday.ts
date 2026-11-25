@@ -112,5 +112,5 @@ export function currentPlans(
 }
 
 export function alertMessage(alerts: IntradayAlert[]): string {
-  return ['⏰ During trading', ...alerts.map((alert) => `• ${alert.message}`), 'Live CSE prices. Not financial advice.'].join('\n');
+  return ['⏰ During trading', ...alerts.map((alert) => `• ${alert.message}`), 'Acted on it? Record it here: /sell SYMBOL SHARES PRICE (or /buy). Live CSE prices. Not financial advice.'].join('\n');
 }

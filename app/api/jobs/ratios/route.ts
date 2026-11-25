@@ -1,4 +1,5 @@
 import { createJobRoute } from '@/lib/jobs/runner';
+import { clearCache, MARKET_DATA_TAG } from '@/lib/db/cache';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { fetchTradingViewRatios } from '@/lib/sources/tradingview';
@@ -33,6 +34,7 @@ const handler = createJobRoute(
     const coveredSymbols = new Set(ratios.map((entry) => entry.symbol));
     const missing = (stocks ?? []).map((stock) => stock.symbol as string).filter((symbol) => !coveredSymbols.has(symbol)).sort();
     const missingList = missing.slice(0, MISSING_SYMBOLS_IN_NOTE).join(', ');
+    clearCache(MARKET_DATA_TAG);
     return { processed: rows.length, note: `${ratios.length} from TradingView; ${missing.length} of our stocks not covered: ${missingList}` };
   },
   { tradingDayOnly: true },

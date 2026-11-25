@@ -5,7 +5,7 @@ import AutoSubmitCheckbox from '@/components/AutoSubmitCheckbox';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { todaySLT } from '@/lib/dates';
-import { loadScreenerSources } from '@/lib/fundamentals/load';
+import { loadScreenerSourcesCached } from '@/lib/fundamentals/load';
 import { buildScreenerRow, filterRows, hiddenByDefault, GLOSSARY, parseFilters, ScreenerFilters, ScreenerRow, SIZE_BANDS, SortKey, sortRows } from '@/lib/fundamentals/screener';
 
 export const dynamic = 'force-dynamic';
@@ -144,7 +144,7 @@ export default async function ScreenerPage({ searchParams }: { searchParams: Pro
   const { client } = await getCurrentUser();
   const today = todaySLT();
 
-  const [sources, { data: holdings }] = await Promise.all([loadScreenerSources(client), client.from('holdings').select('stock_id')]);
+  const [sources, { data: holdings }] = await Promise.all([loadScreenerSourcesCached(), client.from('holdings').select('stock_id')]);
   const myStockIds = new Set((holdings ?? []).map((holding) => holding.stock_id as number)); // RLS: only this user's holdings
   const allRows = sources.map((source) => buildScreenerRow(source, today));
   const rows = sortRows(filterRows(allRows, filters, myStockIds), filters.sort, filters.dir);

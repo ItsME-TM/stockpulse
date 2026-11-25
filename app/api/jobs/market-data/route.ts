@@ -1,4 +1,5 @@
 import { createJobRoute } from '@/lib/jobs/runner';
+import { clearCache, MARKET_DATA_TAG } from '@/lib/db/cache';
 import { getServiceClient } from '@/lib/db/server';
 import { getTrackedStockIds } from '@/lib/db/tracked';
 import { refreshIndicators } from '@/lib/indicators/store';
@@ -81,6 +82,7 @@ const handler = createJobRoute(
 
     const flowNote = await saveMarketDays();
     const indicatorCount = await refreshIndicators(trackedIds);
+    clearCache(MARKET_DATA_TAG);
     return { processed: priceRows.length, note: `${indices.length} indices, ${indicatorCount} indicator rows; ${flowNote}` };
   },
   { tradingDayOnly: true },

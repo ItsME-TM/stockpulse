@@ -12,7 +12,7 @@ import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { stockExposure } from '@/lib/macro/exposure';
 import { addDays, todaySLT } from '@/lib/dates';
 import { KeyNumbersCard, LatestReport } from '@/components/KeyNumbersCard';
-import { loadScreenerSources } from '@/lib/fundamentals/load';
+import { loadScreenerSourcesCached } from '@/lib/fundamentals/load';
 import { buildScreenerRow } from '@/lib/fundamentals/screener';
 import { sectorAverages } from '@/lib/fundamentals/explain';
 import { loadDealings } from '@/lib/directors/load';
@@ -68,9 +68,11 @@ export default async function StockDetailPage({
   const { data: stock } = await client.from('stocks').select('id, symbol, name, sector').eq('symbol', symbol).maybeSingle();
   if (!stock) notFound();
 
-  const [{ data: prices }, { data: analyses }, { data: indicators }, { data: holding }, { data: links }, { data: outcomes }, { data: activity }, macroEvents] = await Promise.all([
+  const [{ data: prices }, { data: analyses }, { data: latestAnalysis }, { data: indicators }, { data: holding }, { data: links }, { data: outcomes }, { data: activity }, macroEvents] = await Promise.all([
     client.from('price_daily').select('trade_date, close').eq('stock_id', stock.id).order('trade_date', { ascending: false }).limit(CHART_DAYS),
-    client.from('stock_analysis').select('*').eq('stock_id', stock.id).order('analysis_date', { ascending: false }).limit(HISTORY_LIMIT),
+    // The history only needs a few columns; the full row (with the AI inputs and news) only for the newest analysis.
+    client.from('stock_analysis').select('id, analysis_date, signal, confidence, final_score').eq('stock_id', stock.id).order('analysis_date', { ascending: false }).limit(HISTORY_LIMIT),
+    client.from('stock_analysis').select('*').eq('stock_id', stock.id).order('analysis_date', { ascending: false }).limit(1).maybeSingle(),
     client.from('indicators_daily').select('*').eq('stock_id', stock.id).order('trade_date', { ascending: false }).limit(1).maybeSingle(),
     client.from('holdings').select('quantity, avg_cost').eq('stock_id', stock.id).maybeSingle(),
     client
@@ -91,7 +93,7 @@ export default async function StockDetailPage({
 
   // Key numbers: this stock's screener row, sector medians, and the report the numbers came from.
   const [screenerSources, { data: reportRows }, { data: statsRow }, dealings, latestResults] = await Promise.all([
-    loadScreenerSources(client),
+    loadScreenerSourcesCached(),
     client
       .from('financial_reports')
       .select('report_id, title, url, period_end, status, error, months, eps_cumulative, eps_cumulative_prior, nav_per_share')
@@ -124,7 +126,7 @@ export default async function StockDetailPage({
   };
 
   const chartPoints = (prices ?? []).map((row) => ({ date: row.trade_date, close: Number(row.close) })).reverse();
-  const today = analyses?.[0];
+  const today = latestAnalysis;
   const lastClose = chartPoints.at(-1)?.close ?? null;
   const pnl = holding && lastClose ? ((lastClose - Number(holding.avg_cost)) / Number(holding.avg_cost)) * 100 : null;
 

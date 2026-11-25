@@ -42,17 +42,21 @@ function latestOnOrBefore<T>(series: [string, T][] | undefined, date: string): T
   return value;
 }
 
-function closeOn(series: [string, number][] | undefined, date: string): number | null {
-  const point = series?.find(([pointDate]) => pointDate === date);
-  return point ? point[1] : null;
+type CloseLookup = Map<number, Map<string, number>>;
+
+// date -> close per stock, built once: the replay looks up two closes per stock per day.
+function lookupByDate(closes: Map<number, [string, number][]>): CloseLookup {
+  const lookup: CloseLookup = new Map();
+  for (const [stockId, series] of closes) lookup.set(stockId, new Map(series));
+  return lookup;
 }
 
-function averageReturn(stockIds: number[], closes: Map<number, [string, number][]>, fromDate: string, toDate: string): { stockIds: number[]; returnPct: number } {
+function averageReturn(stockIds: number[], closes: CloseLookup, fromDate: string, toDate: string): { stockIds: number[]; returnPct: number } {
   const usable: number[] = [];
   let total = 0;
   for (const stockId of stockIds) {
-    const from = closeOn(closes.get(stockId), fromDate);
-    const to = closeOn(closes.get(stockId), toDate);
+    const from = closes.get(stockId)?.get(fromDate) ?? null;
+    const to = closes.get(stockId)?.get(toDate) ?? null;
     if (from === null || to === null || from <= 0) continue;
     usable.push(stockId);
     total += to / from - 1;
@@ -72,6 +76,7 @@ export function turnover(before: number[], after: number[]): number {
 export function simulateFollowingAi(input: SimulationInput): SimulationResult | null {
   if (input.dates.length < 2) return null;
   const analysed = Array.from(input.signals.keys());
+  const closes = lookupByDate(input.closes);
   let aiGrowth = 1;
   let allGrowth = 1;
   let feeDrag = 0;
@@ -85,7 +90,7 @@ export function simulateFollowingAi(input: SimulationInput): SimulationResult | 
     const fromDate = input.dates[index - 1];
     const toDate = input.dates[index];
     const buyList = analysed.filter((stockId) => BUY_SIGNALS.has(latestOnOrBefore(input.signals.get(stockId), fromDate) ?? ''));
-    const ai = averageReturn(buyList, input.closes, fromDate, toDate);
+    const ai = averageReturn(buyList, closes, fromDate, toDate);
     const fee = turnover(held, ai.stockIds) * TYPICAL_FEE_RATE;
     held = ai.stockIds;
     aiGrowth *= (1 + ai.returnPct) * (1 - fee);
@@ -94,7 +99,7 @@ export function simulateFollowingAi(input: SimulationInput): SimulationResult | 
     heldTotal += held.length;
 
     const withSignal = analysed.filter((stockId) => latestOnOrBefore(input.signals.get(stockId), fromDate) !== null);
-    allGrowth *= 1 + averageReturn(withSignal, input.closes, fromDate, toDate).returnPct;
+    allGrowth *= 1 + averageReturn(withSignal, closes, fromDate, toDate).returnPct;
 
     const aspiNow = latestOnOrBefore(input.aspi, toDate);
     points.push({

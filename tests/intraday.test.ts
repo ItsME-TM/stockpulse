@@ -71,6 +71,6 @@ describe('intraday alerts', () => {
 
   it('writes one message', () => {
     const text = alertMessage([{ key: 'rule:10', message: 'JKH is at Rs 17.90.' }]);
-    expect(text).toBe('⏰ During trading\n• JKH is at Rs 17.90.\nLive CSE prices. Not financial advice.');
+    expect(text).toBe('⏰ During trading\n• JKH is at Rs 17.90.\nActed on it? Record it here: /sell SYMBOL SHARES PRICE (or /buy). Live CSE prices. Not financial advice.');
   });
 });

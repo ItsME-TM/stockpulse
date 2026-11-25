@@ -16,6 +16,8 @@ import { loadUnsentResults, markResultsSent, ResultsRow } from '@/lib/fundamenta
 import { resultsText } from '@/lib/fundamentals/results';
 import { loadWeeklyInput } from '@/lib/notify/weekly-load';
 import { buildWeeklyBlocks } from '@/lib/notify/weekly';
+import { loadOtherAssets } from '@/lib/wealth/load';
+import { maturitySentence, summariseWealth } from '@/lib/wealth/wealth';
 import { dealingSentence, isMeaningful, summariseByStock, summarySentence } from '@/lib/directors/dealings';
 
 const ANALYSIS_LOOKBACK_DAYS = 10;
@@ -85,6 +87,7 @@ async function loadMacroEvents(days: number, tracked: TrackedStockInfo[], heldId
 }
 
 const COMING_UP_DAYS = 7;
+const MATURITY_REMINDER_DAYS = 7;
 const MARKET_DEALINGS_SHOWN = 3;
 
 // Every dealing in your stocks, plus the market's biggest net director buying, since the last digest. Never fails the digest.
@@ -108,16 +111,19 @@ async function loadPersonalBlocks(isMorning: boolean, today: string) {
   const db = getServiceClient();
   try {
     const owner = await resolveOwner(db);
-    if (!owner) return { brokenRules: [], comingUp: [] };
-    const [rules, calendar] = await Promise.all([isMorning ? null : loadRuleChecks(db, owner), loadCalendar(db, owner)]);
+    if (!owner) return { brokenRules: [], comingUp: [], maturities: [] };
+    const [rules, calendar, assets] = await Promise.all([isMorning ? null : loadRuleChecks(db, owner), loadCalendar(db, owner), loadOtherAssets(db, owner)]);
     const lastDay = addDays(today, COMING_UP_DAYS);
+    const maturing = summariseWealth(0, assets, today, null).maturingSoon.filter((asset) => (asset.daysToMaturity ?? 99) <= MATURITY_REMINDER_DAYS);
     return {
       brokenRules: rules ? brokenRules(rules.checks).flatMap((check) => check.breaches.map((breach) => breach.message)) : [],
       comingUp: calendar.upcoming.filter((item) => item.date <= lastDay),
+      // Morning only, so a maturity is not repeated twice a day.
+      maturities: isMorning ? maturing.map(maturitySentence) : [],
     };
   } catch (error) {
     console.error('digest personal blocks', error);
-    return { brokenRules: [], comingUp: [] };
+    return { brokenRules: [], comingUp: [], maturities: [] };
   }
 }
 
@@ -183,6 +189,7 @@ const handler = createJobRoute('notify', async (request) => {
     activity,
     brokenRules: personal.brokenRules,
     comingUp: personal.comingUp,
+    maturities: personal.maturities,
     directorDealings,
     newResults: newResults.map((row) => resultsText(row.figures)),
   });

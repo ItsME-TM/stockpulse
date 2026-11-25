@@ -259,7 +259,8 @@ async function preTradeView(
   holdings: RiskPosition[],
   rules: RuleRow[],
 ): Promise<{ view: PreTradeView | null; error: string | null }> {
-  if (!params.symbol) return { view: null, error: null };
+  // A link with only a symbol (from the Ideas page) just fills the form in.
+  if (!params.symbol || (!params.shares && !params.stop)) return { view: null, error: null };
   const stock = findStockRow(rows, params.symbol);
   if (!stock) return { view: null, error: `Unknown symbol ${params.symbol}.` };
   const price = params.price ? Number(params.price) : stock.price;
@@ -290,7 +291,7 @@ async function preTradeView(
 export default async function RiskPage({ searchParams }: { searchParams: Promise<RiskSearchParams> }) {
   const params = await searchParams;
   const { client } = await getCurrentUser();
-  const rows = await loadScreenerRows(client);
+  const rows = await loadScreenerRows();
   const { checks, risk } = await loadRuleChecks(client, undefined, rows);
   const { view, error } = await preTradeView(client, params, rows, risk.positions, checks.map((check) => check.rule));
   const defaults: PreTradeDefaults = {

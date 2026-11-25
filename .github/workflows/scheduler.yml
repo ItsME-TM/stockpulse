@@ -15,7 +15,7 @@ on:
     - cron: '30 10 * * 1-5'  # 16:00 SLT  stock analysis
     - cron: '15 11 * * 1-5'  # 16:45 SLT  post-close brief + evaluate + read quarterly reports
     - cron: '30 11 * * 1-5'  # 17:00 SLT  evening digest
-    - cron: '30 4 * * 6'     # Sat 10:00 SLT weekly report + cleanup + read quarterly reports (spare weekend LLM budget)
+    - cron: '30 4 * * 6'     # Sat 10:00 SLT evidence + weekly report + cleanup + read quarterly reports (spare weekend LLM budget)
   # Manual "Run workflow" button in the Actions tab, with a dropdown.
   workflow_dispatch:
     inputs:
@@ -34,6 +34,7 @@ on:
           - ratios
           - events
           - intraday
+          - evidence
           - stock-stats
           - read-reports
           - scrape-news
@@ -126,6 +127,7 @@ jobs:
               scripts/call-job.sh fundamentals ;;
             "30 11 * * 1-5") scripts/call-job.sh notify ;;
             "30 4 * * 6")
+              scripts/call-job.sh evidence
               scripts/call-job.sh notify "mode=weekly"
               scripts/call-job.sh cleanup
               scripts/call-job.sh fundamentals ;;

@@ -8,10 +8,16 @@ import { goalSummaryLine, ratesFromPerformance } from '@/lib/performance/goal';
 import { loadDealings } from '@/lib/directors/load';
 import { dealingSentence } from '@/lib/directors/dealings';
 import { changePct, journalDueThisWeek, valueOnOrBefore, weekFromCloses, WeeklyInput } from './weekly';
+import { loadIdeas } from '@/lib/ideas/load';
+import { ideaLine } from '@/lib/ideas/ideas';
+import { loadWealth } from '@/lib/wealth/load';
+import { allocationSentence, WealthSummary } from '@/lib/wealth/wealth';
+import { loadMarketValuation } from '@/lib/market/valuation-load';
 
 const WEEK_DAYS = 7;
 const HISTORY_DAYS = 14; // enough closes to find last week's close over a holiday
 const COMING_UP_DAYS = 14;
+const WEEKLY_IDEAS = 5;
 
 // Everything the Saturday report needs, for the owner (service client, so every query is filtered by userId).
 export async function loadWeeklyInput(db: SupabaseClient, userId: string, today: string): Promise<WeeklyInput> {
@@ -27,13 +33,16 @@ export async function loadWeeklyInput(db: SupabaseClient, userId: string, today:
   const trackedIds = Array.from(new Set([...holdings.map((holding) => holding.stockId), ...(watched ?? []).map((row) => row.stock_id as number)]));
 
   const historyStart = addDays(today, -HISTORY_DAYS);
-  const [closes, aspi, rules, calendar, performance, dealings] = await Promise.all([
+  const [closes, aspi, rules, calendar, performance, dealings, ideas, wealth, valuation] = await Promise.all([
     loadCloses(db, holdings.map((holding) => holding.stockId), historyStart),
     loadAspi(db, historyStart),
     loadRuleChecks(db, userId),
     loadCalendar(db, userId),
     loadPerformance(db, userId),
     loadDealings(db, { since: weekStart, stockIds: trackedIds }),
+    loadIdeas(db, userId).catch(() => []),
+    loadWealth(db, userId).catch(() => null),
+    loadMarketValuation(db, userId).catch(() => null),
   ]);
 
   const week = weekFromCloses(holdings, closes, weekAgo);
@@ -43,7 +52,8 @@ export async function loadWeeklyInput(db: SupabaseClient, userId: string, today:
   let goalLine: string | null = null;
   if (performance.goal) {
     const rates = ratesFromPerformance(performance.result, performance.tbillRatePct, performance.goal.expectedPct);
-    const startRs = performance.result?.currentValue ?? week.valueNow ?? 0;
+    const sharesRs = performance.result?.currentValue ?? week.valueNow ?? 0;
+    const startRs = sharesRs + (wealth?.otherValue ?? 0); // the goal counts everything you own
     goalLine = goalSummaryLine(performance.goal, startRs, rates);
   }
 
@@ -58,5 +68,14 @@ export async function loadWeeklyInput(db: SupabaseClient, userId: string, today:
     journalDue: journalDueThisWeek(performance.journal, weekStart, today),
     directorDealings: dealings.map(dealingSentence),
     goalLine,
+    ideas: ideas.slice(0, WEEKLY_IDEAS).map(ideaLine),
+    wealthLine: wealth ? wealthLine(wealth) : null,
+    marketValueLines: valuation && valuation.pe !== null ? valuation.sentences : [],
   };
+}
+
+function wealthLine(wealth: WealthSummary): string | null {
+  if (wealth.assets.length === 0) return null;
+  const split = allocationSentence(wealth) ?? `${Math.round(wealth.equityPct)}% in shares.`;
+  return `Net worth Rs ${Math.round(wealth.netWorth).toLocaleString('en-LK')}: ${split}`;
 }

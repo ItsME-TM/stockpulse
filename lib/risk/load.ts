@@ -1,6 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { todaySLT } from '@/lib/dates';
-import { loadScreenerSources } from '@/lib/fundamentals/load';
+import { loadScreenerSourcesCached } from '@/lib/fundamentals/load';
 import { buildScreenerRow, ScreenerRow } from '@/lib/fundamentals/screener';
 import { RiskPositionInput } from './portfolio';
 
@@ -44,9 +44,10 @@ export async function loadAverageVolumes(client: SupabaseClient, stockIds: numbe
   return volumes;
 }
 
-export async function loadScreenerRows(client: SupabaseClient): Promise<ScreenerRow[]> {
+// Every stock's screener row. Whole-market data, shared by all users through the cache.
+export async function loadScreenerRows(): Promise<ScreenerRow[]> {
   const today = todaySLT();
-  return (await loadScreenerSources(client)).map((source) => buildScreenerRow(source, today));
+  return (await loadScreenerSourcesCached()).map((source) => buildScreenerRow(source, today));
 }
 
 // One user's holdings with price, sector, beta and trading volume, ready for analysePortfolio.
@@ -55,7 +56,7 @@ export async function loadScreenerRows(client: SupabaseClient): Promise<Screener
 export async function loadRiskInputs(client: SupabaseClient, userId?: string, preloadedRows?: ScreenerRow[]): Promise<RiskPositionInput[]> {
   let holdingsQuery = client.from('holdings').select('stock_id, quantity, avg_cost');
   if (userId) holdingsQuery = holdingsQuery.eq('user_id', userId);
-  const [{ data: holdings }, rows] = await Promise.all([holdingsQuery, preloadedRows ?? loadScreenerRows(client)]);
+  const [{ data: holdings }, rows] = await Promise.all([holdingsQuery, preloadedRows ?? loadScreenerRows()]);
   const rowById = new Map(rows.map((row) => [row.id, row]));
 
   const stockIds = (holdings ?? []).map((holding) => holding.stock_id as number);

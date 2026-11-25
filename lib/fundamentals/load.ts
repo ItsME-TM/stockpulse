@@ -1,4 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
+import { unstable_cache } from 'next/cache';
+import { getServiceClient } from '@/lib/db/server';
+import { MARKET_CACHE_SECONDS, MARKET_DATA_TAG } from '@/lib/db/cache';
 import { ScreenerSource } from './screener';
 
 const STATS_COLUMNS = 'stock_id, last_price, change_pct, market_cap, high_52w, low_52w, beta_aspi, beta_spsl, turnover_ytd, shares_issued, updated_at';
@@ -77,3 +80,10 @@ export async function loadScreenerSources(client: SupabaseClient): Promise<Scree
     ratios: ratiosById.get(stock.id) ?? null,
   }));
 }
+
+// The same for every user, so it is read once and shared for 10 minutes (the market-data, ratios and stats jobs clear it).
+// Read with the service client: these are public market tables, and a cached result must not depend on who asked.
+export const loadScreenerSourcesCached = unstable_cache(async () => loadScreenerSources(getServiceClient()), ['screener-sources'], {
+  revalidate: MARKET_CACHE_SECONDS,
+  tags: [MARKET_DATA_TAG],
+});

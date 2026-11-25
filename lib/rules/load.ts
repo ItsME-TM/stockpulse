@@ -2,7 +2,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { ScreenerRow } from '@/lib/fundamentals/screener';
 import { loadRiskInputs, loadScreenerRows } from '@/lib/risk/load';
 import { analysePortfolio, PortfolioRisk } from '@/lib/risk/portfolio';
-import { checkRules, RuleCheck, RuleKind, RuleRow } from './rules';
+import { checkRules, RuleCheck, RuleKind, RuleRow, StockNumbers } from './rules';
 
 export interface RulesData {
   checks: RuleCheck[];
@@ -23,12 +23,14 @@ export async function loadRules(client: SupabaseClient, userId?: string): Promis
 }
 
 export async function loadRuleChecks(client: SupabaseClient, userId?: string, preloadedRows?: ScreenerRow[]): Promise<RulesData> {
-  const rows = preloadedRows ?? (await loadScreenerRows(client));
+  const rows = preloadedRows ?? (await loadScreenerRows());
   const [rules, inputs] = await Promise.all([loadRules(client, userId), loadRiskInputs(client, userId, rows)]);
   const risk = analysePortfolio(inputs);
   const prices = new Map<number, number>();
+  const numbers = new Map<number, StockNumbers>();
   for (const row of rows) {
     if (row.price !== null) prices.set(row.id, row.price);
+    numbers.set(row.id, { pe: row.pe, pbv: row.pbv, dividendYieldPct: row.dividendYieldPct });
   }
-  return { checks: checkRules(rules, risk, prices), risk, rows };
+  return { checks: checkRules(rules, risk, prices, numbers), risk, rows };
 }

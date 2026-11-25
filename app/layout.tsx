@@ -30,11 +30,13 @@ const NAV_LINKS = [
   { href: '/market', label: 'Market' },
   { href: '/world', label: 'World' },
   { href: '/screener', label: 'Screener' },
+  { href: '/ideas', label: 'Ideas' },
   { href: '/news', label: 'News' },
   { href: '/activity', label: 'Activity' },
   { href: '/portfolio', label: 'Portfolio' },
   { href: '/risk', label: 'Risk' },
   { href: '/performance', label: 'Performance' },
+  { href: '/wealth', label: 'Wealth' },
   { href: '/accuracy', label: 'Accuracy' },
   { href: '/admin', label: 'Admin' },
 ];

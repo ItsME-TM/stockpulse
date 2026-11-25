@@ -18,6 +18,7 @@ const JOB_BUTTONS = [
   { job: 'ratios', label: 'TradingView ratios' },
   { job: 'events', label: 'Dividends, AGMs & director dealings' },
   { job: 'intraday', label: 'Check live prices now' },
+  { job: 'evidence', label: 'Evidence (what happened next)' },
   { job: 'fundamentals', label: 'Stock stats', query: 'stats=1' },
   { job: 'fundamentals', label: 'Read reports' },
   { job: 'scrape-news', label: 'Scrape news' },

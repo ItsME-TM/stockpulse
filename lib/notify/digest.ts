@@ -44,6 +44,7 @@ export interface DigestInput {
   comingUp?: { date: string; text: string }[]; // dividends / AGMs in the next few days (lib/events)
   directorDealings?: { yours: string[]; market: string[] }; // plain sentences (lib/directors)
   newResults?: string[]; // one text per newly read quarterly report of your stocks (lib/fundamentals/results)
+  maturities?: string[]; // FDs / T-bills / bonds maturing within a week (lib/wealth)
 }
 
 const MOOD_ICONS: Record<string, string> = { bullish: '🟢', neutral: '⚪', bearish: '🔴' };
@@ -179,6 +180,10 @@ export function buildDigestBlocks(input: DigestInput): string[] {
 
   const dealings = directorDealingsBlock(input.directorDealings);
   if (dealings) blocks.push(dealings);
+
+  if (input.maturities && input.maturities.length > 0) {
+    blocks.push(['🏦 Maturing this week', ...input.maturities.map((text) => `• ${text}`)].join('\n'));
+  }
 
   if (input.comingUp && input.comingUp.length > 0) {
     blocks.push(['📅 Coming up for your stocks', ...input.comingUp.map((item) => `• ${item.date}: ${item.text}`)].join('\n'));

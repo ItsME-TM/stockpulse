@@ -22,6 +22,14 @@ import { DEFAULT_RISK_PCT, maxWeightFromRules, positionSize } from '@/lib/risk/s
 import { ratesFromPerformance } from '@/lib/performance/goal';
 import { loadAiSimulation } from '@/lib/scoring/simulate-load';
 import { loadSectorMoves } from '@/lib/market/sectors-load';
+import { loadIdeas } from '@/lib/ideas/load';
+import { loadStudies } from '@/lib/evidence/load';
+import { loadWealth } from '@/lib/wealth/load';
+import { loadMarketValuation } from '@/lib/market/valuation-load';
+import { loadIncomePlan } from '@/lib/events/income-load';
+import { parseTradeCommand } from './trades';
+import { recordTrade, removeTrade } from '@/lib/performance/record';
+import { resolveStock } from '@/lib/portfolio/stocks';
 import { helpText, isKnownCommand, ParsedCommand } from './commands';
 import {
   formatActivity,
@@ -32,6 +40,11 @@ import {
   formatGoal,
   formatAiTest,
   formatSectors,
+  formatIdeas,
+  formatEvidence,
+  formatWealth,
+  formatValuation,
+  formatIncome,
   formatPreTrade,
   formatRules,
   formatMarket,
@@ -48,6 +61,7 @@ import {
 
 const ACTIVITY_DAYS = 3;
 const DEALINGS_DAYS = 30;
+const UNDO_MINUTES = 30;
 const NO_OWNER =
   'I do not know whose portfolio to show. Set TELEGRAM_USER_ID in Vercel to your Supabase user id (Supabase -> Authentication -> Users).';
 
@@ -57,7 +71,7 @@ interface Context {
 }
 
 async function screenerRows(db: SupabaseClient): Promise<ScreenerRow[]> {
-  return loadScreenerRows(db);
+  return loadScreenerRows();
 }
 
 async function heldStockIds(ctx: Context): Promise<Map<number, { quantity: number; avgCost: number }>> {
@@ -122,7 +136,8 @@ async function stressReply(ctx: Context, args: string[]): Promise<string> {
 
 async function performanceReply(ctx: Context): Promise<string> {
   if (!ctx.userId) return NO_OWNER;
-  return formatPerformance((await loadPerformance(ctx.db, ctx.userId)).result);
+  const performance = await loadPerformance(ctx.db, ctx.userId);
+  return formatPerformance(performance.result, performance.real);
 }
 
 async function marketReply(ctx: Context): Promise<string> {
@@ -200,9 +215,61 @@ async function resultsReply(ctx: Context): Promise<string> {
 async function goalReply(ctx: Context): Promise<string> {
   if (!ctx.userId) return NO_OWNER;
   const performance = await loadPerformance(ctx.db, ctx.userId);
-  const startRs = performance.result?.currentValue ?? analysePortfolio(await loadRiskInputs(ctx.db, ctx.userId)).totalValue;
+  const sharesRs = performance.result?.currentValue ?? analysePortfolio(await loadRiskInputs(ctx.db, ctx.userId)).totalValue;
+  const startRs = sharesRs + (await loadWealth(ctx.db, ctx.userId, sharesRs)).otherValue;
   const rates = ratesFromPerformance(performance.result, performance.tbillRatePct, performance.goal?.expectedPct ?? null);
   return formatGoal(performance.goal, startRs, rates);
+}
+
+// /buy, /sell, /dividend: the same recording as the Performance page (holding, return and journal stay right).
+async function tradeReply(ctx: Context, kind: 'buy' | 'sell' | 'dividend', rawArgs: string[]): Promise<string> {
+  if (!ctx.userId) return NO_OWNER;
+  const parsed = parseTradeCommand(kind, rawArgs);
+  if (!parsed.ok) return parsed.message;
+  const stock = await resolveStock(parsed.trade.symbol);
+  if (!stock) return `I could not find ${parsed.trade.symbol}.`;
+  const result = await recordTrade(ctx.db, {
+    userId: ctx.userId,
+    stockId: stock.id,
+    symbol: stock.symbol,
+    kind,
+    tradeDate: todaySLT(),
+    quantity: parsed.trade.quantity,
+    price: parsed.trade.price,
+    fees: parsed.trade.fees,
+    amount: parsed.trade.amount,
+    notes: parsed.trade.reason,
+    stopPrice: parsed.trade.stopPrice,
+    targetPrice: parsed.trade.targetPrice,
+    source: 'telegram',
+  });
+  if (!result.ok) return result.message;
+  const extras = [
+    parsed.trade.fees ? `Fees taken as about Rs ${parsed.trade.fees.toLocaleString('en-LK')} (the usual rate); fix it on the Performance page if your contract note differs.` : null,
+    parsed.trade.stopPrice ? `Stop Rs ${parsed.trade.stopPrice}: you get a live alert if it is reached.` : null,
+    parsed.trade.targetPrice ? `Target Rs ${parsed.trade.targetPrice}: you get a live alert if it is reached.` : null,
+    parsed.trade.reason ? `Reason saved to your journal: "${parsed.trade.reason}"` : kind === 'dividend' ? null : 'Tip: add your reason after the price, it goes into your decision journal.',
+    'Wrong? Send /undo within 30 minutes.',
+  ].filter(Boolean);
+  return [result.message, ...extras].join('\n');
+}
+
+async function undoReply(ctx: Context): Promise<string> {
+  if (!ctx.userId) return NO_OWNER;
+  const since = new Date(Date.now() - UNDO_MINUTES * 60_000).toISOString();
+  const { data: last } = await ctx.db
+    .from('transactions')
+    .select('id, kind, quantity, stocks(symbol)')
+    .eq('user_id', ctx.userId)
+    .eq('source', 'telegram')
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!last) return `No trade recorded from Telegram in the last ${UNDO_MINUTES} minutes. Older trades: delete them on the Performance page.`;
+  const result = await removeTrade(ctx.db, ctx.userId, last.id);
+  const stock: any = Array.isArray(last.stocks) ? last.stocks[0] : last.stocks;
+  return result.ok ? `Removed your ${last.kind} of ${stock?.symbol ?? '?'}; the holding is back as it was.` : result.message;
 }
 
 // /size JKH 16 [1.5]: shares to buy at the last price so a fall to the stop loses at most RISK% of the portfolio.
@@ -271,14 +338,32 @@ async function replyText(command: ParsedCommand, ctx: Context): Promise<string> 
       return checkReply(ctx, command.args);
     case 'size':
       return sizeReply(ctx, command.args);
+    case 'buy':
+    case 'sell':
+    case 'dividend':
+      return tradeReply(ctx, command.name, command.rawArgs);
+    case 'undo':
+      return undoReply(ctx);
     case 'calendar':
       return calendarReply(ctx);
+    case 'income':
+      if (!ctx.userId) return NO_OWNER;
+      return formatIncome(await loadIncomePlan(ctx.db, ctx.userId));
+    case 'value':
+      return formatValuation(await loadMarketValuation(ctx.db, ctx.userId ?? undefined));
+    case 'wealth':
+      if (!ctx.userId) return NO_OWNER;
+      return formatWealth(await loadWealth(ctx.db, ctx.userId));
+    case 'ideas':
+      return formatIdeas(await loadIdeas(ctx.db, ctx.userId ?? undefined));
+    case 'evidence':
+      return formatEvidence(await loadStudies(ctx.db));
     case 'sectors': {
       const { moves, asOf } = await loadSectorMoves(ctx.db, ctx.userId ?? undefined);
       return formatSectors(moves, asOf);
     }
     case 'aitest':
-      return formatAiTest(await loadAiSimulation(ctx.db));
+      return formatAiTest(await loadAiSimulation());
     case 'market':
       return marketReply(ctx);
     case 'world':

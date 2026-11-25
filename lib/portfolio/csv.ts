@@ -16,7 +16,7 @@ const SYMBOL_HEADERS = ['symbol', 'security', 'code', 'stock', 'ticker'];
 const QUANTITY_HEADERS = ['quantity', 'qty', 'holding', 'shares', 'volume'];
 const COST_HEADERS = ['avg', 'average', 'cost', 'price'];
 
-function splitCsvLine(line: string): string[] {
+export function splitCsvLine(line: string): string[] {
   const cells: string[] = [];
   let current = '';
   let insideQuotes = false;
@@ -34,7 +34,7 @@ function splitCsvLine(line: string): string[] {
   return cells;
 }
 
-function findColumn(headers: string[], keywords: string[]): number {
+export function findColumn(headers: string[], keywords: string[]): number {
   return headers.findIndex((header) => keywords.some((keyword) => header.includes(keyword)));
 }
 

@@ -1,4 +1,5 @@
 import { createJobRoute } from '@/lib/jobs/runner';
+import { clearCache, ANALYSIS_TAG } from '@/lib/db/cache';
 import { getServiceClient } from '@/lib/db/server';
 import { getTrackedStocks } from '@/lib/db/tracked';
 import { todaySLT } from '@/lib/dates';
@@ -11,6 +12,8 @@ import { confidence, finalScore, quantScore, signalFromScore } from '@/lib/scori
 import { buildStockInputs, StockInputs } from '@/lib/scoring/stock-inputs';
 import { percentChange } from '@/lib/indicators/compute';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
+import { loadCalibration } from '@/lib/scoring/calibration-store';
+import { calibrateConfidence, Calibration } from '@/lib/scoring/calibration';
 
 export const maxDuration = 60;
 
@@ -38,13 +41,16 @@ async function loadAspiReturn20d(): Promise<number | null> {
   return percentChange(rows, 20);
 }
 
-function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisOutput | null, model: string) {
+function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisOutput | null, model: string, calibration: Calibration) {
   const adjustment = llm?.score_adjustment ?? 0;
   const mood = (inputs.prompt.computed_scores as { market_mood: number }).market_mood;
-  const quant = quantScore(inputs.technical, inputs.news, mood);
+  const quant = quantScore(inputs.technical, inputs.news, mood, calibration.weights);
   const final = finalScore(quant, adjustment);
   const computedConfidence = confidence(final, inputs.coverage, inputs.articlesIn14Days, inputs.dataAgeDays);
-  const blendedConfidence = llm ? Math.min(computedConfidence, round2((computedConfidence + llm.confidence) / 2 + 0.05)) : computedConfidence;
+  const rawConfidence = llm ? Math.min(computedConfidence, round2((computedConfidence + llm.confidence) / 2 + 0.05)) : computedConfidence;
+  // Adjusted by how often past signals at this confidence were right; the raw value is kept for the next calibration.
+  const blendedConfidence = calibrateConfidence(rawConfidence, calibration.confidenceMap);
+  const computedScores = { ...(inputs.prompt.computed_scores as Record<string, unknown>), weights: calibration.weights, raw_confidence: rawConfidence };
   const atrBand = inputs.atr14 !== null ? inputs.atr14 * ATR_BAND_MULTIPLIER : null;
 
   return {
@@ -63,7 +69,7 @@ function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisO
     action_for_new_buyer: llm?.action_for_new_buyer ?? null,
     support: llm?.support ?? (inputs.lastClose !== null && atrBand !== null ? round2(inputs.lastClose - atrBand) : null),
     resistance: llm?.resistance ?? (inputs.lastClose !== null && atrBand !== null ? round2(inputs.lastClose + atrBand) : null),
-    inputs_snapshot: { ...inputs.prompt, article_ids: inputs.articleIds },
+    inputs_snapshot: { ...inputs.prompt, computed_scores: computedScores, article_ids: inputs.articleIds },
     model,
   };
 }
@@ -82,9 +88,12 @@ const handler = createJobRoute(
     const hasQuantOnly = new Set((existing ?? []).filter((row) => row.model === QUANT_ONLY_MODEL).map((row) => row.stock_id));
     const pending = tracked.filter((stock) => !doneWithLlm.has(stock.id));
 
-    const marketMood = await loadMarketMood();
-    const aspiReturn20d = await loadAspiReturn20d();
-    const macroEvents = await loadRecentMacroEvents(db);
+    const [marketMood, aspiReturn20d, macroEvents, calibration] = await Promise.all([
+      loadMarketMood(),
+      loadAspiReturn20d(),
+      loadRecentMacroEvents(db),
+      loadCalibration(db),
+    ]);
     const stocksPerCall = dailyBudget() >= BIG_BUDGET_THRESHOLD ? 1 : STOCKS_PER_CALL_SMALL_BUDGET;
 
     let processed = 0;
@@ -127,7 +136,7 @@ const handler = createJobRoute(
       for (const inputs of inputsList) {
         const llmResult = llmResults.get(inputs.symbol) ?? null;
         if (!llmResult && hasQuantOnly.has(inputs.stockId)) continue; // nothing new to save
-        const row = buildRow(inputs, today, llmResult, llmResult ? model : QUANT_ONLY_MODEL);
+        const row = buildRow(inputs, today, llmResult, llmResult ? model : QUANT_ONLY_MODEL, calibration);
         const { error } = await db.from('stock_analysis').upsert(row, { onConflict: 'stock_id,analysis_date' });
         if (!error) {
           processed += 1;
@@ -137,6 +146,7 @@ const handler = createJobRoute(
       }
     }
 
+    if (processed > 0) clearCache(ANALYSIS_TAG);
     const remaining = tracked.filter((stock) => !doneWithLlm.has(stock.id)).length;
     return { processed, remaining, llmCalls, note };
   },

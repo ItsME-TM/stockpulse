@@ -14,17 +14,26 @@ export const COMMANDS: BotCommand[] = [
   { name: 'risk', description: 'Concentration, how easily you can sell, and warnings' },
   { name: 'stress', args: '[scenario]', description: 'What-if tests (crash, rupee, rates, oil...) on your portfolio', example: '/stress rupee' },
   { name: 'performance', description: 'Your return vs the ASPI and T-bills since tracking started' },
+  { name: 'wealth', description: 'Your net worth: shares plus FDs, T-bills, bonds and savings, and what matures soon' },
   { name: 'goal', description: 'Your wealth goal: when you reach it at your real return, the market and T-bills' },
   { name: 'rules', description: 'Your personal rules: which are kept and which are broken' },
   { name: 'check', args: 'SYMBOL SHARES [PRICE]', description: 'Check a buy before you place it: cost, fees, weight, rules', example: '/check JKH 1000' },
   { name: 'size', args: 'SYMBOL STOP [RISK%]', description: 'How many shares to buy so a fall to your stop costs at most 1% of your portfolio', example: '/size JKH 16' },
+  { name: 'buy', args: 'SYMBOL SHARES PRICE [stop X] [target Y] [reason]', description: 'Record a buy: updates your holding, performance and journal', example: '/buy JKH 1000 18.50 stop 16 cheap vs peers' },
+  { name: 'sell', args: 'SYMBOL SHARES PRICE [reason]', description: 'Record a sale (fees are added at the usual rate)', example: '/sell JKH 500 21.40' },
+  { name: 'dividend', args: 'SYMBOL AMOUNT', description: 'Record a dividend you received (rupees after tax)', example: '/dividend MELS 2750' },
+  { name: 'undo', description: 'Remove the last trade you recorded from Telegram (within 30 minutes)' },
   { name: 'calendar', description: 'Coming dividends (XD and payment dates) and AGMs for your stocks' },
   { name: 'aitest', description: 'Did following the AI signals beat the market? (paper portfolio, last year)' },
   { name: 'market', description: "Today's market brief, mood and the ASPI" },
+  { name: 'value', description: 'Is the market cheap? Market P/E vs its history, and what shares earn vs T-bills' },
   { name: 'sectors', description: 'Which sectors are rising or falling over 1 week, 1 month and 3 months' },
   { name: 'world', description: 'Oil, LP gas, gold, the dollar and other world prices that are moving' },
+  { name: 'ideas', description: 'Stocks where several good signs line up this week (a list to research)' },
+  { name: 'evidence', description: 'What happened next on the CSE after director buying, results and unusual activity' },
   { name: 'cheap', description: 'Profitable stocks with P/E 10 or less (lowest first)' },
   { name: 'dividends', description: 'Stocks with a dividend yield of 5% or more' },
+  { name: 'income', description: 'Dividend income for the next 12 months, yield on what you paid, how steadily each pays' },
   { name: 'results', description: 'Latest quarterly results of your stocks vs the same period last year' },
   { name: 'directors', description: 'Director share purchases and sales: your stocks and the biggest in the market (30 days)' },
   { name: 'activity', description: 'Unusual trading in your stocks over the last 3 days' },
@@ -35,7 +44,8 @@ const HELP_ALIASES = ['start', 'help'];
 
 export interface ParsedCommand {
   name: string;
-  args: string[];
+  args: string[]; // upper case, for symbols
+  rawArgs: string[]; // as typed, for your reason text in /buy and /sell
 }
 
 // "/stock@MyBot jkh" -> { name: 'stock', args: ['JKH'] }. Not a command -> null.
@@ -45,7 +55,7 @@ export function parseCommand(text: string | undefined): ParsedCommand | null {
   const [head, ...rest] = trimmed.split(/\s+/);
   const name = head.slice(1).split('@')[0].toLowerCase();
   if (!name) return null;
-  return { name: HELP_ALIASES.includes(name) ? 'help' : name, args: rest.map((arg) => arg.toUpperCase()) };
+  return { name: HELP_ALIASES.includes(name) ? 'help' : name, args: rest.map((arg) => arg.toUpperCase()), rawArgs: rest };
 }
 
 export function isKnownCommand(name: string): boolean {

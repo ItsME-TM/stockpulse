@@ -1,4 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
+import { unstable_cache } from 'next/cache';
+import { getServiceClient } from '@/lib/db/server';
+import { ANALYSIS_CACHE_SECONDS, ANALYSIS_TAG } from '@/lib/db/cache';
 import { addDays, todaySLT } from '@/lib/dates';
 import { loadAspi, loadCloses } from '@/lib/performance/load';
 import { simulateFollowingAi, SimulationResult } from './simulate';
@@ -27,8 +30,7 @@ async function loadSignals(client: SupabaseClient, since: string): Promise<Map<n
   return signals;
 }
 
-// The last year of AI signals replayed as a paper portfolio (Accuracy page, /aitest).
-export async function loadAiSimulation(client: SupabaseClient): Promise<SimulationResult | null> {
+async function replay(client: SupabaseClient): Promise<SimulationResult | null> {
   const since = addDays(todaySLT(), -LOOKBACK_DAYS);
   const signals = await loadSignals(client, since);
   if (signals.size === 0) return null;
@@ -37,3 +39,10 @@ export async function loadAiSimulation(client: SupabaseClient): Promise<Simulati
   const dates = aspi.map(([date]) => date).filter((date) => date >= firstDate);
   return simulateFollowingAi({ signals, closes, aspi, dates });
 }
+
+// The last year of AI signals replayed as a paper portfolio (Accuracy page, /aitest). Heavy, and it only changes when new
+// signals are written, so it is shared for an hour (the analyze-stocks job clears it).
+export const loadAiSimulation = unstable_cache(async () => replay(getServiceClient()), ['ai-simulation'], {
+  revalidate: ANALYSIS_CACHE_SECONDS,
+  tags: [ANALYSIS_TAG],
+});

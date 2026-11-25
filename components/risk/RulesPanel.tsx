@@ -63,7 +63,7 @@ export function RulesPanel({ checks }: { checks: RuleCheck[] }) {
           ))}
         </select>
         <input name="threshold" type="number" step="any" min="0" className="input" placeholder="X" required />
-        <input name="symbol" className="input" placeholder="Symbol (price alerts only)" />
+        <input name="symbol" className="input" placeholder="Symbol (price, P/E, P/BV, yield alerts)" />
         <input name="note" className="input sm:col-span-2" placeholder="Why this rule? (optional)" />
         <SubmitButton variant="primary" pendingLabel="Adding...">
           Add rule

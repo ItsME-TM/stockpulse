@@ -1,0 +1,85 @@
+import { formatNumber } from '@/lib/db/queries';
+import { Calibration, DEFAULT_WEIGHTS, MIN_SAMPLES } from '@/lib/scoring/calibration';
+
+function percent(value: number): string {
+  return `${formatNumber(value * 100, 0)}%`;
+}
+
+const PARTS: { key: keyof Calibration['weights']; label: string }[] = [
+  { key: 'technical', label: 'Chart trend' },
+  { key: 'news', label: 'Company news' },
+  { key: 'market', label: 'Market mood' },
+];
+
+// How the app tunes its own signals from what actually happened after past ones.
+export function CalibrationCard({ calibration, updatedAt }: { calibration: Calibration; updatedAt: string | null }) {
+  return (
+    <section className="card space-y-3">
+      <div>
+        <h2 className="font-semibold">How the signals tune themselves</h2>
+        <p className="text-sm muted">
+          After each evaluation the app checks which score parts have tracked the next 5 days best and gives them a bit more weight (at most
+          half learned, each part kept between 10% and 60%). It also checks whether confidence matched reality and adjusts new signals.
+          Needs {MIN_SAMPLES} scored signals before it changes anything.
+        </p>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <table className="w-full">
+          <thead>
+            <tr className="text-xs muted">
+              <th className="table-cell">Part of the score</th>
+              <th className="table-cell text-right">Weight now</th>
+              <th className="table-cell text-right">Default</th>
+            </tr>
+          </thead>
+          <tbody>
+            {PARTS.map((part) => (
+              <tr key={part.key} className="row-hover">
+                <td className="table-cell">{part.label}</td>
+                <td className="table-cell text-right font-medium">{percent(calibration.weights[part.key])}</td>
+                <td className="table-cell text-right muted">{percent(DEFAULT_WEIGHTS[part.key])}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <table className="w-full">
+          <thead>
+            <tr className="text-xs muted">
+              <th className="table-cell">Confidence shown</th>
+              <th className="table-cell text-right">Actually right</th>
+              <th className="table-cell text-right">Cases</th>
+            </tr>
+          </thead>
+          <tbody>
+            {calibration.confidenceMap.length === 0 && (
+              <tr>
+                <td className="table-cell muted" colSpan={3}>
+                  No scored signals yet.
+                </td>
+              </tr>
+            )}
+            {calibration.confidenceMap.map((bucket) => (
+              <tr key={bucket.from} className="row-hover">
+                <td className="table-cell">
+                  {percent(bucket.from)}-{percent(bucket.to)} (avg {percent(bucket.predicted)})
+                </td>
+                <td className="table-cell text-right font-medium">{percent(bucket.actual)}</td>
+                <td className="table-cell text-right">{bucket.cases}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {calibration.notes.length > 0 && (
+        <ul className="list-disc space-y-1 pl-5 text-sm">
+          {calibration.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
+      <p className="text-xs muted">
+        {calibration.samples} scored signals{updatedAt ? ` · updated ${updatedAt.slice(0, 10)}` : ''} · runs with Evaluate after each close.
+      </p>
+    </section>
+  );
+}

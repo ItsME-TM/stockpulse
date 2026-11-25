@@ -2,12 +2,14 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { SupabaseClient } from '@supabase/supabase-js';
 import { getCurrentUser } from '@/lib/db/session';
 import { getLastCloses } from '@/lib/db/queries';
 import { todaySLT } from '@/lib/dates';
 import { resolveStock } from '@/lib/portfolio/stocks';
-import { applyTrade, HoldingState, reverseTrade, TradeError, TradeInput } from '@/lib/performance/holdings';
+import { TradeInput } from '@/lib/performance/holdings';
+import { recordTrade as saveTrade, removeTrade } from '@/lib/performance/record';
+import { parseTradesCsv, planImport } from '@/lib/portfolio/trades-csv';
+import { getServiceClient } from '@/lib/db/server';
 
 const PAGE = '/performance';
 const TRADE_KINDS = ['buy', 'sell', 'dividend'];
@@ -28,22 +30,6 @@ function backWith(message: string): never {
 function positiveNumber(formData: FormData, field: string): number | null {
   const value = Number(String(formData.get(field) ?? '').replace(/,/g, ''));
   return Number.isFinite(value) && value > 0 ? value : null;
-}
-
-async function loadHolding(client: SupabaseClient, stockId: number): Promise<HoldingState | null> {
-  const { data } = await client.from('holdings').select('quantity, avg_cost').eq('stock_id', stockId).maybeSingle();
-  if (!data) return null;
-  return { quantity: Number(data.quantity), avgCost: Number(data.avg_cost) };
-}
-
-async function saveHolding(client: SupabaseClient, userId: string, stockId: number, holding: HoldingState | null) {
-  if (holding === null) {
-    await client.from('holdings').delete().eq('stock_id', stockId);
-    return;
-  }
-  await client
-    .from('holdings')
-    .upsert({ user_id: userId, stock_id: stockId, quantity: holding.quantity, avg_cost: holding.avgCost }, { onConflict: 'user_id,stock_id' });
 }
 
 // Current holdings become 'opening' trades at the latest close: from today, the return is measured from there.
@@ -87,64 +73,88 @@ export async function recordTrade(formData: FormData) {
   if (!TRADE_KINDS.includes(kind)) backWith('Pick buy, sell or dividend.');
   const stock = await resolveStock(String(formData.get('symbol') ?? ''));
   if (!stock) backWith('Unknown symbol.');
-  const tradeDate = String(formData.get('trade_date') ?? '') || todaySLT();
-  const notes = String(formData.get('notes') ?? '').trim() || null;
-
-  if (kind === 'dividend') {
-    const amount = positiveNumber(formData, 'amount');
-    if (amount === null) backWith('Enter the dividend you received in rupees.');
-    const { error } = await client.from('transactions').insert({ user_id: user.id, stock_id: stock.id, trade_date: tradeDate, kind, amount, notes });
-    backWith(error ? `Saving failed: ${error.message}` : `Dividend of Rs ${amount} from ${stock.symbol} saved.`);
-  }
-
   const trade = readTrade(formData);
-  if (trade.quantity === 0 || trade.price === 0) backWith('Quantity and price must be positive numbers.');
-  const oldHolding = await loadHolding(client, stock.id);
-  let newHolding: HoldingState | null;
-  try {
-    newHolding = applyTrade(oldHolding, trade);
-  } catch (error) {
-    if (error instanceof TradeError) backWith(error.message);
-    throw error;
-  }
-
-  const { error } = await client.from('transactions').insert({
-    user_id: user.id,
-    stock_id: stock.id,
-    trade_date: tradeDate,
-    kind: trade.kind,
+  const result = await saveTrade(client, {
+    userId: user.id,
+    stockId: stock.id,
+    symbol: stock.symbol,
+    kind: kind as 'buy' | 'sell' | 'dividend',
+    tradeDate: String(formData.get('trade_date') ?? '') || todaySLT(),
     quantity: trade.quantity,
     price: trade.price,
     fees: trade.fees,
-    notes,
-    target_price: positiveNumber(formData, 'target_price'),
-    stop_price: positiveNumber(formData, 'stop_price'),
-    cost_basis: trade.kind === 'sell' ? (oldHolding?.avgCost ?? null) : null, // realized profit = proceeds - this x shares
+    amount: positiveNumber(formData, 'amount') ?? undefined,
+    notes: String(formData.get('notes') ?? '').trim() || null,
+    targetPrice: positiveNumber(formData, 'target_price'),
+    stopPrice: positiveNumber(formData, 'stop_price'),
+    source: 'app',
   });
-  if (error) backWith(`Saving failed: ${error.message}`);
-  await saveHolding(client, user.id, stock.id, newHolding);
-  backWith(`${trade.kind === 'buy' ? 'Bought' : 'Sold'} ${trade.quantity} ${stock.symbol} saved; your holding is updated.`);
+  backWith(result.message);
 }
 
 // Delete a wrongly entered trade and undo its effect on the holding.
 export async function deleteTrade(formData: FormData) {
   const { client, user } = await requireUser();
-  const id = Number(formData.get('id'));
-  const { data: row } = await client.from('transactions').select('id, stock_id, kind, quantity, price, fees').eq('id', id).maybeSingle();
-  if (!row) backWith('Trade not found.');
-  if (row.kind === 'opening') backWith('Starting positions can only be removed with "Start again".');
+  const result = await removeTrade(client, user.id, Number(formData.get('id')));
+  backWith(result.message);
+}
 
-  if (row.kind === 'buy' || row.kind === 'sell') {
-    const trade: TradeInput = { kind: row.kind, quantity: Number(row.quantity), price: Number(row.price), fees: Number(row.fees ?? 0) };
-    try {
-      await saveHolding(client, user.id, row.stock_id, reverseTrade(await loadHolding(client, row.stock_id), trade));
-    } catch (error) {
-      if (error instanceof TradeError) backWith(error.message);
-      throw error;
-    }
+const MAX_IMPORT_MESSAGES = 3;
+
+// A broker trade-history CSV: trades after tracking started are added in date order (holdings updated as they go).
+export async function importTrades(formData: FormData) {
+  const { client, user } = await requireUser();
+  const file = formData.get('file');
+  const pasted = String(formData.get('csv_text') ?? '');
+  const text = file instanceof File && file.size > 0 ? await file.text() : pasted;
+  const parsed = parseTradesCsv(text);
+  if (parsed.trades.length === 0) backWith(parsed.errors[0] ?? 'No trades found in the file.');
+
+  const { data: existing } = await client.from('transactions').select('stock_id, trade_date, kind, quantity, price').order('trade_date');
+  if (!existing || existing.length === 0) backWith('Press "Start tracking" first: imported trades are added on top of your starting positions.');
+  const trackingStart = existing[0].trade_date as string;
+
+  // One query for the stock list instead of one per row.
+  const { data: stocks } = await getServiceClient().from('stocks').select('id, symbol');
+  const bySymbol = new Map<string, { id: number; symbol: string }>();
+  for (const stock of stocks ?? []) {
+    bySymbol.set(stock.symbol, stock);
+    const base = stock.symbol.split('.')[0];
+    if (!bySymbol.has(base)) bySymbol.set(base, stock);
   }
-  const { error } = await client.from('transactions').delete().eq('id', id);
-  backWith(error ? `Deleting failed: ${error.message}` : 'Trade deleted.');
+  const plan = planImport(
+    parsed.trades,
+    (symbol) => bySymbol.get(symbol),
+    existing.map((row) => ({ stockId: row.stock_id, tradeDate: row.trade_date, kind: row.kind, quantity: Number(row.quantity), price: Number(row.price) })),
+    trackingStart,
+  );
+
+  let added = 0;
+  const problems: string[] = [];
+  for (const trade of plan.toAdd) {
+    const result = await saveTrade(client, {
+      userId: user.id,
+      stockId: trade.stockId,
+      symbol: trade.stockSymbol,
+      kind: trade.kind,
+      tradeDate: trade.tradeDate,
+      quantity: trade.quantity,
+      price: trade.price,
+      fees: trade.fees,
+      notes: 'Imported from trade history',
+      source: 'import',
+    });
+    if (result.ok) added += 1;
+    else problems.push(`row ${trade.row} (${trade.symbol}): ${result.message}`);
+  }
+
+  const parts = [`${added} trades added`];
+  if (plan.alreadyRecorded > 0) parts.push(`${plan.alreadyRecorded} duplicates skipped`);
+  if (plan.beforeTracking > 0) parts.push(`${plan.beforeTracking} from before tracking started skipped (they are in your starting positions)`);
+  if (plan.unknownSymbols.length > 0) parts.push(`unknown symbols: ${plan.unknownSymbols.join(', ')}`);
+  if (parsed.errors.length > 0) parts.push(`${parsed.errors.length} rows could not be read`);
+  if (problems.length > 0) parts.push(`failed: ${problems.slice(0, MAX_IMPORT_MESSAGES).join('; ')}`);
+  backWith(parts.join('. ') + '.');
 }
 
 // Wipe the trade history (holdings are kept) so tracking can start again from today.
@@ -183,6 +193,14 @@ export async function saveGoal(formData: FormData) {
     updated_at: new Date().toISOString(),
   });
   backWith(error ? `Saving failed: ${error.message}` : 'Goal saved. The weekly Telegram report tracks it.');
+}
+
+export async function saveInflationRate(formData: FormData) {
+  const { client, user } = await requireUser();
+  const rate = optionalNumber(formData, 'inflation_rate_pct');
+  if (rate === null || rate < -10 || rate > 100) backWith('Enter the yearly inflation as a percentage, for example 5.2.');
+  const { error } = await client.from('user_settings').upsert({ user_id: user.id, inflation_rate_pct: rate, updated_at: new Date().toISOString() });
+  backWith(error ? `Saving failed: ${error.message}` : `Inflation set to ${rate}%.`);
 }
 
 export async function saveTbillRate(formData: FormData) {

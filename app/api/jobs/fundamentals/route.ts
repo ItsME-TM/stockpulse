@@ -1,4 +1,5 @@
 import { createJobRoute } from '@/lib/jobs/runner';
+import { clearCache, MARKET_DATA_TAG } from '@/lib/db/cache';
 import { getServiceClient } from '@/lib/db/server';
 import { getTrackedStockIds } from '@/lib/db/tracked';
 import { throwIfWriteFailed } from '@/lib/db/write';
@@ -100,6 +101,7 @@ async function runStatsSync(deadline: Deadline) {
     });
     throwIfWriteFailed(error, 'Saving stock stats');
   }
+  clearCache(MARKET_DATA_TAG);
   return { processed, remaining: Math.max(0, due.length - processed) };
 }
 
@@ -114,6 +116,7 @@ async function runReports(deadline: Deadline) {
   const note = [`${listsChecked} report lists checked`, `${read} reports read`, `${covered.size} stocks covered by TradingView (skipped)`, stopReason]
     .filter(Boolean)
     .join('; ');
+  if (read > 0) clearCache(MARKET_DATA_TAG);
   return { processed: listsChecked + read, remaining, llmCalls: read, note };
 }
 

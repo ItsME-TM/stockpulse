@@ -12,9 +12,12 @@ import { ratesFromPerformance } from '@/lib/performance/goal';
 import { realizedSummary, unrealizedRs } from '@/lib/performance/realized';
 import { ProfitSummary } from '@/components/performance/ProfitSummary';
 import { getLastCloses } from '@/lib/db/queries';
+import { loadOtherAssets } from '@/lib/wealth/load';
+import { summariseWealth } from '@/lib/wealth/wealth';
 import { SupabaseClient } from '@supabase/supabase-js';
 import SubmitButton from '@/components/SubmitButton';
-import { deleteTrade, recordTrade, restartTracking, saveTbillRate, startTracking } from './actions';
+import { deleteTrade, importTrades, recordTrade, restartTracking, saveInflationRate, saveTbillRate, startTracking } from './actions';
+import { RealReturns } from '@/lib/performance/real';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Performance' };
@@ -56,6 +59,61 @@ function ResultCard({ title, value, note, valueClass }: { title: string; value: 
       <div className={`text-2xl font-bold ${valueClass}`}>{value}</div>
       <p className="mt-1 text-xs muted">{note}</p>
     </div>
+  );
+}
+
+function RealCards({ real }: { real: RealReturns }) {
+  const rupee = real.rupeeChangePct;
+  let rupeeNote = 'No dollar rate saved yet (World prices job).';
+  if (rupee !== null) rupeeNote = `The rupee ${rupee > 0 ? 'weakened' : 'strengthened'} ${formatNumber(Math.abs(rupee), 1)}% against the dollar since ${real.fxStartDate}.`;
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <ResultCard
+        title="After inflation (real return)"
+        value={formatPercent(real.afterInflationPct)}
+        valueClass={changeClass(real.afterInflationPct)}
+        note={real.inflationPct === null ? 'Set the inflation rate below.' : `Prices rose about ${formatNumber(real.inflationPct, 1)}% over the same days: this is what your gain really buys.`}
+      />
+      <ResultCard title="In US dollars" value={formatPercent(real.usdPct)} valueClass={changeClass(real.usdPct)} note={rupeeNote} />
+    </div>
+  );
+}
+
+function ImportTradesForm() {
+  return (
+    <details className="card">
+      <summary className="cursor-pointer font-semibold">Import trade history (CSV from ATrad)</summary>
+      <form action={importTrades} className="mt-2 space-y-2">
+        <p className="text-xs muted">
+          Needs columns for date, symbol, buy/sell, quantity and price (fees or net amount optional; otherwise the usual 1.12% is used).
+          Trades after tracking started are added in date order and update your holdings; ones already recorded or from before tracking
+          are skipped, so importing the same file twice is safe.
+        </p>
+        <input className="input" name="file" type="file" accept=".csv,text/csv" />
+        <textarea className="input" name="csv_text" rows={3} placeholder="...or paste CSV text here" />
+        <SubmitButton variant="primary" pendingLabel="Importing...">
+          Import trades
+        </SubmitButton>
+      </form>
+    </details>
+  );
+}
+
+function InflationForm({ rate }: { rate: number | null }) {
+  return (
+    <form action={saveInflationRate} className="card space-y-2">
+      <h2 className="font-semibold">Inflation</h2>
+      <p className="text-xs muted">
+        The latest yearly inflation (CCPI, year on year) from the Department of Census and Statistics or CBSL. Update it once a month; it
+        turns your return into a real return.
+      </p>
+      <div className="flex gap-2">
+        <input name="inflation_rate_pct" type="number" step="any" className="input" placeholder="Yearly %, e.g. 5.2" defaultValue={rate ?? ''} required />
+        <SubmitButton variant="primary" pendingLabel="Saving...">
+          Save
+        </SubmitButton>
+      </div>
+    </form>
   );
 }
 
@@ -261,11 +319,15 @@ function holdingsCost(holdings: HoldingValue[]): number {
 export default async function PerformancePage({ searchParams }: { searchParams: Promise<{ message?: string }> }) {
   const { message } = await searchParams;
   const { client } = await getCurrentUser();
-  const { transactions, tbillRatePct, goal, result, journal } = await loadPerformance(client);
-  const holdingValues = await loadHoldingValues(client);
-  const startRs = result ? result.currentValue : holdingsCost(holdingValues);
+  const { transactions, tbillRatePct, goal, inflationRatePct, real, result, journal } = await loadPerformance(client);
+  const [holdingValues, otherAssets] = await Promise.all([loadHoldingValues(client), loadOtherAssets(client)]);
+  // The goal counts everything you own: shares plus FDs, T-bills and savings from the Wealth page.
+  const otherRs = summariseWealth(0, otherAssets, todaySLT(), null).otherValue;
+  const sharesRs = result ? result.currentValue : holdingsCost(holdingValues);
+  const startRs = sharesRs + otherRs;
   const profit = realizedSummary([...transactions].reverse());
-  const startNote = result ? 'your portfolio today' : 'what your holdings cost';
+  let startNote = result ? 'your portfolio today' : 'what your holdings cost';
+  if (otherRs > 0) startNote += ' plus your FDs, T-bills and savings on the Wealth page';
   const goalRates = ratesFromPerformance(result, tbillRatePct, goal?.expectedPct ?? null);
 
   return (
@@ -302,10 +364,13 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
       )}
 
       {result && <Results result={result} />}
+      {real && <RealCards real={real} />}
 
       <div className="grid gap-4 md:grid-cols-2">
         {result && <TradeForm />}
         <TbillForm rate={tbillRatePct} />
+        <InflationForm rate={inflationRatePct} />
+        {result && <ImportTradesForm />}
       </div>
 
       <ProfitSummary summary={profit} unrealized={unrealizedRs(holdingValues)} />

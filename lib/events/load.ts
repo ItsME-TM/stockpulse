@@ -27,12 +27,22 @@ export async function loadCalendar(client: SupabaseClient, userId?: string): Pro
   const stockIds = Array.from(new Set([...sharesHeld.keys(), ...(watched ?? []).map((row) => row.stock_id as number)]));
   if (stockIds.length === 0) return { upcoming: [], yearlyDividendIncome: 0 };
 
-  const { data } = await client
+  const events = await loadEventRows(client, stockIds);
+  const today = todaySLT();
+  return { upcoming: upcomingEvents(events, today, sharesHeld), yearlyDividendIncome: dividendsLastYear(events, today, sharesHeld) };
+}
+
+// Corporate events of some stocks (shared by the calendar and the dividend income plan).
+export async function loadEventRows(client: SupabaseClient, stockIds: number[], kind?: string): Promise<CorporateEventRow[]> {
+  if (stockIds.length === 0) return [];
+  let query = client
     .from('corporate_events')
     .select('announcement_id, stock_id, kind, announced_on, xd_date, payment_date, event_date, amount_per_share, remarks, url, stocks(symbol)')
     .in('stock_id', stockIds)
     .limit(1000);
-  const events: CorporateEventRow[] = (data ?? []).map((row: any) => {
+  if (kind) query = query.eq('kind', kind);
+  const { data } = await query;
+  return (data ?? []).map((row: any) => {
     const stock = Array.isArray(row.stocks) ? row.stocks[0] : row.stocks;
     return {
       announcementId: Number(row.announcement_id),
@@ -48,7 +58,4 @@ export async function loadCalendar(client: SupabaseClient, userId?: string): Pro
       url: row.url,
     };
   });
-
-  const today = todaySLT();
-  return { upcoming: upcomingEvents(events, today, sharesHeld), yearlyDividendIncome: dividendsLastYear(events, today, sharesHeld) };
 }

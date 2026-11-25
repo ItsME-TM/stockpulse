@@ -7,8 +7,8 @@ import { buildScreenerRow } from '@/lib/fundamentals/screener';
 
 describe('commands', () => {
   it('parses commands, bot mentions and arguments', () => {
-    expect(parseCommand('/stock@StockPulseBot jkh')).toEqual({ name: 'stock', args: ['JKH'] });
-    expect(parseCommand('/PORTFOLIO')).toEqual({ name: 'portfolio', args: [] });
+    expect(parseCommand('/stock@StockPulseBot jkh')).toEqual({ name: 'stock', args: ['JKH'], rawArgs: ['jkh'] });
+    expect(parseCommand('/PORTFOLIO')).toEqual({ name: 'portfolio', args: [], rawArgs: [] });
     expect(parseCommand('/start')?.name).toBe('help');
     expect(parseCommand('hello')).toBeNull();
     expect(parseCommand(undefined)).toBeNull();

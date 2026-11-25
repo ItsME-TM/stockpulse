@@ -3,6 +3,8 @@ import { formatNumber } from '@/lib/db/queries';
 import { confidenceBucket, groupBy, GroupStats, groupStats, OutcomeRow } from '@/lib/scoring/accuracy';
 import { loadAiSimulation } from '@/lib/scoring/simulate-load';
 import { AiSimulationCard } from '@/components/AiSimulationCard';
+import { CalibrationCard } from '@/components/CalibrationCard';
+import { loadCalibration } from '@/lib/scoring/calibration-store';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Accuracy' };
@@ -41,9 +43,10 @@ function StatsTable({ title, rows }: { title: string; rows: GroupStats[] }) {
 
 export default async function AccuracyPage() {
   const { client } = await getCurrentUser();
-  const [{ data }, simulation] = await Promise.all([
+  const [{ data }, simulation, calibration] = await Promise.all([
     client.from('prediction_outcomes').select('ret_5d, ret_20d, aspi_ret_5d, hit_5d, hit_20d, stock_analysis(signal, confidence, model, stocks(symbol))'),
-    loadAiSimulation(client),
+    loadAiSimulation(),
+    loadCalibration(client),
   ]);
 
   const rows: OutcomeRow[] = ((data ?? []) as any[])
@@ -76,6 +79,7 @@ export default async function AccuracyPage() {
         4-6 weeks before trusting these numbers.
       </p>
       <AiSimulationCard result={simulation} />
+      <CalibrationCard calibration={calibration} updatedAt={calibration.updatedAt} />
       {rows.length === 0 ? (
         <p className="card text-sm muted">No evaluated signals yet. The evaluate job scores signals once they are 1, 5 and 20 trading days old.</p>
       ) : (

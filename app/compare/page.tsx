@@ -24,7 +24,7 @@ function signalText(signal: string | undefined): string {
 export default async function ComparePage({ searchParams }: { searchParams: Promise<{ a?: string; b?: string }> }) {
   const params = await searchParams;
   const { client } = await getCurrentUser();
-  const rows = await loadScreenerRows(client);
+  const rows = await loadScreenerRows();
   const first = params.a ? findStockRow(rows, params.a) : undefined;
   const second = params.b ? findStockRow(rows, params.b) : undefined;
   const unknown = [params.a && !first ? params.a : null, params.b && !second ? params.b : null].filter(Boolean);

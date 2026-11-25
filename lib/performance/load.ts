@@ -3,6 +3,7 @@ import { todaySLT } from '@/lib/dates';
 import { computePerformance, PerformanceResult, TransactionRow } from './returns';
 import { buildJournal, JournalEntry, JournalTrade } from './journal';
 import { SavedGoal } from './goal';
+import { fxForPeriod, realReturns, RealReturns } from './real';
 
 const ASPI_CODE = 'ASPI';
 
@@ -19,8 +20,19 @@ export interface PerformanceData {
   transactions: TransactionView[]; // newest first
   tbillRatePct: number | null;
   goal: SavedGoal | null;
+  inflationRatePct: number | null;
+  real: RealReturns | null; // after inflation and in US dollars
   result: PerformanceResult | null;
   journal: JournalEntry[];
+}
+
+const USD_LKR_CODE = 'usd_lkr';
+
+// Rupees per US dollar from the world prices job, from shortly before the start date.
+async function loadUsdLkr(client: SupabaseClient, startDate: string): Promise<[string, number][]> {
+  const before = new Date(Date.parse(startDate) - 10 * 86_400_000).toISOString().slice(0, 10);
+  const { data } = await client.from('commodity_prices').select('trade_date, close').eq('code', USD_LKR_CODE).gte('trade_date', before).order('trade_date').limit(1000);
+  return (data ?? []).map((row) => [row.trade_date as string, Number(row.close)]);
 }
 
 const SIGNAL_LOOKBACK_DAYS = 14; // the AI signal just before the first trade still counts
@@ -114,7 +126,7 @@ export async function loadPerformance(client: SupabaseClient, userId?: string): 
     .select('id, stock_id, trade_date, kind, quantity, price, fees, amount, notes, target_price, stop_price, cost_basis, stocks(symbol)')
     .order('trade_date', { ascending: false })
     .order('id', { ascending: false });
-  let settingsQuery = client.from('user_settings').select('tbill_rate_pct, goal_rs, goal_years, goal_monthly_rs, goal_expected_pct');
+  let settingsQuery = client.from('user_settings').select('*'); // '*' so a missing newer column (migration not run yet) cannot break the page
   if (userId) {
     transactionsQuery = transactionsQuery.eq('user_id', userId);
     settingsQuery = settingsQuery.eq('user_id', userId);
@@ -141,14 +153,21 @@ export async function loadPerformance(client: SupabaseClient, userId?: string): 
   });
   const tbillRatePct = numberOrNull(settings?.tbill_rate_pct);
   const goal = savedGoal(settings);
-  if (transactions.length === 0) return { transactions, tbillRatePct, goal, result: null, journal: [] };
+  const inflationRatePct = numberOrNull(settings?.inflation_rate_pct);
+  if (transactions.length === 0) return { transactions, tbillRatePct, goal, inflationRatePct, real: null, result: null, journal: [] };
 
   const startDate = transactions[transactions.length - 1].tradeDate;
   const stockIds = Array.from(new Set(transactions.map((row) => row.stockId)));
-  const [closes, aspi, signals] = await Promise.all([loadCloses(client, stockIds, startDate), loadAspi(client, startDate), loadSignals(client, stockIds, startDate)]);
+  const [closes, aspi, signals, usdLkr] = await Promise.all([
+    loadCloses(client, stockIds, startDate),
+    loadAspi(client, startDate),
+    loadSignals(client, stockIds, startDate),
+    loadUsdLkr(client, startDate),
+  ]);
   const tradingDates = aspi.map(([date]) => date);
 
   const result = computePerformance({ transactions, closes, aspi, tradingDates, tbillRatePct });
   const journal = buildJournal({ trades: journalTrades(transactions), closes, aspi, signals, today: todaySLT() });
-  return { transactions, tbillRatePct, goal, result, journal };
+  const real = result ? realReturns(result.portfolioPct, result.days, inflationRatePct, fxForPeriod(usdLkr, result.startDate)) : null;
+  return { transactions, tbillRatePct, goal, inflationRatePct, real, result, journal };
 }

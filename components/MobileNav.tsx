@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ALL_NAV_LINKS, NAV_GROUPS, activeLink } from '@/lib/ui/nav';
+import { lockScroll } from '@/lib/ui/scroll-lock';
 import { PendingDot } from './NavLinks';
 
 // Simple outline icons for the four bottom-bar pages (24x24, drawn with the current text colour).
@@ -29,17 +30,23 @@ export default function MobileNav({ footer }: { footer?: React.ReactNode }) {
   const pathname = usePathname();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname; // read when the sheet closes: same page -> back to where you were
   const current = activeLink(pathname);
   const tabLinks = ALL_NAV_LINKS.filter((link) => link.inTabBar);
   const moreActive = current !== null && !current.inTabBar;
 
-  // showModal() traps focus, closes on Escape and keeps the page behind from scrolling.
+  // showModal() traps focus and closes on Escape; lockScroll keeps the page behind still, at the place you scrolled to.
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (sheetOpen && !dialog.open) dialog.showModal();
-    if (!sheetOpen && dialog.open) dialog.close();
-    document.documentElement.classList.toggle('sheet-open', sheetOpen);
+    if (!dialog || !sheetOpen) return;
+    const openedOn = pathnameRef.current;
+    const unlockScroll = lockScroll(document.body.style, window);
+    if (!dialog.open) dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      unlockScroll(pathnameRef.current === openedOn);
+    };
   }, [sheetOpen]);
 
   // A new page closes the sheet.

@@ -318,7 +318,9 @@ main a.underline:hover {
 
   /* "More" sheet that slides up from the bottom (a <dialog>, so focus and Escape work for free). */
   .sheet {
-    @apply m-0 h-full max-h-none w-full max-w-none bg-transparent p-0;
+    /* Pinned to the screen (not the page), so it always opens at the bottom of what you see, however far you scrolled. */
+    @apply fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-transparent p-0;
+    height: 100dvh; /* the visible screen, also while the phone's address bar shows or hides */
     color: var(--ink);
   }
   .sheet::backdrop {
@@ -327,7 +329,7 @@ main a.underline:hover {
     animation: backdrop-in 200ms ease-out both;
   }
   .sheet-panel {
-    @apply absolute inset-x-0 bottom-0 mx-auto max-h-[85vh] max-w-2xl space-y-4 overflow-y-auto rounded-t-3xl border-t px-4 pt-2;
+    @apply absolute inset-x-0 bottom-0 mx-auto max-h-[85dvh] max-w-2xl space-y-4 overflow-y-auto rounded-t-3xl border-t px-4 pt-2;
     background: var(--card);
     border-color: var(--line);
     box-shadow: 0 -20px 50px -20px rgb(0 0 0 / 0.8);
@@ -348,9 +350,6 @@ main a.underline:hover {
     color: #ffffff;
     border-color: rgb(91 157 255 / 0.5);
     background: rgb(91 157 255 / 0.16);
-  }
-  html.sheet-open {
-    overflow: hidden;
   }
 
   /* One content width for header, page and footer: roomy on big screens, 16px gutters on phones. */

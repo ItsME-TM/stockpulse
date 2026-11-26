@@ -3,6 +3,7 @@ import SubmitButton from '@/components/SubmitButton';
 import FlashMessage from '@/components/FlashMessage';
 import { getCurrentUser } from '@/lib/db/session';
 import { dailyBudget } from '@/lib/llm/budget';
+import { loadModels } from '@/lib/llm/models';
 import { todaySLT } from '@/lib/dates';
 import { addMacroEvent, connectTelegram, deleteMacroEvent, runJobNow, saveAliases } from './actions';
 import { eventLabel, MACRO_FACTORS } from '@/lib/macro/factors';
@@ -48,6 +49,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     client.from('watchlist').select('stock_id'),
     client.from('market_events').select('id, event_date, factor_key, direction, title, source').order('event_date', { ascending: false }).limit(RECENT_EVENTS_LIMIT),
   ]);
+  const models = await loadModels(); // never throws: falls back to OPENROUTER_MODELS + openrouter/free
 
   const stockIds = Array.from(new Set([...(holdings ?? []), ...(watchlist ?? [])].map((row) => row.stock_id)));
   const { data: stocks } = stockIds.length > 0 ? await client.from('stocks').select('id, symbol, aliases').in('id', stockIds) : { data: [] };
@@ -77,6 +79,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <div className="mt-2 h-2 rounded-full bg-[var(--line)]">
           <div className="h-2 rounded-full bg-gradient-to-r from-blue-500 to-violet-500" style={{ width: `${Math.min(100, (used / budget) * 100)}%` }} />
         </div>
+        <p className="mt-3 text-xs muted">
+          Models tried, in order (picked from OpenRouter&apos;s free list, refreshed every few hours): {models.join(' → ')}
+        </p>
       </section>
 
       <section className="card">

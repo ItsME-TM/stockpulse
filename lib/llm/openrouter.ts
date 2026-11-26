@@ -4,6 +4,7 @@ import { ZodType, ZodTypeDef } from 'zod';
 type JsonSchema<T> = ZodType<T, ZodTypeDef, unknown>;
 import { consumeBudget } from './budget';
 import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
+import { FREE_ROUTER, loadModels } from './models';
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const MAX_BACKOFF_MS = 8000;
@@ -27,14 +28,10 @@ export interface LlmResult<T> {
   model: string;
 }
 
-function modelList(): string[] {
-  const models = (process.env.OPENROUTER_MODELS ?? '')
-    .split(',')
-    .map((model) => model.trim())
-    .filter(Boolean);
-  if (models.length === 0) throw new Error('OPENROUTER_MODELS is empty');
-  return models;
-}
+// Models OpenRouter said are gone (404 / 410, e.g. "no longer free"): skipped for the rest of this run,
+// so a long job doesn't spend a request on them again and again.
+const goneModels = new Set<string>();
+const GONE_STATUSES = [404, 410];
 
 function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -59,20 +56,33 @@ function callTimeoutMs(deadline?: Deadline): number {
   return Math.min(LLM_CALL_TIMEOUT_MS, deadline.msLeft() - WRITE_RESERVE_MS);
 }
 
+// A timeout or network error says which model it was, so "all models failed" shows what to fix in OPENROUTER_MODELS.
+export function fetchErrorMessage(model: string, error: unknown, timeoutMs: number): string {
+  const name = error instanceof Error ? error.name : '';
+  if (name === 'TimeoutError' || name === 'AbortError') return `${model} -> timed out after ${Math.round(timeoutMs / 1000)}s`;
+  const message = error instanceof Error ? error.message : String(error);
+  return `${model} -> ${message}`;
+}
+
 async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadline): Promise<string> {
   const timeoutMs = callTimeoutMs(deadline);
   if (timeoutMs < MIN_USEFUL_CALL_MS) throw new OutOfTimeError(); // checked before using the budget
   if (!(await consumeBudget())) throw new BudgetExhaustedError();
 
-  const response = await fetch(OPENROUTER_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ model, messages, temperature: 0.2, response_format: { type: 'json_object' } }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  let response: Response;
+  try {
+    response = await fetch(OPENROUTER_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ model, messages, temperature: 0.2, response_format: { type: 'json_object' } }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    throw new Error(fetchErrorMessage(model, error, timeoutMs));
+  }
 
   if (response.status === 429 || response.status >= 500) {
     const retryAfterSeconds = Number(response.headers.get('retry-after'));
@@ -81,6 +91,7 @@ async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadl
     await sleep(Math.min(waitMs, MAX_BACKOFF_MS, spareMs));
     throw new Error(`${model} -> ${response.status}`);
   }
+  if (GONE_STATUSES.includes(response.status) && model !== FREE_ROUTER) goneModels.add(model);
   if (!response.ok) throw new Error(`${model} -> ${response.status} ${(await response.text()).slice(0, 200)}`);
 
   const json = (await response.json()) as { choices?: { message?: { content?: string } }[] };
@@ -94,7 +105,8 @@ async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadl
 export async function askJson<T>(systemPrompt: string, userPrompt: string, schema: JsonSchema<T>, deadline?: Deadline): Promise<LlmResult<T>> {
   const errors: string[] = [];
 
-  for (const model of modelList()) {
+  const models = (await loadModels()).filter((model) => !goneModels.has(model));
+  for (const model of models) {
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },

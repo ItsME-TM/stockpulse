@@ -239,7 +239,7 @@ GitHub Actions (schedule)  ──►  Vercel job routes (/api/jobs/*)  ──►
 | App | Next.js 15 (App Router), React 19, TypeScript |
 | Styling | Tailwind CSS (colour-blind-safe blue/orange signal colours), CSS-only animations |
 | Database and login | Supabase (Postgres, Auth, Row Level Security) |
-| AI | OpenRouter free models (`:free`), with fallback between models |
+| AI | OpenRouter free models, picked automatically from OpenRouter's live list, with fallback between models |
 | PDF reading | `unpdf` (quarterly reports) |
 | Hosting | Vercel (free plan) |
 | Scheduler | GitHub Actions |
@@ -267,7 +267,7 @@ You need free accounts on **Supabase**, **OpenRouter**, **Vercel**, **GitHub** a
 ### 2. OpenRouter (AI)
 
 1. Sign up at [openrouter.ai](https://openrouter.ai) and create a key under **Keys**.
-2. Pick free models at [openrouter.ai/models?max_price=0](https://openrouter.ai/models?max_price=0) (IDs ending in `:free`).
+2. No need to pick models: the app picks free ones itself (see `OPENROUTER_MODELS` below).
 3. Optional but recommended: buy **$10 of credits once**. This raises the free-model limit from about 50 to about
    1,000 requests per day. Free models do not use up the credits.
 
@@ -325,22 +325,26 @@ Put these in `.env.local` (local) and in Vercel (production). Never commit them;
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase **anon** (public) key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase **service_role** key. Secret, server-only. Used by the jobs and the bot |
 | `OPENROUTER_API_KEY` | OpenRouter API key |
-| `OPENROUTER_MODELS` | Comma-separated model IDs, tried in order (see below) |
+| `OPENROUTER_MODELS` | Optional. Free models you prefer, tried first while they are still free (see below) |
 | `CRON_SECRET` | Random string that protects `/api/jobs/*` |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token (optional: without it, no messages and no bot) |
 | `TELEGRAM_CHAT_ID` | Your Telegram chat ID (the only chat the bot answers) |
 | `TELEGRAM_USER_ID` | Optional. Your Supabase user id, for the bot and the digest's personal parts. Only needed with more than one user |
 | `LLM_DAILY_BUDGET` | **Currently ignored.** The limit is set in code: `DAILY_BUDGET` in `lib/llm/budget.ts` (600) |
 
-`OPENROUTER_MODELS` example (check the exact IDs on OpenRouter, free models change often):
+**How models are picked.** OpenRouter adds and removes free models all the time, so the app doesn't depend on fixed names:
+
+- Every few hours it reads OpenRouter's live model list and keeps the models that cost nothing right now.
+- It ranks them: models that can answer in JSON first, then bigger ones (not 4B/8B), then non-"thinking" ones (those are slow), then the newest.
+- It tries the best 3, then `openrouter/free` (OpenRouter picks any free model) as the last fallback.
+- A model that answers "gone" (404, e.g. "unavailable for free") is skipped for the rest of that run.
+- **Admin → LLM usage today** shows the models it is using now.
+
+`OPENROUTER_MODELS` is optional. Leave it empty, or name models you like; they go first, but only while they are still free, so an old name can't break anything:
 
 ```env
-OPENROUTER_MODELS=meta-llama/llama-3.3-70b-instruct:free,openrouter/free
+OPENROUTER_MODELS=
 ```
-
-- Only use IDs ending in `:free` (or `openrouter/free`). A model without `:free` is paid and uses your credits.
-- The first model is tried first; if it fails or is busy, the next one is used.
-- `openrouter/free` lets OpenRouter pick any free model. A good last fallback, since pinned free models can disappear.
 
 Rules for `.env` files: no quotes, no spaces around `=`, no comments after a value. Restart `npm run dev` after any change;
 redeploy on Vercel after any change.
@@ -753,7 +757,9 @@ connected from the deployed site (Telegram cannot reach `localhost`).
 | Bot says it does not know whose portfolio | More than one user has holdings: set `TELEGRAM_USER_ID` in Vercel |
 | GitHub manual run says `skipped: non-trading day` | The run used an old workflow. Use **Run workflow** (not Re-run) on the latest commit |
 | LLM usage bar shows the wrong limit | The limit is set in code: `DAILY_BUDGET` in `lib/llm/budget.ts` |
-| `all models failed` | The free models in `OPENROUTER_MODELS` are down, renamed or rate-limited. Update the IDs or add `openrouter/free` |
+| `all models failed` | Every free model was busy or rate-limited (or the daily free limit is used up). Wait and run the job again; Admin shows the models tried |
+| `404 ... unavailable for free` | That model stopped being free. Nothing to do: it is skipped and dropped at the next list refresh |
+| `<model> -> timed out after 40s` | That model was too slow this time. If it keeps happening, name a faster free model in `OPENROUTER_MODELS` |
 | A news source shows **stale** on `/admin` | Its feed URL changed or blocks requests. Update or remove it in `lib/sources/rss.ts` |
 | No Telegram message | Check `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` in Vercel, and that you pressed **Start** in the bot |
 | `401` from a job route | `CRON_SECRET` differs between GitHub and Vercel |

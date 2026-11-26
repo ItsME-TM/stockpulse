@@ -1,18 +1,19 @@
+// Card: is the market cheap or expensive vs its own history, and shares vs T-bills.
 import { formatNumber } from '@/lib/db/queries';
 import { MarketValuation, ValuationLevel } from '@/lib/market/valuation';
 
 const LEVEL_STYLES: Record<ValuationLevel, { label: string; style: string }> = {
-  cheap: { label: 'Cheap vs its history', style: 'bg-blue-100 text-blue-900' },
-  middle: { label: 'Middle of its range', style: 'bg-gray-200 text-gray-800' },
-  expensive: { label: 'Expensive vs its history', style: 'bg-orange-100 text-orange-900' },
-  unknown: { label: 'Building history', style: 'bg-gray-200 text-gray-800' },
+  cheap: { label: 'Cheap vs its history', style: 'tone-up' },
+  middle: { label: 'Middle of its range', style: 'tone-neutral' },
+  expensive: { label: 'Expensive vs its history', style: 'tone-down' },
+  unknown: { label: 'Building history', style: 'tone-neutral' },
 };
 
 function Figure({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-xs muted">{label}</div>
-      <div className="text-lg font-bold">{value}</div>
+      <div className="stat-label">{label}</div>
+      <div className="stat-value !text-lg">{value}</div>
     </div>
   );
 }

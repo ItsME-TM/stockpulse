@@ -1,3 +1,4 @@
+// Saves and reads the learned score weights and confidence map (scoring_calibration).
 import { SupabaseClient } from '@supabase/supabase-js';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { buildCalibration, Calibration, CalibrationSample, DEFAULT_WEIGHTS } from './calibration';

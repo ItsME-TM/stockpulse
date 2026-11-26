@@ -1,3 +1,4 @@
+// Accuracy page (/accuracy): how past signals did (hit rates by signal, confidence, stock), the AI replay and how the scores tune themselves.
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber } from '@/lib/db/queries';
 import { confidenceBucket, groupBy, GroupStats, groupStats, OutcomeRow } from '@/lib/scoring/accuracy';
@@ -11,32 +12,34 @@ export const metadata = { title: 'Accuracy' };
 
 function StatsTable({ title, rows }: { title: string; rows: GroupStats[] }) {
   return (
-    <section className="card overflow-x-auto">
+    <section className="card">
       <h2 className="mb-2 font-semibold">{title}</h2>
-      <table className="w-full">
-        <thead>
-          <tr className="text-xs muted">
-            <th className="table-cell">Group</th>
-            <th className="table-cell">Signals</th>
-            <th className="table-cell">Hit rate 5d</th>
-            <th className="table-cell">Avg return 5d</th>
-            <th className="table-cell">ASPI 5d</th>
-            <th className="table-cell">Hit rate 20d</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.label} className="row-hover">
-              <td className="table-cell">{row.label}</td>
-              <td className="table-cell">{row.count}</td>
-              <td className="table-cell">{row.hitRate5d !== null ? `${row.hitRate5d}%` : '-'}</td>
-              <td className="table-cell">{formatNumber(row.avgReturn5d)}%</td>
-              <td className="table-cell">{formatNumber(row.avgAspi5d)}%</td>
-              <td className="table-cell">{row.hitRate20d !== null ? `${row.hitRate20d}%` : '-'}</td>
+      <div className="table-scroll">
+        <table className="w-full">
+          <thead>
+            <tr className="text-xs muted">
+              <th className="table-cell">Group</th>
+              <th className="table-cell">Signals</th>
+              <th className="table-cell">Hit rate 5d</th>
+              <th className="table-cell">Avg return 5d</th>
+              <th className="table-cell">ASPI 5d</th>
+              <th className="table-cell">Hit rate 20d</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.label} className="row-hover">
+                <td className="table-cell">{row.label}</td>
+                <td className="table-cell">{row.count}</td>
+                <td className="table-cell">{row.hitRate5d !== null ? `${row.hitRate5d}%` : '-'}</td>
+                <td className="table-cell">{formatNumber(row.avgReturn5d)}%</td>
+                <td className="table-cell">{formatNumber(row.avgAspi5d)}%</td>
+                <td className="table-cell">{row.hitRate20d !== null ? `${row.hitRate20d}%` : '-'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
@@ -73,7 +76,7 @@ export default async function AccuracyPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-bold">Accuracy scorecard</h1>
+      <h1 className="page-title">Accuracy scorecard</h1>
       <p className="text-sm muted">
         Compares each past signal with what the price did afterwards. BUY is a hit if the price rose, SELL if it fell, HOLD if it stayed within 3%. Let the system run for
         4-6 weeks before trusting these numbers.

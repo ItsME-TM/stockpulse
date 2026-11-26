@@ -1,3 +1,4 @@
+// Loads company numbers for the screener and stock pages (shared cache for every user).
 import { SupabaseClient } from '@supabase/supabase-js';
 import { unstable_cache } from 'next/cache';
 import { getServiceClient } from '@/lib/db/server';

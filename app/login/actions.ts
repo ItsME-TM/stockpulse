@@ -1,5 +1,6 @@
 'use server';
 
+// Sign in / sign out form actions (Supabase email + password).
 import { redirect } from 'next/navigation';
 import { getSessionClient } from '@/lib/db/session';
 

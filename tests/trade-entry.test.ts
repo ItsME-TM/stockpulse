@@ -1,3 +1,4 @@
+// Tests: recording trades from Telegram (/buy, /sell, /dividend).
 import { describe, expect, it } from 'vitest';
 import { parseTradeCommand, typicalFees } from '@/lib/telegram/trades';
 import { COMMANDS, parseCommand } from '@/lib/telegram/commands';

@@ -1,3 +1,4 @@
+// The stocks anyone holds or watches: jobs only spend time and LLM calls on these.
 import { getServiceClient } from './server';
 import { MatchableStock } from '@/lib/matching/matcher';
 

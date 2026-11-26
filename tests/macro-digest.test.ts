@@ -1,3 +1,4 @@
+// Tests: economy factors, sector exposure, analysis explanations and the Telegram digest.
 import { describe, expect, it } from 'vitest';
 import { MACRO_FACTORS, SECTOR, eventLabel, getFactor, normalizeSector } from '@/lib/macro/factors';
 import { exposureLabel, sectorExposure } from '@/lib/macro/exposure';

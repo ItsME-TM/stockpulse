@@ -1,3 +1,4 @@
+// Pulls the readable article text out of a news web page (Readability).
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import { fetchText } from './fetcher';

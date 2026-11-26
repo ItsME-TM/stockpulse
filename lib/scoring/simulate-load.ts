@@ -1,3 +1,4 @@
+// Loads a year of signals and prices and replays "following the AI" (cached for an hour).
 import { SupabaseClient } from '@supabase/supabase-js';
 import { unstable_cache } from 'next/cache';
 import { getServiceClient } from '@/lib/db/server';

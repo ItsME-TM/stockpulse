@@ -1,3 +1,4 @@
+// News page (/news): summarised news with filters (stock, source, days); filtering updates the page in place.
 import { getCurrentUser } from '@/lib/db/session';
 import Form from 'next/form';
 import { NewsItem } from '@/components/NewsItem';
@@ -52,7 +53,7 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">News feed</h1>
+      <h1 className="page-title">News feed</h1>
       {/* next/form: filtering updates the page in place (no full reload) and keeps the scroll position */}
       <Form action="/news" scroll={false} className="card grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <select className="input" name="stock" defaultValue={filters.stock ?? ''}>

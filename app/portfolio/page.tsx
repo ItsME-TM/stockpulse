@@ -1,3 +1,4 @@
+// Portfolio page (/portfolio): holdings with P&L, add/import holdings, watchlist and the dividend income plan.
 import Link from 'next/link';
 import FlashMessage from '@/components/FlashMessage';
 import SubmitButton from '@/components/SubmitButton';
@@ -40,54 +41,56 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-bold">Portfolio</h1>
+      <h1 className="page-title">Portfolio</h1>
       <FlashMessage message={error} tone="problem" />
       <FlashMessage message={imported ? `Imported ${imported} holdings.` : saved} tone="success" />
 
-      <section className="card overflow-x-auto">
-        <div className="mb-2 flex justify-between text-sm">
+      <section className="card">
+        <div className="mb-2 flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm">
           <span className="font-semibold">Holdings</span>
           <span className="muted">
             Value LKR {formatNumber(totalValue, 0)} · P&amp;L {formatPercent(totalCost ? ((totalValue - totalCost) / totalCost) * 100 : null)}
           </span>
         </div>
-        <table className="w-full">
-          <thead>
-            <tr className="text-xs muted">
-              <th className="table-cell">Stock</th>
-              <th className="table-cell">Qty</th>
-              <th className="table-cell">Avg cost</th>
-              <th className="table-cell">Last</th>
-              <th className="table-cell">Value</th>
-              <th className="table-cell">P&amp;L</th>
-              <th className="table-cell" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ holding, stock, close, value, pnlPercent }) => (
-              <tr key={holding.id} className="row-hover">
-                <td className="table-cell">
-                  <Link className="underline" href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}`}>
-                    {stock?.symbol}
-                  </Link>
-                </td>
-                <td className="table-cell">{formatNumber(holding.quantity, 0)}</td>
-                <td className="table-cell">{formatNumber(holding.avg_cost)}</td>
-                <td className="table-cell">{formatNumber(close)}</td>
-                <td className="table-cell">{formatNumber(value, 0)}</td>
-                <td className={`table-cell ${(pnlPercent ?? 0) >= 0 ? 'text-blue-700' : 'text-orange-700'}`}>{formatPercent(pnlPercent)}</td>
-                <td className="table-cell">
-                  <form action={removeHolding}>
-                    <input type="hidden" name="id" value={holding.id} />
-                    <SubmitButton pendingLabel="Removing..." confirmMessage={`Remove ${stock?.symbol} from your holdings?`}>
-                      Remove
-                    </SubmitButton>
-                  </form>
-                </td>
+        <div className="table-scroll">
+          <table className="w-full">
+            <thead>
+              <tr className="text-xs muted">
+                <th className="table-cell">Stock</th>
+                <th className="table-cell">Qty</th>
+                <th className="table-cell">Avg cost</th>
+                <th className="table-cell">Last</th>
+                <th className="table-cell">Value</th>
+                <th className="table-cell">P&amp;L</th>
+                <th className="table-cell" />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map(({ holding, stock, close, value, pnlPercent }) => (
+                <tr key={holding.id} className="row-hover">
+                  <td className="table-cell">
+                    <Link className="underline" href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}`}>
+                      {stock?.symbol}
+                    </Link>
+                  </td>
+                  <td className="table-cell">{formatNumber(holding.quantity, 0)}</td>
+                  <td className="table-cell">{formatNumber(holding.avg_cost)}</td>
+                  <td className="table-cell">{formatNumber(close)}</td>
+                  <td className="table-cell">{formatNumber(value, 0)}</td>
+                  <td className={`table-cell ${(pnlPercent ?? 0) >= 0 ? 'text-up' : 'text-down'}`}>{formatPercent(pnlPercent)}</td>
+                  <td className="table-cell">
+                    <form action={removeHolding}>
+                      <input type="hidden" name="id" value={holding.id} />
+                      <SubmitButton pendingLabel="Removing..." confirmMessage={`Remove ${stock?.symbol} from your holdings?`}>
+                        Remove
+                      </SubmitButton>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         {rows.length === 0 && <p className="text-sm muted">No holdings yet.</p>}
       </section>
 
@@ -138,7 +141,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
           {(watchlist ?? []).map((entry: any) => {
             const stock = Array.isArray(entry.stocks) ? entry.stocks[0] : entry.stocks;
             return (
-              <form key={entry.stock_id} action={removeWatch} className="flex items-center gap-1 rounded-full border px-3 py-1 text-sm">
+              <form key={entry.stock_id} action={removeWatch} className="flex items-center gap-1 rounded-full border px-3 py-1 text-sm" style={{ background: 'var(--card-raised)' }}>
                 <Link href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}`}>{stock?.symbol}</Link>
                 <input type="hidden" name="stock_id" value={entry.stock_id} />
                 <SubmitButton ariaLabel={`Remove ${stock?.symbol}`} className="!border-0 !px-1 !py-0 muted">

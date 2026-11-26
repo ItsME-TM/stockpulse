@@ -1,3 +1,4 @@
+// Card: how the score weights and confidence were tuned from past results (Accuracy page).
 import { formatNumber } from '@/lib/db/queries';
 import { Calibration, DEFAULT_WEIGHTS, MIN_SAMPLES } from '@/lib/scoring/calibration';
 
@@ -24,51 +25,55 @@ export function CalibrationCard({ calibration, updatedAt }: { calibration: Calib
         </p>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
-        <table className="w-full">
-          <thead>
-            <tr className="text-xs muted">
-              <th className="table-cell">Part of the score</th>
-              <th className="table-cell text-right">Weight now</th>
-              <th className="table-cell text-right">Default</th>
-            </tr>
-          </thead>
-          <tbody>
-            {PARTS.map((part) => (
-              <tr key={part.key} className="row-hover">
-                <td className="table-cell">{part.label}</td>
-                <td className="table-cell text-right font-medium">{percent(calibration.weights[part.key])}</td>
-                <td className="table-cell text-right muted">{percent(DEFAULT_WEIGHTS[part.key])}</td>
+        <div className="table-scroll">
+          <table className="w-full">
+            <thead>
+              <tr className="text-xs muted">
+                <th className="table-cell">Part of the score</th>
+                <th className="table-cell text-right">Weight now</th>
+                <th className="table-cell text-right">Default</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        <table className="w-full">
-          <thead>
-            <tr className="text-xs muted">
-              <th className="table-cell">Confidence shown</th>
-              <th className="table-cell text-right">Actually right</th>
-              <th className="table-cell text-right">Cases</th>
-            </tr>
-          </thead>
-          <tbody>
-            {calibration.confidenceMap.length === 0 && (
-              <tr>
-                <td className="table-cell muted" colSpan={3}>
-                  No scored signals yet.
-                </td>
+            </thead>
+            <tbody>
+              {PARTS.map((part) => (
+                <tr key={part.key} className="row-hover">
+                  <td className="table-cell">{part.label}</td>
+                  <td className="table-cell text-right font-medium">{percent(calibration.weights[part.key])}</td>
+                  <td className="table-cell text-right muted">{percent(DEFAULT_WEIGHTS[part.key])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="table-scroll">
+          <table className="w-full">
+            <thead>
+              <tr className="text-xs muted">
+                <th className="table-cell">Confidence shown</th>
+                <th className="table-cell text-right">Actually right</th>
+                <th className="table-cell text-right">Cases</th>
               </tr>
-            )}
-            {calibration.confidenceMap.map((bucket) => (
-              <tr key={bucket.from} className="row-hover">
-                <td className="table-cell">
-                  {percent(bucket.from)}-{percent(bucket.to)} (avg {percent(bucket.predicted)})
-                </td>
-                <td className="table-cell text-right font-medium">{percent(bucket.actual)}</td>
-                <td className="table-cell text-right">{bucket.cases}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {calibration.confidenceMap.length === 0 && (
+                <tr>
+                  <td className="table-cell muted" colSpan={3}>
+                    No scored signals yet.
+                  </td>
+                </tr>
+              )}
+              {calibration.confidenceMap.map((bucket) => (
+                <tr key={bucket.from} className="row-hover">
+                  <td className="table-cell">
+                    {percent(bucket.from)}-{percent(bucket.to)} (avg {percent(bucket.predicted)})
+                  </td>
+                  <td className="table-cell text-right font-medium">{percent(bucket.actual)}</td>
+                  <td className="table-cell text-right">{bucket.cases}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
       {calibration.notes.length > 0 && (
         <ul className="list-disc space-y-1 pl-5 text-sm">

@@ -1,3 +1,4 @@
+// Gathers everything the idea finder needs (numbers, dealings, sectors, signals, risk flags) and runs it.
 import { SupabaseClient } from '@supabase/supabase-js';
 import { addDays, todaySLT } from '@/lib/dates';
 import { loadScreenerRows } from '@/lib/risk/load';

@@ -1,3 +1,4 @@
+// Stock page (/stocks/JKH.N0000): price chart with signals, today's analysis, key numbers, results, events, director dealings and signal history.
 import { notFound } from 'next/navigation';
 import Form from 'next/form';
 import FlashMessage from '@/components/FlashMessage';
@@ -20,6 +21,10 @@ import { summariseByStock } from '@/lib/directors/dealings';
 import { DirectorDealingsCard } from '@/components/DirectorDealingsCard';
 import { ResultsCard } from '@/components/ResultsCard';
 import { loadLatestResults } from '@/lib/fundamentals/results-load';
+import { BigHoldersCard } from '@/components/BigHoldersCard';
+import { loadOwnership, loadWhales } from '@/lib/whales/load';
+import { summariseOwnership } from '@/lib/whales/concentration';
+import { followedHolderKeys } from '@/lib/whales/match';
 
 export const dynamic = 'force-dynamic';
 
@@ -105,6 +110,12 @@ export default async function StockDetailPage({
     loadLatestResults(client, [stock.id]),
   ]);
   const dealingSummary = summariseByStock(dealings)[0] ?? null;
+
+  // Big holders: the newest top-20 list, and which of those holders you follow on the Whales tab.
+  const [ownershipByStock, whales] = await Promise.all([loadOwnership(client, [stock.id]), loadWhales(client)]);
+  const ownership = ownershipByStock.get(stock.id) ?? null;
+  const ownershipSummary = ownership ? summariseOwnership(ownership.asOf, ownership.holders, ownership.publicHoldingPct, stock.symbol) : null;
+  const followedKeys = ownership ? followedHolderKeys(ownership.holders, whales) : new Map<string, string>();
   const screenerRows = screenerSources.map((source) => buildScreenerRow(source, todaySLT()));
   const keyRow = screenerRows.find((row) => row.id === stock.id) ?? null;
   // Show the report the figures came from; before anything is read, the newest one listed.
@@ -154,7 +165,7 @@ export default async function StockDetailPage({
       <BackLink fallbackHref="/screener" fallbackLabel="the Screener" />
       <header className="flex flex-wrap items-center gap-3">
         <div>
-          <h1 className="text-xl font-bold">{stock.symbol}</h1>
+          <h1 className="page-title">{stock.symbol}</h1>
           <p className="text-sm muted">
             {stock.name}
             {stock.sector ? ` · ${stock.sector}` : ''}
@@ -163,7 +174,7 @@ export default async function StockDetailPage({
         <SignalBadge signal={today?.signal} />
         {today?.confidence !== null && today?.confidence !== undefined && <span className="text-sm muted">confidence {Math.round(today.confidence * 100)}%</span>}
         <div className="ml-auto text-right">
-          <div className="text-2xl font-bold">{formatNumber(lastClose)}</div>
+          <div className="stat-value">{formatNumber(lastClose)}</div>
           {pnl !== null && <div className="text-sm muted">your P&amp;L {formatPercent(pnl)}</div>}
         </div>
       </header>
@@ -191,8 +202,8 @@ export default async function StockDetailPage({
             <h2 className="font-semibold">Today&apos;s analysis ({today.analysis_date})</h2>
             <p className="text-sm">{today.news_summary}</p>
             <p className="text-sm muted">{today.outlook}</p>
-            {today.model === 'quant-only' && <p className="text-xs text-orange-700">Quant-only: the LLM budget or model was unavailable for this run.</p>}
-            <div className="grid grid-cols-2 gap-3">
+            {today.model === 'quant-only' && <p className="text-xs text-down">Quant-only: the LLM budget or model was unavailable for this run.</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <h3 className="text-sm font-semibold">Bull points</h3>
                 {bulletList(today.bull_points)}
@@ -222,16 +233,18 @@ export default async function StockDetailPage({
             <p className="text-xs muted">
               Score {formatNumber(today.final_score, 0)} (quant {formatNumber(today.quant_score, 0)}) · model {today.model}
             </p>
-            <table className="w-full">
-              <tbody>
-                {indicatorRows.map(([label, value]) => (
-                  <tr key={label}>
-                    <td className="table-cell muted">{label}</td>
-                    <td className="table-cell text-right">{value}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-scroll">
+              <table className="w-full">
+                <tbody>
+                  {indicatorRows.map(([label, value]) => (
+                    <tr key={label}>
+                      <td className="table-cell muted">{label}</td>
+                      <td className="table-cell text-right">{value}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <p className="text-xs muted">AI-generated research aid, not financial advice.</p>
           </div>
         </section>
@@ -271,7 +284,7 @@ export default async function StockDetailPage({
               <ul className="space-y-1 text-sm">
                 {exposure.items.map((item, index) => (
                   <li key={index}>
-                    <span className={item.effect > 0 ? 'text-blue-700' : 'text-orange-700'}>{item.effect > 0 ? 'Helps' : 'Hurts'}</span>: {item.event} (
+                    <span className={item.effect > 0 ? 'text-up' : 'text-down'}>{item.effect > 0 ? 'Helps' : 'Hurts'}</span>: {item.event} (
                     {item.eventDate}): {item.why}
                   </li>
                 ))}
@@ -287,7 +300,7 @@ export default async function StockDetailPage({
               <li key={`${row.trade_date}-${row.signal_type}`}>
                 <span className="muted">{row.trade_date}</span> · <span className="font-medium">{row.details?.label ?? row.signal_type.replace(/_/g, ' ')}</span>
                 <div>{row.details?.reason}</div>
-                {row.risk_level && row.risk_level !== 'low' && <div className="text-xs text-orange-700">Pump-and-dump risk: {row.risk_level}</div>}
+                {row.risk_level && row.risk_level !== 'low' && <div className="text-xs text-down">Pump-and-dump risk: {row.risk_level}</div>}
               </li>
             ))}
           </ul>
@@ -298,33 +311,37 @@ export default async function StockDetailPage({
 
       <DirectorDealingsCard dealings={dealings} summary={dealingSummary} days={DEALINGS_DAYS} />
 
+      <BigHoldersCard ownership={ownership} summary={ownershipSummary} followedKeys={followedKeys} />
+
       <section className="card">
         <h2 className="mb-2 font-semibold">Signal history</h2>
         <p className="mb-2 text-xs muted">
           Accuracy for this stock: {scored.length > 0 ? `${hits}/${scored.length} signals right after 5 days` : 'not enough scored signals yet'}
         </p>
-        <table className="w-full">
-          <thead>
-            <tr className="text-xs muted">
-              <th className="table-cell">Date</th>
-              <th className="table-cell">Signal</th>
-              <th className="table-cell">Confidence</th>
-              <th className="table-cell">Score</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(analyses ?? []).map((row) => (
-              <tr key={row.id} className="row-hover">
-                <td className="table-cell">{row.analysis_date}</td>
-                <td className="table-cell">
-                  <SignalBadge signal={row.signal} />
-                </td>
-                <td className="table-cell">{row.confidence !== null ? `${Math.round(row.confidence * 100)}%` : '-'}</td>
-                <td className="table-cell">{formatNumber(row.final_score, 0)}</td>
+        <div className="table-scroll">
+          <table className="w-full">
+            <thead>
+              <tr className="text-xs muted">
+                <th className="table-cell">Date</th>
+                <th className="table-cell">Signal</th>
+                <th className="table-cell">Confidence</th>
+                <th className="table-cell">Score</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {(analyses ?? []).map((row) => (
+                <tr key={row.id} className="row-hover">
+                  <td className="table-cell">{row.analysis_date}</td>
+                  <td className="table-cell">
+                    <SignalBadge signal={row.signal} />
+                  </td>
+                  <td className="table-cell">{row.confidence !== null ? `${Math.round(row.confidence * 100)}%` : '-'}</td>
+                  <td className="table-cell">{formatNumber(row.final_score, 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section className="space-y-3">

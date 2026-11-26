@@ -1,3 +1,4 @@
+// Job: scores each tracked stock (technical + news + mood, learned weights) and asks the LLM for a signal and reasons -> stock_analysis.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { clearCache, ANALYSIS_TAG } from '@/lib/db/cache';
 import { getServiceClient } from '@/lib/db/server';

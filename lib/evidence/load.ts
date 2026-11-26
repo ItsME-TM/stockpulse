@@ -1,3 +1,4 @@
+// Reads the saved event studies and turns them into short evidence sentences.
 import { SupabaseClient } from '@supabase/supabase-js';
 import { evidenceSentence, EventKind, SIGN_TO_KIND, StudyRow } from './studies';
 

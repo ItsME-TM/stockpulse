@@ -1,3 +1,4 @@
+// Card: recent share buys and sells by company directors, with a buying / selling lean.
 import Link from 'next/link';
 import { formatRupeesShort } from '@/lib/db/queries';
 import { DEALINGS_NOTE, dealingSentence, DirectorDealingRow, StockDealingSummary, summarySentence } from '@/lib/directors/dealings';
@@ -5,9 +6,9 @@ import { DEALINGS_NOTE, dealingSentence, DirectorDealingRow, StockDealingSummary
 const MAX_ITEMS = 10;
 
 function LeanBadge({ summary }: { summary: StockDealingSummary }) {
-  if (summary.lean === 'buying') return <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-900">Directors buying</span>;
-  if (summary.lean === 'selling') return <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-900">Directors selling</span>;
-  return <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs font-semibold text-gray-800">Mixed</span>;
+  if (summary.lean === 'buying') return <span className="rounded-full tone-up px-2 py-0.5 text-xs font-semibold">Directors buying</span>;
+  if (summary.lean === 'selling') return <span className="rounded-full tone-down px-2 py-0.5 text-xs font-semibold">Directors selling</span>;
+  return <span className="rounded-full tone-neutral px-2 py-0.5 text-xs font-semibold">Mixed</span>;
 }
 
 function NoticeLink({ url }: { url: string | null }) {

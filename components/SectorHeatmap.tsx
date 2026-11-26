@@ -3,13 +3,13 @@ import { heatStep, HeatStep, PERIODS, SectorMove } from '@/lib/market/sectors';
 
 // Diverging: blue = up, orange = down, grey = flat. The value is always printed, so colour is never the only cue.
 const STEP_STYLES: Record<HeatStep, string> = {
-  [-3]: 'bg-orange-300 dark:bg-orange-800',
-  [-2]: 'bg-orange-200 dark:bg-orange-900',
-  [-1]: 'bg-orange-100 dark:bg-orange-950',
-  0: 'bg-gray-100 dark:bg-gray-800',
-  1: 'bg-blue-100 dark:bg-blue-950',
-  2: 'bg-blue-200 dark:bg-blue-900',
-  3: 'bg-blue-300 dark:bg-blue-800',
+  [-3]: 'bg-orange-500/60',
+  [-2]: 'bg-orange-500/35',
+  [-1]: 'bg-orange-500/15',
+  0: 'bg-slate-500/10',
+  1: 'bg-blue-500/15',
+  2: 'bg-blue-500/35',
+  3: 'bg-blue-500/60',
 };
 
 const LEGEND: { step: HeatStep; label: string }[] = [
@@ -36,7 +36,7 @@ export function SectorHeatmap({ moves, asOf }: { moves: SectorMove[]; asOf: stri
       {moves.length === 0 ? (
         <p className="text-sm muted">Needs a few weeks of prices and sectors (Admin: Backfill history, Sync sectors).</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="table-scroll">
           <table className="w-full border-separate" style={{ borderSpacing: '2px' }}>
             <thead>
               <tr className="text-xs muted">

@@ -1,3 +1,4 @@
+// Tests: other assets (interest, maturities) and net worth.
 import { describe, expect, it } from 'vitest';
 import { allocationSentence, maturitySentence, OtherAsset, summariseWealth, valueNow } from '@/lib/wealth/wealth';
 import { formatWealth } from '@/lib/telegram/format';

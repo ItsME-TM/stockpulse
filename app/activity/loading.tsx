@@ -1,3 +1,4 @@
+// Placeholder shown while the Activity page loads.
 import { LoadingFrame, SkeletonList, SkeletonTitle } from '@/components/Skeletons';
 
 export default function Loading() {

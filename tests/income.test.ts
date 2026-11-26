@@ -1,3 +1,4 @@
+// Tests: the dividend income plan and the XD-day price drop.
 import { describe, expect, it } from 'vitest';
 import { incomePlan, mergeDividends, payDay, xdDrop, xdSentence } from '@/lib/events/income';
 import { CorporateEventRow } from '@/lib/events/calendar';

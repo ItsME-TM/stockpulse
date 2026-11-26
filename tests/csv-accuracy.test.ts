@@ -1,3 +1,4 @@
+// Tests: holdings CSV import and the accuracy scorecard maths.
 import { describe, expect, it } from 'vitest';
 import { parseHoldingsCsv } from '@/lib/portfolio/csv';
 import { confidenceBucket, groupBy, OutcomeRow } from '@/lib/scoring/accuracy';

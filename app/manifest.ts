@@ -1,3 +1,4 @@
+// Web app manifest: lets phones install the site like an app (name, colours, icons).
 import type { MetadataRoute } from 'next';
 
 const BRAND_BLUE = '#0b5cad';

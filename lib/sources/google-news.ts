@@ -1,3 +1,4 @@
+// Builds Google News RSS searches for each company (free per-company news).
 import { FeedItem, readFeed } from './rss';
 
 export const GOOGLE_NEWS_WEIGHT = 0.8;

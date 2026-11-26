@@ -1,3 +1,4 @@
+// Tests: linking news to stocks, market-news detection, hashing and LLM JSON extraction.
 import { describe, expect, it } from 'vitest';
 import { looksLikeMarketNews, matchStocks } from '@/lib/matching/matcher';
 import { contentHash, normalizeUrl } from '@/lib/scraping/hash';

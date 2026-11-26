@@ -1,3 +1,4 @@
+// Job: world prices (oil, gas, gold ...) -> commodity_prices, big moves -> market_events.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';

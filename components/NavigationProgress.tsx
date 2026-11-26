@@ -1,5 +1,6 @@
 'use client';
 
+// Thin loading bar at the top of the screen between pages.
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 

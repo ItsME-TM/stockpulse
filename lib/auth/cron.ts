@@ -1,3 +1,4 @@
+// Protects the job routes: only requests carrying the secret CRON_SECRET header may run a job.
 import { NextRequest, NextResponse } from 'next/server';
 import { timingSafeEqual } from 'node:crypto';
 

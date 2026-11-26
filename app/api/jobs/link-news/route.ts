@@ -1,3 +1,4 @@
+// Job: links new articles to the stocks they mention (rules, no LLM) and flags market-wide news.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';

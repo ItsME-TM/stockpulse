@@ -1,6 +1,8 @@
 'use client';
 
+// Chart: your % return vs the ASPI and T-bills over time, with a hover / touch tooltip.
 import { useState } from 'react';
+import { useElementWidth } from './useElementWidth';
 
 export interface ReturnsPoint {
   date: string;
@@ -9,10 +11,10 @@ export interface ReturnsPoint {
   tbillPct: number | null;
 }
 
-// Palette checked with the dataviz validator (light and dark surfaces, colour-blind separation): you, ASPI, T-bill.
+// Palette checked with the dataviz validator on the dark card (#111724): lightness band, colour-blind separation, contrast.
 // The T-bill line is also dashed, so the three lines differ by more than colour.
 const SERIES = [
-  { key: 'portfolioPct', label: 'You', color: '#2563eb', dash: undefined },
+  { key: 'portfolioPct', label: 'You', color: '#3b82f6', dash: undefined },
   { key: 'aspiPct', label: 'ASPI', color: '#d97706', dash: undefined },
   { key: 'tbillPct', label: 'T-bill', color: '#0d9488', dash: '6 4' },
 ] as const;
@@ -22,8 +24,10 @@ type SeriesKey = (typeof SERIES)[number]['key'];
 // Other pages reuse the chart with their own names for the three lines (same colours and dash).
 export type SeriesLabels = Partial<Record<SeriesKey, string>>;
 
-const WIDTH = 640;
+const DEFAULT_WIDTH = 640; // until the real width is measured
 const HEIGHT = 240;
+const NARROW_WIDTH = 480; // phones: a slightly shorter chart
+const NARROW_HEIGHT = 200;
 const PAD_LEFT = 44;
 const PAD_RIGHT = 56; // room for the end labels
 const PAD_Y = 14;
@@ -50,6 +54,8 @@ export default function ReturnsChart({
   ariaLabel?: string;
 }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const { ref: frameRef, width } = useElementWidth<HTMLDivElement>(DEFAULT_WIDTH);
+  const height = width < NARROW_WIDTH ? NARROW_HEIGHT : HEIGHT;
   const labelOf = (key: SeriesKey, fallback: string) => labels[key] ?? fallback;
   if (points.length < 2) return <p className="text-sm muted">The chart appears after the next trading day&apos;s prices arrive.</p>;
 
@@ -57,8 +63,8 @@ export default function ReturnsChart({
   const low = Math.min(0, ...allValues);
   const high = Math.max(0, ...allValues);
   const range = high - low || 1;
-  const xFor = (index: number) => PAD_LEFT + (index / (points.length - 1)) * (WIDTH - PAD_LEFT - PAD_RIGHT);
-  const yFor = (value: number) => HEIGHT - PAD_Y - ((value - low) / range) * (HEIGHT - PAD_Y * 2);
+  const xFor = (index: number) => PAD_LEFT + (index / (points.length - 1)) * (width - PAD_LEFT - PAD_RIGHT);
+  const yFor = (value: number) => height - PAD_Y - ((value - low) / range) * (height - PAD_Y * 2);
   const gridValues = Array.from({ length: GRID_LINES + 1 }, (_, step) => low + (range * step) / GRID_LINES);
 
   function linePoints(key: SeriesKey): string {
@@ -68,10 +74,11 @@ export default function ReturnsChart({
       .join(' ');
   }
 
-  function onMove(event: React.MouseEvent<SVGRectElement>) {
+  // The hover area covers exactly the plotted span, so the pointer's share of its width is the share of the dates.
+  // Pointer events: works for the mouse, and a finger dragging along the chart on a phone.
+  function onMove(event: React.PointerEvent<SVGRectElement>) {
     const box = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - box.left) / box.width) * WIDTH;
-    const ratio = (x - PAD_LEFT) / (WIDTH - PAD_LEFT - PAD_RIGHT);
+    const ratio = (event.clientX - box.left) / box.width;
     setHoverIndex(Math.max(0, Math.min(points.length - 1, Math.round(ratio * (points.length - 1)))));
   }
 
@@ -90,17 +97,17 @@ export default function ReturnsChart({
           </span>
         ))}
       </div>
-      <div className="relative">
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="h-60 w-full" role="img" aria-label={ariaLabel}>
+      <div ref={frameRef} className="relative">
+        <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block" role="img" aria-label={ariaLabel}>
           {gridValues.map((value) => (
             <g key={value}>
-              <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={yFor(value)} y2={yFor(value)} stroke="var(--line)" strokeWidth="1" />
+              <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={yFor(value)} y2={yFor(value)} stroke="var(--line)" strokeWidth="1" />
               <text x={PAD_LEFT - 6} y={yFor(value) + 3} textAnchor="end" fontSize="10" fill="var(--muted)">
                 {value.toFixed(1)}%
               </text>
             </g>
           ))}
-          <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={yFor(0)} y2={yFor(0)} stroke="var(--muted)" strokeWidth="1" />
+          <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={yFor(0)} y2={yFor(0)} stroke="var(--muted)" strokeWidth="1" />
           {SERIES.map((series) => (
             <polyline
               key={series.key}
@@ -117,14 +124,14 @@ export default function ReturnsChart({
           ))}
           {SERIES.map((series) =>
             last[series.key] === null ? null : (
-              <text key={series.key} x={WIDTH - PAD_RIGHT + 6} y={yFor(last[series.key] as number) + 3} fontSize="10" fill="var(--ink)">
+              <text key={series.key} x={width - PAD_RIGHT + 6} y={yFor(last[series.key] as number) + 3} fontSize="10" fill="var(--ink)">
                 {labelOf(series.key, series.label)}
               </text>
             ),
           )}
           {hovered && hoverIndex !== null && (
             <g>
-              <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={PAD_Y} y2={HEIGHT - PAD_Y} stroke="var(--muted)" strokeWidth="1" />
+              <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={PAD_Y} y2={height - PAD_Y} stroke="var(--muted)" strokeWidth="1" />
               {SERIES.map((series) =>
                 hovered[series.key] === null ? null : (
                   <circle key={series.key} cx={xFor(hoverIndex)} cy={yFor(hovered[series.key] as number)} r="4" fill={series.color} stroke="var(--card)" strokeWidth="2" />
@@ -132,7 +139,18 @@ export default function ReturnsChart({
               )}
             </g>
           )}
-          <rect x={PAD_LEFT} y={0} width={WIDTH - PAD_LEFT - PAD_RIGHT} height={HEIGHT} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHoverIndex(null)} />
+          <rect
+            x={PAD_LEFT}
+            y={0}
+            width={Math.max(1, width - PAD_LEFT - PAD_RIGHT)}
+            height={height}
+            fill="transparent"
+            // pan-y: a sideways drag reads the chart, an up/down swipe still scrolls the page.
+            style={{ touchAction: 'pan-y' }}
+            onPointerDown={onMove}
+            onPointerMove={onMove}
+            onPointerLeave={() => setHoverIndex(null)}
+          />
         </svg>
         {hovered && (
           <div className="card pointer-events-none absolute left-2 top-2 space-y-0.5 p-2 text-xs shadow-md">

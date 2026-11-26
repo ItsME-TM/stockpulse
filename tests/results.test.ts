@@ -1,3 +1,4 @@
+// Tests: the company results summary.
 import { describe, expect, it } from 'vitest';
 import { resultsSummary, ResultsFigures, resultsText } from '@/lib/fundamentals/results';
 import { buildDigestBlocks } from '@/lib/notify/digest';

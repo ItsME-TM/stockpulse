@@ -2,7 +2,17 @@
 // Entry is the close of the first trading day AFTER the event date (the news is out by then, so no hindsight).
 import { formatNumber } from '@/lib/db/queries';
 
-export type EventKind = 'director_buy' | 'director_sell' | 'results_strong' | 'results_weak' | 'volume_spike' | 'accumulation' | 'breakout' | 'large_trades';
+export type EventKind =
+  | 'director_buy'
+  | 'director_sell'
+  | 'results_strong'
+  | 'results_weak'
+  | 'volume_spike'
+  | 'accumulation'
+  | 'breakout'
+  | 'large_trades'
+  | 'holder_raise' // any top-20 holder raised their stake by 1+ point (or came in with 2%+), from the quarterly lists
+  | 'whale_buy'; // an investor on your Whales list entered or raised their stake
 
 export interface StockEvent {
   stockId: number;
@@ -24,6 +34,8 @@ export const KIND_LABELS: Record<EventKind, string> = {
   accumulation: 'Steady buying pattern',
   breakout: 'Price breakout',
   large_trades: 'Unusually large trades',
+  holder_raise: 'A big holder raised their stake (top-20 list)',
+  whale_buy: 'An investor you follow bought in (top-20 list)',
 };
 
 // Short phrase for sentences: "after directors bought".
@@ -36,6 +48,8 @@ const KIND_PHRASES: Record<EventKind, string> = {
   accumulation: 'after a steady buying pattern',
   breakout: 'after a price breakout',
   large_trades: 'after unusually large trades',
+  holder_raise: 'after a big holder raised their stake',
+  whale_buy: 'after an investor you follow bought in',
 };
 
 // The idea list's sign keys that have a matching study.

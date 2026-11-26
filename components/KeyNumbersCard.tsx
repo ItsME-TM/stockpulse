@@ -1,3 +1,4 @@
+// Card: a stock's key numbers (P/E, P/BV, yield, ROE ...) compared with its sector.
 import Link from 'next/link';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { ScreenerRow } from '@/lib/fundamentals/screener';

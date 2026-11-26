@@ -1,3 +1,4 @@
+// Market page (/market): indices, market cheap/expensive gauge, sector heatmap, top movers and which sectors the economy news helps or hurts.
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { MoodGauge } from '@/components/MoodGauge';
@@ -87,23 +88,25 @@ export default async function MarketPage() {
   const moverList = (title: string, list: Mover[]) => (
     <div className="card">
       <h3 className="mb-2 font-semibold">{title}</h3>
-      <table className="w-full">
-        <tbody>
-          {list.map((mover) => (
-            <tr key={mover.symbol} className="row-hover">
-              <td className="table-cell">{mover.symbol}</td>
-              <td className="table-cell muted">{mover.name}</td>
-              <td className={`table-cell text-right ${mover.change >= 0 ? 'text-blue-700' : 'text-orange-700'}`}>{formatPercent(mover.change)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="table-scroll">
+        <table className="w-full">
+          <tbody>
+            {list.map((mover) => (
+              <tr key={mover.symbol} className="row-hover">
+                <td className="table-cell">{mover.symbol}</td>
+                <td className="table-cell muted">{mover.name}</td>
+                <td className={`table-cell text-right ${mover.change >= 0 ? 'text-up' : 'text-down'}`}>{formatPercent(mover.change)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-bold">Market</h1>
+      <h1 className="page-title">Market</h1>
 
       <section className="grid gap-4 md:grid-cols-2">
         {['ASPI', 'SPSL20'].map((code) => {
@@ -111,7 +114,7 @@ export default async function MarketPage() {
           return (
             <div key={code} className="card">
               <div className="font-semibold">{code === 'SPSL20' ? 'S&P SL20' : code}</div>
-              <div className="text-2xl font-bold">{formatNumber(row?.value)}</div>
+              <div className="stat-value">{formatNumber(row?.value)}</div>
               <div className="text-sm muted">
                 {formatPercent(row?.change_pct)} · turnover {formatNumber(row?.turnover, 0)}
               </div>
@@ -138,7 +141,7 @@ export default async function MarketPage() {
             {sectors.map((entry) => (
               <span
                 key={entry.sector}
-                className={`rounded px-2 py-1 text-xs font-medium ${entry.average >= 0 ? 'bg-blue-100 text-blue-900' : 'bg-orange-100 text-orange-900'}`}
+                className={`rounded px-2 py-1 text-xs font-medium ${entry.average >= 0 ? 'tone-up' : 'tone-down'}`}
               >
                 {entry.sector} {formatPercent(entry.average)}
               </span>
@@ -166,7 +169,7 @@ export default async function MarketPage() {
                 <span
                   key={sector}
                   title={exposure.items.map((item) => `${item.event}: ${item.why}`).join('; ')}
-                  className={`rounded px-2 py-1 text-xs font-medium ${exposure.score > 0 ? 'bg-blue-100 text-blue-900' : 'bg-orange-100 text-orange-900'}`}
+                  className={`rounded px-2 py-1 text-xs font-medium ${exposure.score > 0 ? 'tone-up' : 'tone-down'}`}
                 >
                   {sector}: {exposure.label}
                 </span>

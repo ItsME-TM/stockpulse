@@ -1,3 +1,4 @@
+// Tests: trades on a holding and your return vs the benchmarks.
 import { describe, expect, it } from 'vitest';
 import { applyTrade, reverseTrade, TradeError } from '@/lib/performance/holdings';
 import { computePerformance, tbillReturnPct, TransactionRow } from '@/lib/performance/returns';

@@ -1,3 +1,4 @@
+// Shared wrapper for every job route: secret check, time limit (Deadline), job_runs log, JSON result.
 import { NextRequest, NextResponse } from 'next/server';
 import { rejectIfNotCron } from '@/lib/auth/cron';
 import { getServiceClient } from '@/lib/db/server';

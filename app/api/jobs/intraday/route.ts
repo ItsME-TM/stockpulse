@@ -1,3 +1,4 @@
+// Job (every 15 min while the market is open): live prices from CSE, Telegram alert when a stop, target or big move triggers.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';

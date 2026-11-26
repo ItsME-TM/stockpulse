@@ -1,3 +1,4 @@
+// Tests: realised profit and the CSV exports.
 import { describe, expect, it } from 'vitest';
 import { realizedSummary, RealizedTransaction, unrealizedRs } from '@/lib/performance/realized';
 import { csvCell, toCsv } from '@/lib/export/csv';

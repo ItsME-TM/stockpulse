@@ -1,3 +1,4 @@
+// Job: CSE stats and quarterly report PDFs -> earnings, book value and other company numbers.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { clearCache, MARKET_DATA_TAG } from '@/lib/db/cache';
 import { getServiceClient } from '@/lib/db/server';

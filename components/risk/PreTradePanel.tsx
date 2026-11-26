@@ -1,3 +1,4 @@
+// Risk page panel: check a trade before placing it (size, fees, liquidity, rules, signal).
 import Form from 'next/form';
 import Link from 'next/link';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
@@ -70,7 +71,7 @@ function pointsToConsider(view: PreTradeView): { text: string; warn: boolean }[]
 function SizingBlock({ view }: { view: PreTradeView }) {
   const sizing = view.sizing;
   if (!sizing) return null;
-  if (!sizing.ok) return <p className="text-sm text-orange-700">Position size: {sizing.reason}</p>;
+  if (!sizing.ok) return <p className="text-sm text-down">Position size: {sizing.reason}</p>;
   const size = sizing.size;
   const limitText =
     size.limitedBy === 'weight'
@@ -135,7 +136,7 @@ function Results({ view }: { view: PreTradeView }) {
           <h3 className="text-sm font-semibold">Points to weigh</h3>
           <ul className="list-disc space-y-1 pl-5 text-sm">
             {points.map((point) => (
-              <li key={point.text} className={point.warn ? 'text-orange-700' : ''}>
+              <li key={point.text} className={point.warn ? 'text-down' : ''}>
                 {point.text}
               </li>
             ))}
@@ -192,7 +193,7 @@ export function PreTradePanel({ view, error, defaults }: { view: PreTradeView | 
         />
         <FilterSubmitButton pendingLabel="Checking...">Check this buy</FilterSubmitButton>
       </Form>
-      {error && <p className="text-sm text-orange-700">{error}</p>}
+      {error && <p className="text-sm text-down">{error}</p>}
       {view && <Results view={view} />}
     </section>
   );

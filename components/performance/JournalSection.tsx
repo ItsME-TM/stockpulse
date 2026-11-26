@@ -1,3 +1,4 @@
+// Performance page section: decision journal, how each trade worked out vs the ASPI.
 import Link from 'next/link';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { SIGNAL_LABELS } from '@/lib/notify/explain';
@@ -5,7 +6,7 @@ import { JournalEntry } from '@/lib/performance/journal';
 
 function changeClass(value: number | null): string {
   if (value === null || value === 0) return '';
-  return value > 0 ? 'text-blue-700' : 'text-orange-700';
+  return value > 0 ? 'text-up' : 'text-down';
 }
 
 function Horizon({ label, stockPct, aspiPct }: { label: string; stockPct: number | null; aspiPct: number | null }) {

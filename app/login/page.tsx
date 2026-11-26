@@ -1,3 +1,4 @@
+// Sign-in page (/login). Single user: the account is created in the Supabase dashboard.
 import SubmitButton from '@/components/SubmitButton';
 import { signIn } from './actions';
 
@@ -6,12 +7,13 @@ export const metadata = { title: 'Sign in' };
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
   return (
-    <div className="mx-auto max-w-sm">
-      <h1 className="mb-4 text-xl font-bold">Sign in</h1>
+    <div className="mx-auto max-w-sm pt-8 sm:pt-16">
+      <h1 className="page-title">Welcome back</h1>
+      <p className="mb-5 mt-1 text-sm muted">Sign in to see today&apos;s signals, your portfolio and the market.</p>
       <form action={signIn} className="card space-y-3">
         <input className="input" name="email" type="email" placeholder="Email" required autoComplete="email" />
         <input className="input" name="password" type="password" placeholder="Password" required autoComplete="current-password" />
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm text-down">{error}</p>}
         <SubmitButton variant="primary" className="w-full" pendingLabel="Signing in...">
           Sign in
         </SubmitButton>

@@ -1,3 +1,4 @@
+// Job (Saturdays): event studies, how stocks did vs the ASPI after director buys, results, unusual trading and top-20 stake changes.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
@@ -7,6 +8,9 @@ import { resultsSummary } from '@/lib/fundamentals/results';
 import { READ_STATUSES } from '@/lib/fundamentals/store';
 import { MEANINGFUL_DEALING_RS } from '@/lib/directors/dealings';
 import { EventKind, runStudies, StockEvent } from '@/lib/evidence/studies';
+import { resolveOwner } from '@/lib/db/owner';
+import { loadWhales } from '@/lib/whales/load';
+import { moveEvents } from '@/lib/whales/evidence';
 
 export const maxDuration = 60;
 
@@ -78,7 +82,34 @@ async function loadEvents(since: string): Promise<StockEvent[]> {
     if (row.risk_level === 'high') continue; // likely pump-and-dump: a different story
     events.push({ stockId: row.stock_id, date: row.trade_date, kind: row.signal_type as EventKind });
   }
+  events.push(...(await loadHolderMoveEvents(since)));
   return events;
+}
+
+// Top-20 list changes (Whales feature): any big stake raise, and the owner's followed investors buying in.
+async function loadHolderMoveEvents(since: string): Promise<StockEvent[]> {
+  const db = getServiceClient();
+  const [moves, ownerId] = await Promise.all([
+    pagedRows((from, to) =>
+      db
+        .from('holder_moves')
+        .select('stock_id, holder_key, move, pct_before, pct_after, published_on')
+        .in('move', ['new', 'increased'])
+        .gte('published_on', since)
+        .order('stock_id')
+        .order('as_of')
+        .order('holder_key')
+        .range(from, to),
+    ),
+    resolveOwner(db),
+  ]);
+  const whales = ownerId ? await loadWhales(db, ownerId) : [];
+  const rows = moves.map((row) => ({
+    ...row,
+    pct_before: row.pct_before === null ? null : Number(row.pct_before),
+    pct_after: row.pct_after === null ? null : Number(row.pct_after),
+  }));
+  return moveEvents(rows, whales);
 }
 
 async function closesFor(stockIds: number[], since: string): Promise<Map<number, [string, number][]>> {

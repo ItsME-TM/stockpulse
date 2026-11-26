@@ -1,3 +1,4 @@
+// Hashing and URL clean-up (drops tracking parameters) so the same article is not saved twice.
 import { createHash } from 'node:crypto';
 
 const TRACKING_PARAMS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'fbclid', 'gclid', 'ref'];

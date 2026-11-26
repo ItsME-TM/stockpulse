@@ -2,98 +2,362 @@
 @tailwind components;
 @tailwind utilities;
 
+/* One dark theme. Every colour on the site comes from these tokens (or the up/down colours in tailwind.config.ts). */
 :root {
-  --page: #f6f7f9;
-  --card: #ffffff;
-  --line: #e2e5ea;
-  --ink: #14171c;
-  --muted: #5d6673;
+  color-scheme: dark; /* dark scrollbars, date pickers and form controls */
+  --page: #0a0e16;
+  --card: #111724;
+  --card-raised: #171f30; /* hover rows, buttons, menus */
+  --field: #0c111c; /* inputs sit slightly below the card */
+  --line: #222b3c;
+  --line-soft: #1a2130;
+  --ink: #e6e9ef;
+  --muted: #8f99aa;
+  --accent: #5b9dff;
+  --accent-strong: #3b82f6;
+  --up: #6aa8ff;
+  --down: #f5a05a;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #0f1216;
-    --card: #181c22;
-    --line: #2a313b;
-    --ink: #e8ebef;
-    --muted: #9aa4b2;
-  }
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+/* Long words (symbols, links in news) wrap instead of pushing the page wider than the phone. */
+main {
+  /* break-word, not anywhere: tables keep their column widths and scroll instead of splitting numbers. */
+  overflow-wrap: break-word;
 }
 
 body {
   background: var(--page);
   color: var(--ink);
   -webkit-tap-highlight-color: transparent;
-  /* Keeps content clear of the iPhone home bar when installed. */
-  padding-bottom: env(safe-area-inset-bottom);
+  font-feature-settings: 'cv11', 'ss01'; /* Inter: clearer 1, l and a */
+}
+
+/* A faint blue and violet glow behind everything. A fixed layer (not background-attachment: fixed, which stutters on iOS). */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 520px at 8% -8%, rgb(59 130 246 / 0.12), transparent 65%),
+    radial-gradient(760px 460px at 96% -4%, rgb(139 92 246 / 0.08), transparent 65%);
+}
+
+::selection {
+  background: rgb(91 157 255 / 0.35);
+}
+
+/* Tables: quiet uppercase headers, thin lines between rows. */
+thead th {
+  @apply text-[11px] font-semibold uppercase tracking-wider;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+
+tbody tr + tr {
+  border-top: 1px solid var(--line-soft);
+}
+
+/* Text links inside pages. */
+main a.underline {
+  text-decoration-color: rgb(91 157 255 / 0.5);
+  text-underline-offset: 3px;
+  transition: color 150ms ease-out;
+}
+
+main a.underline:hover {
+  color: var(--accent);
 }
 
 @layer components {
   .card {
-    @apply rounded-xl border p-4;
-    background: var(--card);
+    @apply rounded-2xl border p-4 sm:p-5;
     border-color: var(--line);
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.025), rgb(255 255 255 / 0) 45%), var(--card);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.03),
+      0 10px 30px -18px rgb(0 0 0 / 0.7);
+  }
+  .card h2 {
+    @apply tracking-tight;
   }
   .muted {
     color: var(--muted);
   }
-  .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium;
-    @apply transition duration-150 ease-out hover:-translate-y-px hover:shadow-sm active:translate-y-0 active:scale-95;
-    @apply disabled:cursor-wait disabled:opacity-60 disabled:hover:translate-y-0 disabled:hover:shadow-none disabled:active:scale-100;
-    border-color: var(--line);
+  .page-title {
+    @apply text-2xl font-semibold tracking-tight sm:text-[1.75rem];
+    background: linear-gradient(180deg, #ffffff, #b8c2d3);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
-  .btn:hover:not(:disabled) {
-    background: var(--page);
+
+  /* Key numbers in tiles: small uppercase label, large bright number. */
+  .stat-label {
+    @apply text-[11px] font-medium uppercase tracking-wider;
+    color: var(--muted);
+  }
+  .stat-value {
+    @apply mt-0.5 text-2xl font-semibold tracking-tight text-white;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Coloured chips: tinted background, light text, thin ring. Always carry a word, never colour alone. */
+  .tone-up,
+  .tone-down,
+  .tone-warn,
+  .tone-neutral {
+    box-shadow: inset 0 0 0 1px var(--tone-ring);
+    background: var(--tone-bg);
+    color: var(--tone-text);
+  }
+  .tone-up {
+    --tone-bg: rgb(59 130 246 / 0.14);
+    --tone-ring: rgb(59 130 246 / 0.3);
+    --tone-text: #a9cbff;
+  }
+  .tone-down {
+    --tone-bg: rgb(249 115 22 / 0.14);
+    --tone-ring: rgb(249 115 22 / 0.32);
+    --tone-text: #fdc08e;
+  }
+  .tone-warn {
+    --tone-bg: rgb(234 179 8 / 0.13);
+    --tone-ring: rgb(234 179 8 / 0.3);
+    --tone-text: #f6dc7a;
+  }
+  .tone-neutral {
+    --tone-bg: rgb(148 163 184 / 0.12);
+    --tone-ring: rgb(148 163 184 / 0.24);
+    --tone-text: #cdd5e1;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border px-3.5 py-1.5 text-sm font-medium;
+    @apply transition duration-150 ease-out active:scale-95;
+    @apply disabled:cursor-wait disabled:opacity-60 disabled:active:scale-100;
+    border-color: var(--line);
+    background: var(--card-raised);
+    color: var(--ink);
+    touch-action: manipulation;
+  }
+  /* Hover lifts only where there is a mouse: on touch screens a tapped button would stay "hovered". */
+  @media (hover: hover) {
+    .btn:hover:not(:disabled) {
+      @apply -translate-y-px;
+      border-color: #33405a;
+      background: #1d2740;
+    }
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white;
-    @apply transition duration-150 ease-out hover:-translate-y-px hover:bg-blue-700 hover:shadow-md active:translate-y-0 active:scale-95;
-    @apply disabled:cursor-wait disabled:opacity-70 disabled:hover:translate-y-0 disabled:hover:shadow-none disabled:active:scale-100;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-1.5 text-sm font-semibold text-white;
+    @apply transition duration-150 ease-out active:scale-95;
+    @apply disabled:cursor-wait disabled:opacity-70 disabled:active:scale-100;
+    background: linear-gradient(180deg, #4a8dff, #2f6fe6);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.18),
+      0 6px 18px -8px rgb(59 130 246 / 0.7);
+    touch-action: manipulation;
+  }
+  @media (hover: hover) {
+    .btn-primary:hover:not(:disabled) {
+      @apply -translate-y-px;
+      background: linear-gradient(180deg, #5b9dff, #3b7bf0);
+      box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.2),
+        0 10px 24px -8px rgb(59 130 246 / 0.8);
+    }
   }
   .btn:focus-visible,
   .btn-primary:focus-visible,
   .input:focus-visible {
-    @apply outline-none ring-2 ring-blue-500 ring-offset-1;
+    @apply outline-none;
+    box-shadow: 0 0 0 3px rgb(91 157 255 / 0.35);
   }
+  .input {
+    /* 16px on phones: iOS zooms the page when a smaller input gets focus. */
+    @apply w-full rounded-xl border px-3 py-2 text-base transition duration-150 sm:text-sm;
+    background: var(--field);
+    border-color: var(--line);
+    color: var(--ink);
+  }
+  .input::placeholder {
+    color: #677286;
+  }
+  .input:hover {
+    border-color: #2e3a50;
+  }
+  .input:focus {
+    border-color: var(--accent);
+  }
+  input[type='file'].input {
+    @apply py-1.5;
+  }
+  input[type='file'].input::file-selector-button {
+    @apply mr-3 rounded-lg border-0 px-3 py-1 text-sm font-medium;
+    background: var(--card-raised);
+    color: var(--ink);
+  }
+  input[type='checkbox'] {
+    accent-color: var(--accent-strong);
+  }
+  /* Finger-sized buttons and fields on touch screens (about 40px tall). */
+  @media (pointer: coarse) {
+    .btn,
+    .btn-primary {
+      @apply min-h-10 px-4;
+    }
+    .input {
+      @apply min-h-10;
+    }
+  }
+
   .spinner {
     @apply inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent;
   }
   /* A soft light band sweeps across the placeholder while the real content loads. */
   .skeleton {
-    @apply rounded-xl;
-    background: linear-gradient(90deg, var(--line) 0%, var(--card) 50%, var(--line) 100%);
+    @apply rounded-2xl;
+    background: linear-gradient(90deg, var(--card) 0%, var(--card-raised) 50%, var(--card) 100%);
     background-size: 200% 100%;
     animation: shimmer 1.4s ease-in-out infinite;
   }
+
+  /* Desktop header tabs: small text so every page fits; a highlight slides behind the active one. */
   .nav-link {
-    @apply relative inline-flex items-center gap-1.5 pb-1 transition-colors duration-200 hover:text-blue-600;
+    @apply relative z-10 inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-[13px] font-medium transition-colors duration-200;
+    color: var(--muted);
   }
-  .nav-link-active {
-    @apply font-semibold;
+  .nav-link:hover {
     color: var(--ink);
   }
-  /* One underline that slides to the active tab (position set by NavLinks). */
+  .nav-link-active,
+  .nav-link-active:hover {
+    color: #ffffff;
+  }
   .nav-indicator {
-    @apply pointer-events-none absolute bottom-0 h-0.5 rounded-full bg-blue-600;
+    @apply pointer-events-none absolute rounded-lg;
+    background: rgb(91 157 255 / 0.16);
+    box-shadow: inset 0 0 0 1px rgb(91 157 255 / 0.28);
     transition:
       transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
       width 300ms cubic-bezier(0.22, 1, 0.36, 1),
       opacity 200ms ease-out;
   }
+  /* Thin line between the menu groups (Markets | Your money | System). */
+  .nav-divider {
+    @apply mx-1.5 h-4 w-px shrink-0;
+    background: var(--line);
+  }
   /* Shown on the tab you just clicked until its page arrives. */
   .nav-pending-dot {
-    @apply inline-block h-1.5 w-1.5 rounded-full bg-blue-600;
+    @apply inline-block h-1.5 w-1.5 rounded-full;
+    background: var(--accent);
     animation: pending-pulse 900ms ease-in-out infinite;
   }
   /* Thin bar at the very top while any page or filter result is loading. */
   .nav-progress {
-    @apply pointer-events-none fixed left-0 top-0 z-50 h-0.5 bg-blue-600;
-    box-shadow: 0 0 8px rgb(37 99 235 / 0.6);
+    @apply pointer-events-none fixed left-0 top-0 z-50 h-0.5;
+    background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+    box-shadow: 0 0 10px rgb(91 157 255 / 0.7);
     transition:
       width 400ms ease-out,
       opacity 300ms ease-out;
   }
+
+  /* Phones and tablets: bottom tab bar within thumb reach, clear of the iPhone home bar. */
+  .tab-bar {
+    @apply fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t backdrop-blur-xl;
+    border-color: var(--line);
+    background: rgb(10 14 22 / 0.82);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .tab-bar-item {
+    @apply relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition duration-150 active:scale-90;
+    color: var(--muted);
+    touch-action: manipulation;
+  }
+  .tab-bar-item > span {
+    @apply max-w-full truncate px-1;
+  }
+  .tab-bar-item-active {
+    color: var(--accent);
+  }
+  /* Small glowing bar above the active tab. */
+  .tab-bar-item-active::before {
+    content: '';
+    @apply absolute top-0 h-0.5 w-8 rounded-full;
+    background: var(--accent);
+    box-shadow: 0 0 10px rgb(91 157 255 / 0.8);
+  }
+  /* The tab bar covers the bottom of the screen: leave room for it (and the home bar). */
+  .main-with-tab-bar {
+    padding-bottom: calc(1.5rem + 3.5rem + env(safe-area-inset-bottom));
+  }
+  .footer-with-tab-bar {
+    padding-bottom: calc(2rem + 3.5rem + env(safe-area-inset-bottom));
+  }
+  @media (min-width: 1024px) {
+    .main-with-tab-bar {
+      padding-bottom: 2rem;
+    }
+    .footer-with-tab-bar {
+      padding-bottom: 2rem;
+    }
+  }
+
+  /* "More" sheet that slides up from the bottom (a <dialog>, so focus and Escape work for free). */
+  .sheet {
+    @apply m-0 h-full max-h-none w-full max-w-none bg-transparent p-0;
+    color: var(--ink);
+  }
+  .sheet::backdrop {
+    background: rgb(3 6 12 / 0.6);
+    backdrop-filter: blur(2px);
+    animation: backdrop-in 200ms ease-out both;
+  }
+  .sheet-panel {
+    @apply absolute inset-x-0 bottom-0 mx-auto max-h-[85vh] max-w-2xl space-y-4 overflow-y-auto rounded-t-3xl border-t px-4 pt-2;
+    background: var(--card);
+    border-color: var(--line);
+    box-shadow: 0 -20px 50px -20px rgb(0 0 0 / 0.8);
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+    animation: sheet-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    overscroll-behavior: contain;
+  }
+  .sheet-handle {
+    @apply mx-auto h-1 w-10 rounded-full;
+    background: var(--line);
+  }
+  .sheet-link {
+    @apply flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-sm font-medium transition duration-150 active:scale-95;
+    border-color: var(--line);
+    background: var(--card-raised);
+  }
+  .sheet-link-active {
+    color: #ffffff;
+    border-color: rgb(91 157 255 / 0.5);
+    background: rgb(91 157 255 / 0.16);
+  }
+  html.sheet-open {
+    overflow: hidden;
+  }
+
+  /* One content width for header, page and footer: roomy on big screens, 16px gutters on phones. */
+  .page-width {
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6;
+  }
+
   /* Every page slides in when you open it; its sections follow one after another. */
   .page-enter > * {
     animation: fade-in 300ms ease-out both;
@@ -116,15 +380,26 @@ body {
   .page-enter > * > *:nth-child(n + 6) {
     animation-delay: 200ms;
   }
-  /* Cards that are links lift slightly under the pointer. */
+  /* Cards that are links lift slightly and their border lights up under the pointer. */
   .card-interactive {
-    @apply transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.99];
+    @apply transition duration-200 ease-out active:scale-[0.99];
+  }
+  @media (hover: hover) {
+    .card-interactive:hover {
+      @apply -translate-y-0.5;
+      border-color: rgb(91 157 255 / 0.4);
+      box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.04),
+        0 16px 36px -18px rgb(59 130 246 / 0.45);
+    }
   }
   .row-hover {
     @apply transition-colors duration-150;
   }
-  .row-hover:hover {
-    background: var(--page);
+  @media (hover: hover) {
+    .row-hover:hover {
+      background: rgb(255 255 255 / 0.03);
+    }
   }
   /* Price lines draw themselves from left to right (needs pathLength="1" on the line). */
   .chart-line {
@@ -145,16 +420,26 @@ body {
     animation: fade-in 200ms ease-out both;
   }
   details > summary {
-    @apply transition-colors duration-150 hover:text-blue-600;
+    @apply cursor-pointer transition-colors duration-150;
+  }
+  details > summary:hover {
+    color: var(--accent);
   }
   .fade-in {
     animation: fade-in 250ms ease-out both;
   }
   /* Stays at the top while you scroll, so the tabs are always one tap away. */
   .site-header {
-    @apply sticky top-0 z-40 border-b backdrop-blur;
+    @apply sticky top-0 z-40 border-b backdrop-blur-xl;
     border-color: var(--line);
-    background: color-mix(in srgb, var(--page) 85%, transparent);
+    background: rgb(10 14 22 / 0.78);
+    /* Installed on an iPhone the page runs under the status bar: keep the header below it. */
+    padding-top: env(safe-area-inset-top);
+  }
+  .brand-mark {
+    @apply inline-flex h-7 w-7 items-center justify-center rounded-lg;
+    background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+    box-shadow: 0 4px 14px -4px rgb(91 157 255 / 0.8);
   }
   /* Hidden until a keyboard user presses Tab: jumps past the navigation. */
   .skip-link {
@@ -163,28 +448,64 @@ body {
   .skip-link:focus {
     @apply not-sr-only fixed left-3 top-3 z-50;
   }
-  /* On phones the tab row scrolls sideways: fade its right edge so it is clear there is more. */
-  @media (max-width: 639px) {
-    .nav-scroll {
-      mask-image: linear-gradient(to right, black 85%, transparent);
-      -webkit-mask-image: linear-gradient(to right, black 85%, transparent);
-      padding-right: 2rem;
-    }
-  }
   /* Table header that stays visible while the table scrolls (inside a scrolling card). */
   .sticky-head th {
     @apply sticky top-0 z-10;
     background: var(--card);
     box-shadow: inset 0 -1px 0 var(--line);
   }
-  .input {
-    /* 16px on phones: iOS zooms the page when a smaller input gets focus. */
-    @apply w-full rounded-lg border px-3 py-1.5 text-base transition duration-150 sm:text-sm;
-    background: var(--card);
-    border-color: var(--line);
-  }
+  /* Compact on phones (more columns fit), roomier on a desktop. */
   .table-cell {
-    @apply px-2 py-1.5 text-left text-sm;
+    @apply px-2 py-1.5 text-left text-[13px] sm:px-3 sm:py-2.5 sm:text-sm;
+    /* Digits line up in columns. */
+    font-variant-numeric: tabular-nums;
+  }
+  th.table-cell {
+    @apply whitespace-nowrap py-2 text-[11px] sm:py-2.5 sm:text-[11px];
+  }
+
+  /* Every table sits in one of these. Wide tables scroll sideways inside their card instead of stretching the page;
+     the negative margin lets the scroll area reach the card edges (cards are p-4, sm:p-5).
+     The shadow on the right edge (pure CSS, background-attachment) says "more columns this way" and fades out
+     once you reach the end. */
+  .table-scroll {
+    @apply -mx-4 overflow-x-auto px-4 sm:-mx-5 sm:px-5;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+    background:
+      linear-gradient(to left, var(--card) 40%, rgb(17 23 36 / 0)) right center / 2.5rem 100% no-repeat local,
+      radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0)) right center / 0.9rem 100% no-repeat scroll;
+  }
+  .table-scroll > table {
+    @apply min-w-full;
+  }
+
+  /* The first column (stock, date, group ...) stays in view while the numbers scroll under it. */
+  .table-scroll > table > tbody > tr > td:first-child,
+  .table-scroll > table > thead > tr > th:first-child,
+  .table-pinned > tbody > tr > td:first-child,
+  .table-pinned > thead > tr > th:first-child {
+    @apply sticky left-0 z-[1];
+    background: var(--card);
+    box-shadow: 10px 0 10px -10px rgb(0 0 0 / 0.7);
+  }
+  .table-scroll > table > thead > tr > th:first-child,
+  .table-pinned > thead > tr > th:first-child {
+    @apply z-[11]; /* the top-left corner stays above both the sticky header and the pinned column */
+  }
+  @media (hover: hover) {
+    .row-hover:hover > td:first-child {
+      background: color-mix(in srgb, var(--card) 96%, white);
+    }
+  }
+  /* On a phone a long name in the pinned column wraps, so the numbers still get most of the width. */
+  @media (max-width: 639px) {
+    .table-scroll > table > tbody > tr > td:first-child,
+    .table-pinned > tbody > tr > td:first-child {
+      max-width: 9.5rem;
+      white-space: normal;
+    }
   }
 }
 
@@ -238,6 +559,21 @@ body {
   }
 }
 
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes needle-in {
   from {
     left: calc(50% - 3px);
@@ -246,8 +582,12 @@ body {
 
 html {
   scroll-behavior: smooth;
+  /* Keeps the scrollbar's space reserved, so the header does not jump between short and long pages. */
+  scrollbar-gutter: stable;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   /* Room for the sticky header when jumping to #rules, #stress ... */
-  scroll-padding-top: 6rem;
+  scroll-padding-top: 6.5rem;
 }
 
 /* Respect people who turn animations off in their system settings. */

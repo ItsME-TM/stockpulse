@@ -1,3 +1,4 @@
+// Technical indicators from daily prices: RSI, MACD, moving averages, Bollinger bands, ATR, volume ratio.
 import { ATR, BollingerBands, EMA, MACD, RSI, SMA } from 'technicalindicators';
 
 export interface PriceRow {

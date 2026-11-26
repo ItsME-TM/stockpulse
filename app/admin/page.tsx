@@ -1,3 +1,4 @@
+// Admin page (/admin): run any job by hand, LLM budget used today, job health (last runs, stale jobs) and Telegram setup.
 import SubmitButton from '@/components/SubmitButton';
 import FlashMessage from '@/components/FlashMessage';
 import { getCurrentUser } from '@/lib/db/session';
@@ -21,6 +22,7 @@ const JOB_BUTTONS = [
   { job: 'evidence', label: 'Evidence (what happened next)' },
   { job: 'fundamentals', label: 'Stock stats', query: 'stats=1' },
   { job: 'fundamentals', label: 'Read reports' },
+  { job: 'shareholders', label: 'Top-20 shareholders (Whales)' },
   { job: 'scrape-news', label: 'Scrape news' },
   { job: 'link-news', label: 'Link news' },
   { job: 'summarize', label: 'Summarize' },
@@ -64,7 +66,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-bold">Admin</h1>
+      <h1 className="page-title">Admin</h1>
       <FlashMessage message={message} />
 
       <section className="card">
@@ -72,8 +74,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <p className="text-sm">
           {used} / {budget} calls
         </p>
-        <div className="mt-2 h-2 rounded-full bg-gray-300">
-          <div className="h-2 rounded-full bg-blue-600" style={{ width: `${Math.min(100, (used / budget) * 100)}%` }} />
+        <div className="mt-2 h-2 rounded-full bg-[var(--line)]">
+          <div className="h-2 rounded-full bg-gradient-to-r from-blue-500 to-violet-500" style={{ width: `${Math.min(100, (used / budget) * 100)}%` }} />
         </div>
       </section>
 
@@ -95,58 +97,62 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <p className="mt-2 text-xs muted">Manual runs ignore the weekend/holiday skip. A job can take up to a minute: the button shows a spinner until it finishes. Jobs that return remaining &gt; 0 should be run again.</p>
       </section>
 
-      <section className="card overflow-x-auto">
+      <section className="card">
         <h2 className="mb-2 font-semibold">Source health</h2>
-        <table className="w-full">
-          <thead>
-            <tr className="text-xs muted">
-              <th className="table-cell">Source</th>
-              <th className="table-cell">Last article fetched</th>
-              <th className="table-cell">Last 24h</th>
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from(health, ([source, entry]) => {
-              const stale = Date.now() - new Date(entry.last).getTime() > STALE_SOURCE_HOURS * 60 * 60 * 1000;
-              return (
-                <tr key={source} className="row-hover">
-                  <td className="table-cell">{source}</td>
-                  <td className="table-cell">{new Date(entry.last).toLocaleString('en-LK')}</td>
-                  <td className={`table-cell ${stale ? 'font-semibold text-orange-700' : ''}`}>{stale ? '0 (stale)' : entry.recent}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="table-scroll">
+          <table className="w-full">
+            <thead>
+              <tr className="text-xs muted">
+                <th className="table-cell">Source</th>
+                <th className="table-cell">Last article fetched</th>
+                <th className="table-cell">Last 24h</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Array.from(health, ([source, entry]) => {
+                const stale = Date.now() - new Date(entry.last).getTime() > STALE_SOURCE_HOURS * 60 * 60 * 1000;
+                return (
+                  <tr key={source} className="row-hover">
+                    <td className="table-cell">{source}</td>
+                    <td className="table-cell">{new Date(entry.last).toLocaleString('en-LK')}</td>
+                    <td className={`table-cell ${stale ? 'font-semibold text-down' : ''}`}>{stale ? '0 (stale)' : entry.recent}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
         {health.size === 0 && <p className="text-sm muted">No articles collected yet.</p>}
       </section>
 
-      <section className="card overflow-x-auto">
+      <section className="card">
         <h2 className="mb-2 font-semibold">Job runs</h2>
-        <table className="w-full">
-          <thead>
-            <tr className="text-xs muted">
-              <th className="table-cell">Job</th>
-              <th className="table-cell">Started</th>
-              <th className="table-cell">Status</th>
-              <th className="table-cell">Items</th>
-              <th className="table-cell">LLM</th>
-              <th className="table-cell">Error</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(runs ?? []).map((run) => (
-              <tr key={run.id} className="row-hover">
-                <td className="table-cell">{run.job}</td>
-                <td className="table-cell">{new Date(run.started_at).toLocaleString('en-LK')}</td>
-                <td className="table-cell">{run.status}</td>
-                <td className="table-cell">{run.items_processed ?? '-'}</td>
-                <td className="table-cell">{run.llm_calls ?? '-'}</td>
-                <td className="table-cell max-w-xs truncate text-xs">{run.error}</td>
+        <div className="table-scroll">
+          <table className="w-full">
+            <thead>
+              <tr className="text-xs muted">
+                <th className="table-cell">Job</th>
+                <th className="table-cell">Started</th>
+                <th className="table-cell">Status</th>
+                <th className="table-cell">Items</th>
+                <th className="table-cell">LLM</th>
+                <th className="table-cell">Error</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {(runs ?? []).map((run) => (
+                <tr key={run.id} className="row-hover">
+                  <td className="table-cell">{run.job}</td>
+                  <td className="table-cell">{new Date(run.started_at).toLocaleString('en-LK')}</td>
+                  <td className="table-cell">{run.status}</td>
+                  <td className="table-cell">{run.items_processed ?? '-'}</td>
+                  <td className="table-cell">{run.llm_calls ?? '-'}</td>
+                  <td className="table-cell max-w-xs truncate text-xs">{run.error}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section className="card">

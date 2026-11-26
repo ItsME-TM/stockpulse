@@ -1,3 +1,4 @@
+// Tests: rules, pre-trade check, stress tests, decision journal, events calendar and foreign flow.
 import { describe, expect, it } from 'vitest';
 import { analysePortfolio, RiskPositionInput } from '@/lib/risk/portfolio';
 import { checkRules, describeRule, RuleRow } from '@/lib/rules/rules';

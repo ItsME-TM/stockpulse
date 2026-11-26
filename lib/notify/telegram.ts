@@ -1,3 +1,4 @@
+// Sends messages through the Telegram bot API (splits long messages).
 const TELEGRAM_MAX_CHARS = 4000;
 
 export function telegramConfigured(): boolean {

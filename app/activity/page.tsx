@@ -1,3 +1,4 @@
+// Unusual activity page (/activity): volume spikes, steady buying, large trades, breakouts and big-holder disclosures, with pump-and-dump risk.
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatPercent } from '@/lib/db/queries';
@@ -31,9 +32,9 @@ const KINDS = [
 ];
 
 const RISK_STYLES: Record<string, string> = {
-  high: 'bg-orange-100 text-orange-900',
-  medium: 'bg-yellow-100 text-yellow-900',
-  low: 'bg-blue-100 text-blue-900',
+  high: 'tone-down',
+  medium: 'tone-warn',
+  low: 'tone-up',
 };
 
 interface ActivityRow {
@@ -91,7 +92,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold">Unusual activity</h1>
+        <h1 className="page-title">Unusual activity</h1>
         <p className="mt-1 text-sm muted">
           Footprints big buyers and sellers leave in public CSE data: volume spikes, steady buying, large trades, breakouts, 5% stake changes,
           director dealings and take-over offers. These are research flags, not buy signals. Rumour-driven jumps in small stocks are often
@@ -143,7 +144,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                         {stock?.sector ? ` · ${stock.sector}` : ''}
                       </div>
                     </div>
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold text-white ${row.severity === 'high' ? 'bg-strongbuy' : 'bg-buy'}`}>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${row.severity === 'high' ? 'bg-strongbuy text-white' : 'tone-up'}`}>
                       {label}
                     </span>
                   </div>

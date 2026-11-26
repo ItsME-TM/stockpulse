@@ -1,3 +1,4 @@
+// POST /api/telegram: the Telegram bot webhook. Checks the secret and chat id, then answers the command.
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceClient } from '@/lib/db/server';
 import { sendTelegram, sendTelegramMessages } from '@/lib/notify/telegram';

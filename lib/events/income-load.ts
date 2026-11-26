@@ -1,3 +1,4 @@
+// Loads what the dividend income plan needs: holdings, past and announced dividends.
 import { SupabaseClient } from '@supabase/supabase-js';
 import { addDays, todaySLT } from '@/lib/dates';
 import { loadCloses } from '@/lib/performance/load';

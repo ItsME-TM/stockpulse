@@ -1,3 +1,4 @@
+// Reads corporate events (dividends, AGMs ...): the calendar for your stocks and raw rows for given stocks.
 import { SupabaseClient } from '@supabase/supabase-js';
 import { todaySLT } from '@/lib/dates';
 import { CorporateEventRow, dividendsLastYear, upcomingEvents, UpcomingItem } from './calendar';

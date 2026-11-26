@@ -1,3 +1,4 @@
+// World prices page (/world): oil, gas, gold and other prices Sri Lankan companies depend on, with their 20-day trend.
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatPercent } from '@/lib/db/queries';
@@ -10,8 +11,8 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'World prices' };
 
 const GROUP_ORDER: CommodityGroup[] = ['Energy', 'Metals', 'Food & farming', 'Currency'];
-const GOOD_STYLE = 'bg-blue-100 text-blue-900';
-const BAD_STYLE = 'bg-orange-100 text-orange-900';
+const GOOD_STYLE = 'tone-up';
+const BAD_STYLE = 'tone-down';
 
 interface TrackedRow {
   stock_id: number;
@@ -21,7 +22,7 @@ interface TrackedRow {
 // A rising price is good for some stocks and bad for others, so the trend badge only says "this moved a lot".
 function trendStyle(trend: CommodityTrend): string {
   if (trend.direction === 0) return 'muted border';
-  return 'bg-yellow-100 text-yellow-900';
+  return 'tone-warn';
 }
 
 function scoreStyle(score: number): string {
@@ -44,7 +45,7 @@ function CommodityCard({ trend, usdLkr }: { trend: CommodityTrend; usdLkr: numbe
         </span>
       </div>
       <div>
-        <span className="text-2xl font-bold">{trend.latest === null ? '-' : formatPrice(trend.latest)}</span>
+        <span className="stat-value">{trend.latest === null ? '-' : formatPrice(trend.latest)}</span>
         <span className="ml-1 text-xs muted">{commodity.unit}</span>
       </div>
       <div className="text-xs muted">
@@ -101,7 +102,7 @@ export default async function WorldPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold">World prices</h1>
+        <h1 className="page-title">World prices</h1>
         <p className="mt-1 text-sm muted">
           World prices that Sri Lankan companies pay or earn, in US dollars. &quot;Rising&quot; or &quot;Falling&quot; means a big move over the
           last month (about 20 trading days); smaller moves count as steady. Under the prices you can see what the current moves mean for

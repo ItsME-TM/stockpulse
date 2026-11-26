@@ -1,86 +1,87 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+// Desktop top bar tabs (every page, grouped), with the sliding highlight.
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import Link, { useLinkStatus } from 'next/link';
 import { usePathname } from 'next/navigation';
-
-interface NavLink {
-  href: string;
-  label: string;
-}
+import { NAV_GROUPS, activeLink } from '@/lib/ui/nav';
 
 interface IndicatorPosition {
   left: number;
+  top: number;
   width: number;
-}
-
-function isActive(pathname: string, href: string): boolean {
-  if (href === '/') return pathname === '/';
-  return pathname === href || pathname.startsWith(href + '/');
+  height: number;
 }
 
 // Must sit inside a <Link>: shows a pulsing dot while that link's page is loading.
-function PendingDot() {
+export function PendingDot() {
   const { pending } = useLinkStatus();
   if (!pending) return null;
   return <span className="nav-pending-dot" aria-hidden="true" />;
 }
 
-export default function NavLinks({ links, className = '' }: { links: NavLink[]; className?: string }) {
+// Desktop header: every page visible at once, in its group (Markets | Your money | System), with a highlight that
+// slides to the open page. Phones and tablets use MobileNav (bottom tab bar) instead, so this is hidden below lg.
+export default function NavLinks({ className = '' }: { className?: string }) {
   const pathname = usePathname();
   const navRef = useRef<HTMLElement>(null);
   const linkRefs = useRef(new Map<string, HTMLAnchorElement>());
   const [indicator, setIndicator] = useState<IndicatorPosition | null>(null);
-  const activeHref = links.find((link) => isActive(pathname, link.href))?.href ?? null;
+  const activeHref = activeLink(pathname)?.href ?? null;
 
-  // Move the underline under the active tab, and scroll that tab into view on narrow screens.
   useLayoutEffect(() => {
     function placeIndicator() {
-      const activeLink = activeHref ? linkRefs.current.get(activeHref) : undefined;
-      if (!activeLink) {
+      const nav = navRef.current;
+      const element = activeHref ? linkRefs.current.get(activeHref) : undefined;
+      if (!nav || !element) {
         setIndicator(null);
         return;
       }
-      setIndicator({ left: activeLink.offsetLeft, width: activeLink.offsetWidth });
+      const navBox = nav.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
+      setIndicator({ left: box.left - navBox.left, top: box.top - navBox.top, width: box.width, height: box.height });
     }
     placeIndicator();
-    window.addEventListener('resize', placeIndicator);
-    return () => window.removeEventListener('resize', placeIndicator);
+    // The header changes from two rows to one at 1280px, and the font may arrive after the first paint.
+    const observer = new ResizeObserver(placeIndicator);
+    if (navRef.current) observer.observe(navRef.current);
+    return () => observer.disconnect();
   }, [activeHref]);
 
-  // Only scrolls the tab row sideways (scrollIntoView could also move the whole page up or down).
-  useEffect(() => {
-    const nav = navRef.current;
-    const activeLink = activeHref ? linkRefs.current.get(activeHref) : undefined;
-    if (!nav || !activeLink) return;
-    const centred = activeLink.offsetLeft - (nav.clientWidth - activeLink.offsetWidth) / 2;
-    nav.scrollTo({ left: Math.max(0, centred), behavior: 'smooth' });
-  }, [activeHref]);
-
-  // One scrollable row, so the links never wrap into a messy block on a phone.
   return (
-    <nav ref={navRef} className={`relative flex gap-x-5 overflow-x-auto whitespace-nowrap text-sm ${className}`}>
-      {links.map((link) => (
-        <Link
-          key={link.href}
-          href={link.href}
-          ref={(element) => {
-            if (element) linkRefs.current.set(link.href, element);
-            else linkRefs.current.delete(link.href);
-          }}
-          className={`nav-link ${link.href === activeHref ? 'nav-link-active' : 'muted'}`}
-        >
-          {link.label}
-          <PendingDot />
-        </Link>
+    <nav ref={navRef} aria-label="Main" className={`relative items-center ${className}`}>
+      {NAV_GROUPS.map((group, groupIndex) => (
+        <Fragment key={group.title}>
+          {groupIndex > 0 && <span className="nav-divider" aria-hidden="true" />}
+          {group.links.map((link) => {
+            const active = link.href === activeHref;
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                ref={(element) => {
+                  if (element) linkRefs.current.set(link.href, element);
+                  else linkRefs.current.delete(link.href);
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={`nav-link ${active ? 'nav-link-active' : ''}`}
+              >
+                {link.label}
+                <PendingDot />
+              </Link>
+            );
+          })}
+        </Fragment>
       ))}
       <span
         className="nav-indicator"
         aria-hidden="true"
         style={{
           left: 0,
+          top: 0,
           width: indicator?.width ?? 0,
-          transform: `translateX(${indicator?.left ?? 0}px)`,
+          height: indicator?.height ?? 0,
+          transform: `translate(${indicator?.left ?? 0}px, ${indicator?.top ?? 0}px)`,
           opacity: indicator ? 1 : 0,
         }}
       />

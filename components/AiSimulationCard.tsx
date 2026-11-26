@@ -1,3 +1,4 @@
+// Card: "did following the AI pay?" A paper portfolio of BUY signals vs the ASPI and vs holding everything.
 import ReturnsChart from '@/components/ReturnsChart';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { SimulationResult, simulationVerdict } from '@/lib/scoring/simulate';
@@ -22,17 +23,17 @@ export function AiSimulationCard({ result }: { result: SimulationResult | null }
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
-              <div className="text-xs muted">Following the AI</div>
-              <div className="text-2xl font-bold">{formatPercent(result.aiPct)}</div>
+              <div className="stat-label">Following the AI</div>
+              <div className="stat-value">{formatPercent(result.aiPct)}</div>
               <p className="text-xs muted">fees cost {formatNumber(result.feesPct, 1)} points</p>
             </div>
             <div>
-              <div className="text-xs muted">ASPI</div>
-              <div className="text-2xl font-bold">{formatPercent(result.aspiPct)}</div>
+              <div className="stat-label">ASPI</div>
+              <div className="stat-value">{formatPercent(result.aspiPct)}</div>
             </div>
             <div>
-              <div className="text-xs muted">Every analysed stock</div>
-              <div className="text-2xl font-bold">{formatPercent(result.allPct)}</div>
+              <div className="stat-label">Every analysed stock</div>
+              <div className="stat-value">{formatPercent(result.allPct)}</div>
             </div>
           </div>
           <p className="text-sm">{simulationVerdict(result)}</p>

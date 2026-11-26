@@ -1,3 +1,4 @@
+// Screener page (/screener): every CSE stock with its key numbers; search, filter and sort through the URL.
 import Link from 'next/link';
 import Form from 'next/form';
 import FilterSubmitButton from '@/components/FilterSubmitButton';
@@ -90,7 +91,7 @@ function times(value: number | null): string {
 
 function changeClass(value: number | null): string {
   if (value === null || value === 0) return '';
-  return value > 0 ? 'text-blue-700' : 'text-orange-700';
+  return value > 0 ? 'text-up' : 'text-down';
 }
 
 function Cell({ children, className = '' }: { children: React.ReactNode; className?: string }) {
@@ -126,7 +127,7 @@ function RowView({ row, owned }: { row: ScreenerRow; owned: boolean }) {
         </span>
       </Cell>
       <Cell>{times(row.pbv)}</Cell>
-      <Cell className={row.epsTtm !== null && row.epsTtm < 0 ? 'text-orange-700' : ''}>{formatNumber(row.epsTtm)}</Cell>
+      <Cell className={row.epsTtm !== null && row.epsTtm < 0 ? 'text-down' : ''}>{formatNumber(row.epsTtm)}</Cell>
       <Cell>{formatNumber(row.navPerShare)}</Cell>
       <Cell>{row.roePct === null ? '-' : `${formatNumber(row.roePct, 1)}%`}</Cell>
       <Cell className={changeClass(row.profitGrowthPct)}>{row.profitGrowthPct === null ? '-' : formatPercent(row.profitGrowthPct)}</Cell>
@@ -160,7 +161,7 @@ export default async function ScreenerPage({ searchParams }: { searchParams: Pro
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold">Screener</h1>
+        <h1 className="page-title">Screener</h1>
         <p className="mt-1 text-sm muted">
           Every CSE stock with its key numbers. Search, filter and click a column to sort. Prices come from CSE; P/E, P/BV, EPS, book value,
           ROE and dividend yield come from TradingView once a day after the close. Stocks TradingView does not cover use figures we read
@@ -249,7 +250,7 @@ export default async function ScreenerPage({ searchParams }: { searchParams: Pro
 
       {/* Scrolls inside the card so the column headers can stay visible. */}
       <section className="card max-h-[75vh] overflow-auto p-0">
-        <table className="sticky-head w-full">
+        <table className="sticky-head table-pinned w-full">
           <thead>
             <tr>
               {COLUMNS.map((column) => (

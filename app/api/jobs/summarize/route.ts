@@ -1,3 +1,4 @@
+// Job: the LLM summarises new articles (summary, sentiment, impact) -> article_summaries.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';

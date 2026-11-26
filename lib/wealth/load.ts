@@ -1,3 +1,4 @@
+// Loads your other assets (FDs, T-bills ...) and combines them with your shares into net worth.
 import { SupabaseClient } from '@supabase/supabase-js';
 import { todaySLT } from '@/lib/dates';
 import { loadRiskInputs } from '@/lib/risk/load';

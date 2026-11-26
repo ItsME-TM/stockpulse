@@ -1,3 +1,4 @@
+// Job: CSE announcements -> dividends, AGMs and other corporate events, plus director dealings.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { getTrackedStocks } from '@/lib/db/tracked';

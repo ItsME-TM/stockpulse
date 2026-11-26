@@ -1,5 +1,6 @@
 'use client';
 
+// Form submit button with a spinner and optional "are you sure?" question.
 import { useFormStatus } from 'react-dom';
 
 interface SubmitButtonProps {

@@ -1,3 +1,4 @@
+// Loads your investing rules and checks them against holdings, prices and company numbers.
 import { SupabaseClient } from '@supabase/supabase-js';
 import { ScreenerRow } from '@/lib/fundamentals/screener';
 import { loadRiskInputs, loadScreenerRows } from '@/lib/risk/load';

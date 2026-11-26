@@ -1,3 +1,4 @@
+// Job: daily closing prices, indices and market totals from CSE -> price_daily, index_daily, market_daily.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { clearCache, MARKET_DATA_TAG } from '@/lib/db/cache';
 import { getServiceClient } from '@/lib/db/server';

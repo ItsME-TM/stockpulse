@@ -1,3 +1,4 @@
+// Tests: the sector heatmap and comparing two stocks.
 import { describe, expect, it } from 'vitest';
 import { heatStep, periodDates, sectorMoves } from '@/lib/market/sectors';
 import { compareLines, indexedSeries, returnOver } from '@/lib/fundamentals/compare';

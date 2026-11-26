@@ -1,3 +1,4 @@
+// Risk page panel: what to buy or sell to get back to your target weights.
 import { formatNumber } from '@/lib/db/queries';
 import { MIN_DRIFT_POINTS, MIN_REBALANCE_TRADE_RS, RebalancePlan } from '@/lib/risk/sizing';
 import { saveTargets } from '@/app/risk/actions';
@@ -9,8 +10,8 @@ function rupees(value: number): string {
 }
 
 function ActionText({ action, shares }: { action: string; shares: number }) {
-  if (action === 'buy') return <span className="font-semibold text-blue-700">Buy {formatNumber(shares, 0)}</span>;
-  if (action === 'sell') return <span className="font-semibold text-orange-700">Sell {formatNumber(shares, 0)}</span>;
+  if (action === 'buy') return <span className="font-semibold text-up">Buy {formatNumber(shares, 0)}</span>;
+  if (action === 'sell') return <span className="font-semibold text-down">Sell {formatNumber(shares, 0)}</span>;
   return <span className="muted">-</span>;
 }
 
@@ -35,7 +36,7 @@ export function RebalancePanel({ plan }: { plan: RebalancePlan }) {
         </p>
       </div>
       <form action={saveTargets} className="space-y-3">
-        <div className="overflow-x-auto">
+        <div className="table-scroll">
           <table className="w-full">
             <thead>
               <tr className="text-xs muted">

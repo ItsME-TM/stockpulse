@@ -1,3 +1,4 @@
+// Loads market P/E history and the T-bill rate for the cheap / expensive gauge.
 import { SupabaseClient } from '@supabase/supabase-js';
 import { marketValuation, MarketValuation } from './valuation';
 

@@ -1,3 +1,4 @@
+// Loads holdings with prices, volumes and sectors for the risk page (and the screener rows).
 import { SupabaseClient } from '@supabase/supabase-js';
 import { todaySLT } from '@/lib/dates';
 import { loadScreenerSourcesCached } from '@/lib/fundamentals/load';

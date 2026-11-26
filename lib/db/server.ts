@@ -1,3 +1,4 @@
+// Supabase service-role client for jobs and the bot. Skips row security, so always filter by user yourself.
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 let cachedClient: SupabaseClient | null = null;

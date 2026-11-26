@@ -1,3 +1,4 @@
+// Polite web fetcher: browser-like user agent, about 1 request per second per site, retries.
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 StockPulseLK/0.1 (personal research)';
 const MIN_DELAY_MS = 1000; // about 1 request per second per domain

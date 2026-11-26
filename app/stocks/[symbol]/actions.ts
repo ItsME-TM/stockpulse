@@ -1,5 +1,6 @@
 'use server';
 
+// Stock page form actions: correct a number read from a report PDF by hand, or re-read the report.
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/db/session';

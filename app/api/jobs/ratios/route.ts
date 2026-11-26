@@ -1,3 +1,4 @@
+// Job: TradingView ratios (P/E, P/BV, yield, 30-day volume) for every stock -> stock_ratios.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { clearCache, MARKET_DATA_TAG } from '@/lib/db/cache';
 import { getServiceClient } from '@/lib/db/server';

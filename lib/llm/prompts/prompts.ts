@@ -1,3 +1,4 @@
+// The LLM instructions (system prompts) for summaries, stock analysis and the market brief.
 import { factorListForPrompt } from '@/lib/macro/factors';
 
 const GUARDRAILS =

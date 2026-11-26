@@ -1,5 +1,5 @@
 // Plain-text replies for the bot commands (no Markdown: symbols like "_" and "*" would need escaping). Pure.
-import { formatNumber, formatPercent } from '@/lib/db/queries';
+import { formatNumber, formatPercent, formatRupeesShort } from '@/lib/db/queries';
 import { SIGNAL_LABELS } from '@/lib/notify/explain';
 import { DigestActivity } from '@/lib/notify/digest';
 import { ScreenerRow } from '@/lib/fundamentals/screener';
@@ -22,6 +22,9 @@ import { Idea, IDEAS_NOTE, ideaLine } from '@/lib/ideas/ideas';
 import { HORIZONS, KIND_LABELS, StudyRow, studyVerdict } from '@/lib/evidence/studies';
 import { allocationSentence, maturitySentence, WealthSummary } from '@/lib/wealth/wealth';
 import { DEALINGS_NOTE, dealingSentence, DirectorDealingRow, isMeaningful, summariseByStock, summarySentence } from '@/lib/directors/dealings';
+import type { FeedItem, WhaleWithHoldings } from '@/lib/whales/load';
+import { changeText } from '@/lib/whales/holdings';
+import { WHALES_NOTE } from '@/lib/whales/alerts';
 
 const LIST_LIMIT = 10;
 const CLOSE_CALL_POINTS = 0.25;
@@ -376,5 +379,51 @@ export function formatDirectorDealings(dealings: DirectorDealingRow[], trackedId
   if (buying.length > 0) lines.push('Biggest director buying elsewhere:', ...buying, '');
   if (selling.length > 0) lines.push('Biggest director selling elsewhere:', ...selling, '');
   lines.push(DEALINGS_NOTE);
+  return lines.join('\n');
+}
+
+const WHALE_HOLDINGS_SHOWN = 5;
+const WHALE_MOVES_SHOWN = 8;
+
+function whaleHoldingLine(holding: WhaleWithHoldings['holdings'][number]): string {
+  const pct = holding.pct === null ? '' : ` ${formatNumber(holding.pct, 2)}%`;
+  const change = changeText(holding);
+  const changePart = change ? `, ${change} vs the list before` : '';
+  const value = holding.valueRs === null ? '' : `, ${formatRupeesShort(holding.valueRs)}`;
+  const gone = holding.inLatestList ? '' : ` (not in the ${holding.latestListDate} top 20)`;
+  return `- ${holding.symbol.split('.')[0]}${pct} (list of ${holding.asOf}${changePart}${value})${gone}`;
+}
+
+function whaleHeadline(whale: WhaleWithHoldings): string {
+  const current = whale.holdings.filter((holding) => holding.inLatestList).length;
+  return `${whale.name}: ${current} stock(s) in the latest top-20 lists, about ${formatRupeesShort(whale.totalValueRs)} at today's prices`;
+}
+
+function feedLine(item: FeedItem): string {
+  return `- ${item.date} ${item.whaleName} · ${item.symbol.split('.')[0]}: ${item.text}`;
+}
+
+// /whales: everyone you follow, their biggest current holdings, and the newest moves.
+export function formatWhales(whales: WhaleWithHoldings[], feed: FeedItem[]): string {
+  if (whales.length === 0) return 'You are not following any investors yet. Add them (with the ways filings write their name) on the Whales page.';
+  const lines = ['Investors you follow', ''];
+  for (const whale of whales) {
+    lines.push(whaleHeadline(whale));
+    const current = whale.holdings.filter((holding) => holding.inLatestList).slice(0, WHALE_HOLDINGS_SHOWN);
+    lines.push(...(current.length > 0 ? current.map(whaleHoldingLine) : ['- not in any top-20 list on file']), '');
+  }
+  if (feed.length > 0) lines.push('Latest moves:', ...feed.slice(0, WHALE_MOVES_SHOWN).map(feedLine), '');
+  lines.push(WHALES_NOTE);
+  return lines.join('\n');
+}
+
+// /whale NAME: one investor, every holding on file and their own moves.
+export function formatWhale(whale: WhaleWithHoldings | null, feed: FeedItem[], query: string): string {
+  if (!whale) return `You are not following anyone matching "${query}". /whales lists who you follow.`;
+  const lines = [whaleHeadline(whale), ''];
+  lines.push(...(whale.holdings.length > 0 ? whale.holdings.map(whaleHoldingLine) : ['- not in any top-20 list on file']), '');
+  const own = feed.filter((item) => item.whaleId === whale.id).slice(0, LIST_LIMIT);
+  if (own.length > 0) lines.push('Moves:', ...own.map(feedLine), '');
+  lines.push(WHALES_NOTE);
   return lines.join('\n');
 }

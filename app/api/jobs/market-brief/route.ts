@@ -1,3 +1,4 @@
+// Job: the daily market brief, headline, summary and mood from market news and index moves (LLM).
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';

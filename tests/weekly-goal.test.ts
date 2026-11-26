@@ -1,3 +1,4 @@
+// Tests: the wealth goal maths and the weekly report.
 import { describe, expect, it } from 'vitest';
 import {
   annualisedPct,

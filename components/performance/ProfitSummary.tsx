@@ -1,3 +1,4 @@
+// Performance page section: realised profit per stock, fees and dividends.
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { RealizedSummary } from '@/lib/performance/realized';
 
@@ -9,8 +10,8 @@ function rupees(value: number): string {
 }
 
 function profitClass(value: number): string {
-  if (value > 0) return 'text-blue-700';
-  if (value < 0) return 'text-orange-700';
+  if (value > 0) return 'text-up';
+  if (value < 0) return 'text-down';
   return '';
 }
 
@@ -49,7 +50,7 @@ export function ProfitSummary({ summary, unrealized }: { summary: RealizedSummar
       </dl>
 
       {summary.years.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="table-scroll">
           <table className="w-full">
             <thead>
               <tr className="text-xs muted">

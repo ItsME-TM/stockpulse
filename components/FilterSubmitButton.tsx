@@ -1,5 +1,6 @@
 'use client';
 
+// Submit button with a spinner for filter forms that update the page in place (next/form).
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 

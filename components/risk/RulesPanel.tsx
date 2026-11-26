@@ -28,7 +28,7 @@ export function RulesPanel({ checks }: { checks: RuleCheck[] }) {
             <li key={check.rule.id} className="border-t pt-2 text-sm" style={{ borderColor: 'var(--line)' }}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <span className={`mr-2 rounded-full px-2 py-0.5 text-xs font-semibold ${kept ? 'bg-blue-100 text-blue-900' : 'bg-orange-100 text-orange-900'}`}>
+                  <span className={`mr-2 rounded-full px-2 py-0.5 text-xs font-semibold ${kept ? 'tone-up' : 'tone-down'}`}>
                     {kept ? 'Kept' : 'Broken'}
                   </span>
                   {check.description}

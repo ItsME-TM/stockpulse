@@ -1,3 +1,4 @@
+// Card: daily foreign buying minus selling on the CSE, as small bars.
 import { formatNumber } from '@/lib/db/queries';
 import { flowSentence, FlowDay, summariseFlows } from '@/lib/market/flows';
 

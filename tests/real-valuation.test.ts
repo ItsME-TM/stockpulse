@@ -1,3 +1,4 @@
+// Tests: returns after inflation / in USD and the market cheap-or-expensive gauge.
 import { describe, expect, it } from 'vitest';
 import { afterInflation, fxForPeriod, inDollars, inflationOver, realReturns } from '@/lib/performance/real';
 import { marketValuation, MIN_HISTORY_DAYS, percentileOf } from '@/lib/market/valuation';

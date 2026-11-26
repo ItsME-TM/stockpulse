@@ -1,3 +1,4 @@
+// Placeholder shown while a stock page loads.
 import { LoadingFrame, SkeletonCards, SkeletonList, SkeletonTitle } from '@/components/Skeletons';
 
 export default function Loading() {

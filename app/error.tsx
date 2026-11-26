@@ -11,7 +11,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
 
   return (
     <div className="card mx-auto max-w-lg space-y-3 text-center" role="alert">
-      <h1 className="text-lg font-bold">Something went wrong loading this page</h1>
+      <h1 className="page-title !text-xl">Something went wrong loading this page</h1>
       <p className="text-sm muted">
         Usually a short hiccup with the database or a data source. Your data is safe. Try again, or go back to the dashboard.
       </p>

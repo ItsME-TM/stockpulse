@@ -1,3 +1,4 @@
+// Job: sends the morning / evening Telegram digest and the Saturday weekly report.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { addDays, todaySLT } from '@/lib/dates';
@@ -19,6 +20,10 @@ import { buildWeeklyBlocks } from '@/lib/notify/weekly';
 import { loadOtherAssets } from '@/lib/wealth/load';
 import { maturitySentence, summariseWealth } from '@/lib/wealth/wealth';
 import { dealingSentence, isMeaningful, summariseByStock, summarySentence } from '@/lib/directors/dealings';
+import { loadWhales } from '@/lib/whales/load';
+import { findWhaleInText } from '@/lib/whales/match';
+import { whaleAlertLines } from '@/lib/whales/alerts';
+import { loadUnalertedMoves, markMovesAlerted } from '@/lib/whales/store';
 
 const ANALYSIS_LOOKBACK_DAYS = 10;
 const MORNING_LOOKBACK_DAYS = 4; // Monday morning still shows Friday's scan
@@ -137,6 +142,33 @@ async function loadNewResults(trackedIds: Set<number>): Promise<ResultsRow[]> {
   }
 }
 
+interface WhaleDigest {
+  lines: string[];
+  newestCreatedAt: string | null;
+}
+
+// Investors on the owner's Whales list: top-20 list changes not sent yet, and their director dealings since the
+// last digest. Never fails the digest (e.g. before migration 0015 is applied).
+async function loadWhaleDigest(since: string, today: string): Promise<WhaleDigest> {
+  try {
+    const db = getServiceClient();
+    const owner = await resolveOwner(db);
+    if (!owner) return { lines: [], newestCreatedAt: null };
+    const whales = await loadWhales(db, owner);
+    const unalerted = await loadUnalertedMoves();
+    if (whales.length === 0) return { lines: [], newestCreatedAt: unalerted.newestCreatedAt };
+
+    const dealingLines = (await loadDealings(db, { since }))
+      .map((row) => ({ row, whale: findWhaleInText(row.directorNames, whales) ?? findWhaleInText(row.relatedParty, whales) }))
+      .filter((entry) => entry.whale !== null)
+      .map((entry) => `${entry.whale?.name}: ${dealingSentence(entry.row)}`);
+    return { lines: [...whaleAlertLines(unalerted.moves, whales, today), ...dealingLines], newestCreatedAt: unalerted.newestCreatedAt };
+  } catch (error) {
+    console.error('digest whales', error);
+    return { lines: [], newestCreatedAt: null };
+  }
+}
+
 // Saturday: the week in your portfolio, trades due for review, what is coming, and your goal.
 async function runWeekly(today: string) {
   const db = getServiceClient();
@@ -170,13 +202,14 @@ const handler = createJobRoute('notify', async (request) => {
   const { data: trackedStocks } = trackedIds.size > 0 ? await db.from('stocks').select('id, symbol, sector').in('id', Array.from(trackedIds)) : { data: [] };
   const lookbackDays = isMorning ? MORNING_LOOKBACK_DAYS : EVENING_LOOKBACK_DAYS;
 
-  const [explanations, macroEvents, activity, personal, directorDealings, newResults] = await Promise.all([
+  const [explanations, macroEvents, activity, personal, directorDealings, newResults, whaleDigest] = await Promise.all([
     isMorning ? Promise.resolve({ holdings: [], watchlist: [] }) : loadExplanations(heldIds, watchedIds, today),
     loadMacroEvents(lookbackDays, (trackedStocks ?? []) as TrackedStockInfo[], heldIds),
     loadActivity(addDays(today, -lookbackDays), trackedIds),
     loadPersonalBlocks(isMorning, today),
     loadDirectorDealings(addDays(today, -lookbackDays), trackedIds),
     loadNewResults(trackedIds),
+    loadWhaleDigest(addDays(today, -lookbackDays), today),
   ]);
 
   const blocks = buildDigestBlocks({
@@ -192,6 +225,7 @@ const handler = createJobRoute('notify', async (request) => {
     maturities: personal.maturities,
     directorDealings,
     newResults: newResults.map((row) => resultsText(row.figures)),
+    whaleMoves: whaleDigest.lines,
   });
   const messages = packMessages(blocks);
 
@@ -199,6 +233,7 @@ const handler = createJobRoute('notify', async (request) => {
   await sendTelegramMessages(messages);
   // Only after a successful send, so a failed send repeats the results next time.
   await markResultsSent(db, newResults.map((row) => row.reportId));
+  await markMovesAlerted(whaleDigest.newestCreatedAt);
   const resultsNote = newResults.length > 0 ? `; ${newResults.length} new result(s)` : '';
   return { processed: messages.length, note: `${messages.length} message(s)${resultsNote}` };
 });

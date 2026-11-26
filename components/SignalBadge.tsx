@@ -1,15 +1,16 @@
+// Signal pill (Strong Buy ... Strong Sell) and the "upgraded / downgraded" note.
 const SIGNAL_STYLES: Record<string, { label: string; className: string }> = {
   STRONG_BUY: { label: 'Strong Buy', className: 'bg-strongbuy text-white' },
-  BUY: { label: 'Buy', className: 'bg-buy text-white' },
-  HOLD: { label: 'Hold', className: 'bg-hold text-white' },
-  SELL: { label: 'Sell', className: 'bg-sell text-white' },
+  BUY: { label: 'Buy', className: 'tone-up' },
+  HOLD: { label: 'Hold', className: 'tone-neutral' },
+  SELL: { label: 'Sell', className: 'tone-down' },
   STRONG_SELL: { label: 'Strong Sell', className: 'bg-strongsell text-white' },
 };
 
-// Color-blind-safe (blue vs orange) and always shows the text label too.
+// Color-blind-safe (blue vs orange) and always shows the text label too. Strong signals are solid, the others tinted.
 export function SignalBadge({ signal }: { signal: string | null | undefined }) {
   const style = signal ? SIGNAL_STYLES[signal] : undefined;
-  if (!style) return <span className="rounded-full bg-gray-400 px-2 py-0.5 text-xs font-semibold text-white">No signal</span>;
+  if (!style) return <span className="rounded-full tone-neutral px-2 py-0.5 text-xs font-semibold">No signal</span>;
   return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${style.className}`}>{style.label}</span>;
 }
 

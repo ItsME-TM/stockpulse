@@ -1,3 +1,4 @@
+// Job: scans prices, volumes and announcements for unusual activity -> activity_signals.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';

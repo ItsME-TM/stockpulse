@@ -1,3 +1,4 @@
+// Date helpers in Sri Lanka time (UTC+5:30): today, weekends, days ago, add days, minutes into the day.
 const SLT_OFFSET_MINUTES = 330; // UTC+5:30
 
 // Returns YYYY-MM-DD for the current day in Sri Lanka time.

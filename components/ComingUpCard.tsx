@@ -1,3 +1,4 @@
+// Card: upcoming dividends, AGMs and other events for your stocks.
 import { formatNumber } from '@/lib/db/queries';
 import { CalendarData } from '@/lib/events/load';
 

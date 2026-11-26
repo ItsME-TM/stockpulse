@@ -1,3 +1,4 @@
+// Ideas page (/ideas): stocks with several independent good signs worth researching, plus the "what happened next" evidence table.
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
@@ -10,15 +11,15 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Ideas' };
 
 function verdictClass(verdict: string): string {
-  if (verdict.startsWith('Has tended to beat')) return 'text-blue-700';
-  if (verdict.startsWith('Has tended to lag')) return 'text-orange-700';
+  if (verdict.startsWith('Has tended to beat')) return 'text-up';
+  if (verdict.startsWith('Has tended to lag')) return 'text-down';
   return 'muted';
 }
 
 function EvidenceTable({ studies }: { studies: StudyRow[] }) {
   const kinds = Array.from(new Set(studies.map((row) => row.kind)));
   return (
-    <section className="card space-y-2 overflow-x-auto">
+    <section className="card space-y-2">
       <div>
         <h2 className="font-semibold">What happened next (evidence from the CSE)</h2>
         <p className="text-sm muted">
@@ -29,41 +30,43 @@ function EvidenceTable({ studies }: { studies: StudyRow[] }) {
       {kinds.length === 0 ? (
         <p className="text-sm muted">No results yet. The evidence job runs on Saturdays (Admin → Evidence to run it now).</p>
       ) : (
-        <table className="w-full">
-          <thead>
-            <tr className="text-xs muted">
-              <th className="table-cell">After</th>
-              {HORIZONS.map((horizon) => (
-                <th key={horizon.days} className="table-cell text-right">
-                  vs ASPI, {horizon.label}
-                </th>
-              ))}
-              <th className="table-cell text-right">Beat the market</th>
-              <th className="table-cell text-right">Cases</th>
-              <th className="table-cell">So far</th>
-            </tr>
-          </thead>
-          <tbody>
-            {kinds.map((kind) => {
-              const byHorizon = HORIZONS.map((horizon) => studies.find((row) => row.kind === kind && row.horizonDays === horizon.days));
-              const longest = byHorizon[byHorizon.length - 1] ?? byHorizon[0];
-              const verdict = longest ? studyVerdict(longest) : 'Too few cases yet';
-              return (
-                <tr key={kind} className="row-hover">
-                  <td className="table-cell">{KIND_LABELS[kind]}</td>
-                  {byHorizon.map((row, index) => (
-                    <td key={HORIZONS[index].days} className="table-cell text-right">
-                      {row && row.cases > 0 ? formatPercent(row.medianExcessPct) : '-'}
-                    </td>
-                  ))}
-                  <td className="table-cell text-right">{longest?.beatMarketPct != null ? `${formatNumber(longest.beatMarketPct, 0)}%` : '-'}</td>
-                  <td className="table-cell text-right">{longest?.cases ?? 0}</td>
-                  <td className={`table-cell text-sm ${verdictClass(verdict)}`}>{verdict}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="table-scroll">
+          <table className="w-full">
+            <thead>
+              <tr className="text-xs muted">
+                <th className="table-cell">After</th>
+                {HORIZONS.map((horizon) => (
+                  <th key={horizon.days} className="table-cell text-right">
+                    vs ASPI, {horizon.label}
+                  </th>
+                ))}
+                <th className="table-cell text-right">Beat the market</th>
+                <th className="table-cell text-right">Cases</th>
+                <th className="table-cell">So far</th>
+              </tr>
+            </thead>
+            <tbody>
+              {kinds.map((kind) => {
+                const byHorizon = HORIZONS.map((horizon) => studies.find((row) => row.kind === kind && row.horizonDays === horizon.days));
+                const longest = byHorizon[byHorizon.length - 1] ?? byHorizon[0];
+                const verdict = longest ? studyVerdict(longest) : 'Too few cases yet';
+                return (
+                  <tr key={kind} className="row-hover">
+                    <td className="table-cell">{KIND_LABELS[kind]}</td>
+                    {byHorizon.map((row, index) => (
+                      <td key={HORIZONS[index].days} className="table-cell text-right">
+                        {row && row.cases > 0 ? formatPercent(row.medianExcessPct) : '-'}
+                      </td>
+                    ))}
+                    <td className="table-cell text-right">{longest?.beatMarketPct != null ? `${formatNumber(longest.beatMarketPct, 0)}%` : '-'}</td>
+                    <td className="table-cell text-right">{longest?.cases ?? 0}</td>
+                    <td className={`table-cell text-sm ${verdictClass(verdict)}`}>{verdict}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
@@ -76,7 +79,7 @@ export default async function IdeasPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold">Ideas worth researching</h1>
+        <h1 className="page-title">Ideas worth researching</h1>
         <p className="mt-1 text-sm muted">
           {IDEAS_NOTE} A stock needs at least {MIN_GOOD_SIGNS} different good signs, enough trading (about Rs{' '}
           {formatNumber(MIN_DAILY_TURNOVER_RS / 1e6, 0)} mn a day) and no pump-and-dump warning to appear.
@@ -99,7 +102,7 @@ export default async function IdeasPage() {
                   {idea.price !== null ? ` · Rs ${formatNumber(idea.price)}` : ''}
                 </div>
               </div>
-              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-900">score {idea.score}</span>
+              <span className="rounded-full tone-up px-2 py-0.5 text-xs font-semibold">score {idea.score}</span>
             </div>
             <ul className="list-disc space-y-1 pl-5 text-sm">
               {idea.reasons.map((reason) => (
@@ -107,7 +110,7 @@ export default async function IdeasPage() {
               ))}
             </ul>
             {idea.cautions.length > 0 && (
-              <ul className="list-disc space-y-1 pl-5 text-sm text-orange-700">
+              <ul className="list-disc space-y-1 pl-5 text-sm text-down">
                 {idea.cautions.map((caution) => (
                   <li key={caution}>{caution}</li>
                 ))}

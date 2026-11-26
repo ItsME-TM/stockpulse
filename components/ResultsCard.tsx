@@ -1,11 +1,12 @@
+// Card: the latest company results (strong / weak / mixed) in plain words.
 import { RESULTS_NOTE, resultsSummary, ResultsVerdict } from '@/lib/fundamentals/results';
 import { ResultsRow } from '@/lib/fundamentals/results-load';
 
 const VERDICT_STYLES: Record<ResultsVerdict, string> = {
-  strong: 'bg-blue-100 text-blue-900',
-  weak: 'bg-orange-100 text-orange-900',
-  mixed: 'bg-gray-200 text-gray-800',
-  unknown: 'bg-gray-200 text-gray-800',
+  strong: 'tone-up',
+  weak: 'tone-down',
+  mixed: 'tone-neutral',
+  unknown: 'tone-neutral',
 };
 
 const VERDICT_LABELS: Record<ResultsVerdict, string> = {

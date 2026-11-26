@@ -1,3 +1,4 @@
+// Reads RSS news feeds into a simple list of items.
 import Parser from 'rss-parser';
 import { fetchText } from '@/lib/scraping/fetcher';
 

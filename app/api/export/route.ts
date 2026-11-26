@@ -1,3 +1,4 @@
+// GET /api/export?kind=trades|journal|holdings: downloads your data as a CSV file.
 import { NextRequest, NextResponse } from 'next/server';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { getCurrentUser } from '@/lib/db/session';

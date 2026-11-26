@@ -1,3 +1,4 @@
+// Zod shapes the LLM replies must match; anything else is rejected instead of saved.
 import { z } from 'zod';
 
 export const articleSummarySchema = z.object({

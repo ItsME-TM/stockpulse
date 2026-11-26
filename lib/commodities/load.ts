@@ -1,3 +1,4 @@
+// Reads world prices and works out each one's 20-day trend (World page, digest, bot).
 import { SupabaseClient } from '@supabase/supabase-js';
 import { addDays, todaySLT } from '@/lib/dates';
 import { COMMODITIES } from './catalogue';

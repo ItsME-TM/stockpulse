@@ -1,3 +1,4 @@
+// Job: collects news from RSS feeds, Google News and CSE announcements -> news_articles.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { getTrackedStocks } from '@/lib/db/tracked';

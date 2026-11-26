@@ -1,3 +1,4 @@
+// Tests: position sizing and rebalancing.
 import { describe, expect, it } from 'vitest';
 import { maxWeightFromRules, positionSize, rebalance } from '@/lib/risk/sizing';
 import { analysePortfolio, RiskPositionInput } from '@/lib/risk/portfolio';

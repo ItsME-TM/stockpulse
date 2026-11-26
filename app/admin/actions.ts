@@ -1,5 +1,6 @@
 'use server';
 
+// Admin form actions: run a job now, connect the Telegram bot, stock name aliases for news matching, manual economy events.
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -10,7 +11,7 @@ import { getFactor } from '@/lib/macro/factors';
 import { todaySLT } from '@/lib/dates';
 import { connectBot } from '@/lib/telegram/setup';
 
-const ALLOWED_JOBS = ['market-data', 'scan-activity', 'commodities', 'events', 'intraday', 'evidence', 'ratios', 'fundamentals', 'scrape-news', 'link-news', 'summarize', 'analyze-stocks', 'market-brief', 'evaluate', 'notify', 'cleanup'];
+const ALLOWED_JOBS = ['market-data', 'scan-activity', 'commodities', 'events', 'intraday', 'evidence', 'ratios', 'fundamentals', 'shareholders', 'scrape-news', 'link-news', 'summarize', 'analyze-stocks', 'market-brief', 'evaluate', 'notify', 'cleanup'];
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 async function requireUser() {

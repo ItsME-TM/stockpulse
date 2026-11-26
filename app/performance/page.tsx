@@ -1,3 +1,4 @@
+// Performance page (/performance): your return vs the ASPI and T-bills, real (after inflation / USD) returns, trades, journal, goal and imports.
 import Link from 'next/link';
 import FlashMessage from '@/components/FlashMessage';
 import { getCurrentUser } from '@/lib/db/session';
@@ -22,8 +23,8 @@ import { RealReturns } from '@/lib/performance/real';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Performance' };
 
-const GOOD_TEXT = 'text-blue-700';
-const BAD_TEXT = 'text-orange-700';
+const GOOD_TEXT = 'text-up';
+const BAD_TEXT = 'text-down';
 const CLOSE_CALL_POINTS = 0.25; // within this many % points counts as level
 
 const KIND_LABEL: Record<TransactionView['kind'], string> = {
@@ -160,8 +161,8 @@ function Results({ result }: { result: PerformanceResult }) {
         <ReturnsChart points={result.points} />
         <details>
           <summary className="cursor-pointer text-xs muted">Show as a table</summary>
-          <div className="mt-2 max-h-72 overflow-auto">
-            <table className="w-full">
+          <div className="table-scroll mt-2 max-h-72 overflow-y-auto">
+            <table className="sticky-head w-full">
               <thead>
                 <tr className="text-xs muted">
                   <th className="table-cell">Date</th>
@@ -241,60 +242,62 @@ function TbillForm({ rate }: { rate: number | null }) {
 
 function History({ transactions }: { transactions: TransactionView[] }) {
   return (
-    <section className="card overflow-x-auto">
+    <section className="card">
       <h2 className="mb-2 font-semibold">Trade history</h2>
-      <table className="w-full">
-        <thead>
-          <tr className="text-xs muted">
-            <th className="table-cell">Date</th>
-            <th className="table-cell">Type</th>
-            <th className="table-cell">Stock</th>
-            <th className="table-cell text-right">Shares</th>
-            <th className="table-cell text-right">Price</th>
-            <th className="table-cell text-right">Fees</th>
-            <th className="table-cell text-right">Total</th>
-            <th className="table-cell">Notes</th>
-            <th className="table-cell" />
-          </tr>
-        </thead>
-        <tbody>
-          {transactions.map((row) => {
-            const total = row.kind === 'dividend' ? (row.amount ?? 0) : (row.quantity ?? 0) * (row.price ?? 0);
-            return (
-              <tr key={row.id} className="row-hover">
-                <td className="table-cell whitespace-nowrap">{row.tradeDate}</td>
-                <td className="table-cell">{KIND_LABEL[row.kind]}</td>
-                <td className="table-cell">
-                  <Link href={`/stocks/${encodeURIComponent(row.symbol)}`} className="hover:underline">
-                    {row.symbol}
-                  </Link>
-                </td>
-                <td className="table-cell text-right">{formatNumber(row.quantity, 0)}</td>
-                <td className="table-cell text-right">{formatNumber(row.price)}</td>
-                <td className="table-cell text-right">{row.fees ? formatNumber(row.fees) : '-'}</td>
-                <td className="table-cell text-right">{rupees(total)}</td>
-                <td className="table-cell max-w-[12rem] truncate text-xs muted" title={row.notes ?? undefined}>
-                  {row.notes}
-                </td>
-                <td className="table-cell">
-                  {row.kind !== 'opening' && (
-                    <form action={deleteTrade}>
-                      <input type="hidden" name="id" value={row.id} />
-                      <SubmitButton
-                        pendingLabel="Deleting..."
-                        ariaLabel={`Delete ${KIND_LABEL[row.kind]} ${row.symbol}`}
-                        confirmMessage={`Delete this ${KIND_LABEL[row.kind].toLowerCase()} of ${row.symbol}? Its effect on your holding is undone.`}
-                      >
-                        Delete
-                      </SubmitButton>
-                    </form>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <div className="table-scroll">
+        <table className="w-full">
+          <thead>
+            <tr className="text-xs muted">
+              <th className="table-cell">Date</th>
+              <th className="table-cell">Type</th>
+              <th className="table-cell">Stock</th>
+              <th className="table-cell text-right">Shares</th>
+              <th className="table-cell text-right">Price</th>
+              <th className="table-cell text-right">Fees</th>
+              <th className="table-cell text-right">Total</th>
+              <th className="table-cell">Notes</th>
+              <th className="table-cell" />
+            </tr>
+          </thead>
+          <tbody>
+            {transactions.map((row) => {
+              const total = row.kind === 'dividend' ? (row.amount ?? 0) : (row.quantity ?? 0) * (row.price ?? 0);
+              return (
+                <tr key={row.id} className="row-hover">
+                  <td className="table-cell whitespace-nowrap">{row.tradeDate}</td>
+                  <td className="table-cell">{KIND_LABEL[row.kind]}</td>
+                  <td className="table-cell">
+                    <Link href={`/stocks/${encodeURIComponent(row.symbol)}`} className="hover:underline">
+                      {row.symbol}
+                    </Link>
+                  </td>
+                  <td className="table-cell text-right">{formatNumber(row.quantity, 0)}</td>
+                  <td className="table-cell text-right">{formatNumber(row.price)}</td>
+                  <td className="table-cell text-right">{row.fees ? formatNumber(row.fees) : '-'}</td>
+                  <td className="table-cell text-right">{rupees(total)}</td>
+                  <td className="table-cell max-w-[12rem] truncate text-xs muted" title={row.notes ?? undefined}>
+                    {row.notes}
+                  </td>
+                  <td className="table-cell">
+                    {row.kind !== 'opening' && (
+                      <form action={deleteTrade}>
+                        <input type="hidden" name="id" value={row.id} />
+                        <SubmitButton
+                          pendingLabel="Deleting..."
+                          ariaLabel={`Delete ${KIND_LABEL[row.kind]} ${row.symbol}`}
+                          confirmMessage={`Delete this ${KIND_LABEL[row.kind].toLowerCase()} of ${row.symbol}? Its effect on your holding is undone.`}
+                        >
+                          Delete
+                        </SubmitButton>
+                      </form>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
@@ -333,7 +336,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold">Performance</h1>
+        <h1 className="page-title">Performance</h1>
         <p className="mt-1 text-sm muted">
           Is picking stocks worth the risk? Your return compared with simply holding the whole market (ASPI) and with risk-free T-bills,
           over the same days. Measured the way funds do it, so adding money on a good or bad day does not skew the percentage.

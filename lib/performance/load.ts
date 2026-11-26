@@ -1,3 +1,4 @@
+// Loads trades, prices, the ASPI and settings, and builds your performance numbers.
 import { SupabaseClient } from '@supabase/supabase-js';
 import { todaySLT } from '@/lib/dates';
 import { computePerformance, PerformanceResult, TransactionRow } from './returns';

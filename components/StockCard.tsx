@@ -1,3 +1,4 @@
+// Clickable stock card: symbol, signal, price, your P&L and the main reason.
 import Link from 'next/link';
 import { SignalBadge, SignalChange } from './SignalBadge';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
@@ -23,9 +24,9 @@ export function StockCard({ symbol, name, close, pnlPercent, signal, previousSig
         </div>
         <SignalBadge signal={signal} />
       </div>
-      <div className="mt-2 flex items-center gap-3 text-sm">
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <span>{formatNumber(close)}</span>
-        {pnlPercent !== null && <span className={pnlPercent >= 0 ? 'text-blue-700' : 'text-orange-700'}>{formatPercent(pnlPercent)}</span>}
+        {pnlPercent !== null && <span className={pnlPercent >= 0 ? 'text-up' : 'text-down'}>{formatPercent(pnlPercent)}</span>}
         {confidence !== null && confidence !== undefined && <span className="muted">conf. {Math.round(confidence * 100)}%</span>}
         <SignalChange current={signal} previous={previousSignal} />
       </div>

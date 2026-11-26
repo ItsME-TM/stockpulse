@@ -1,3 +1,4 @@
+// Reads recent daily bars (close and volume) for every stock in one go (used by the activity scanner).
 import { getServiceClient } from './server';
 
 export interface DailyBar {

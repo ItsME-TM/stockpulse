@@ -1,3 +1,4 @@
+// Tests: rules on company numbers (P/E, P/BV, dividend yield).
 import { describe, expect, it } from 'vitest';
 import { checkRules, describeRule, RuleRow, StockNumbers } from '@/lib/rules/rules';
 

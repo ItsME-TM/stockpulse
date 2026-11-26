@@ -1,3 +1,4 @@
+// Tests: Telegram command parsing and replies.
 import { describe, expect, it } from 'vitest';
 import { COMMANDS, helpText, isKnownCommand, parseCommand } from '@/lib/telegram/commands';
 import { formatPerformance, formatPortfolio, formatScreenerList, formatStressList } from '@/lib/telegram/format';

@@ -1,3 +1,4 @@
+// Placeholder shown while the Wealth page loads.
 import { LoadingFrame, SkeletonCards, SkeletonTable, SkeletonTitle } from '@/components/Skeletons';
 
 export default function Loading() {

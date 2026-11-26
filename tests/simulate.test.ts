@@ -1,3 +1,4 @@
+// Tests: the "following the AI" replay.
 import { describe, expect, it } from 'vitest';
 import { simulateFollowingAi, simulationVerdict, turnover } from '@/lib/scoring/simulate';
 import { TYPICAL_FEE_RATE } from '@/lib/risk/pretrade';

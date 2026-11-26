@@ -1,3 +1,4 @@
+// Job: checks old signals against what the price did (5 and 20 days) -> prediction_outcomes, then re-learns the score weights.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { addDays, todaySLT } from '@/lib/dates';

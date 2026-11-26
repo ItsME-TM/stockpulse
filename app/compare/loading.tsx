@@ -1,3 +1,4 @@
+// Placeholder shown while the Compare page loads.
 import { LoadingFrame, SkeletonTable, SkeletonTitle } from '@/components/Skeletons';
 
 export default function Loading() {

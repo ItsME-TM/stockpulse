@@ -1,3 +1,4 @@
+// Tests: report periods, company numbers, ratios, PDF statement reading, CSE parsers and the screener.
 import { describe, expect, it } from 'vitest';
 import { computeFundamentals, isStale, ratios, ReportFigures } from '@/lib/fundamentals/compute';
 import { isPartialReport, latestReport, periodEndFromTitle, previousYearEndMonth, reportForMonth } from '@/lib/fundamentals/reports';

@@ -15,7 +15,7 @@ export default function BackLink({ fallbackHref, fallbackLabel }: { fallbackHref
   }
 
   return (
-    <Link href={fallbackHref} onClick={onClick} className="inline-flex items-center gap-1 text-sm muted hover:text-blue-600" aria-label={`Back (or ${fallbackLabel})`}>
+    <Link href={fallbackHref} onClick={onClick} className="inline-flex items-center gap-1 text-sm muted hover:text-[var(--accent)]" aria-label={`Back (or ${fallbackLabel})`}>
       ← Back
     </Link>
   );

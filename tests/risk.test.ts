@@ -1,3 +1,4 @@
+// Tests: portfolio risk and stress tests.
 import { describe, expect, it } from 'vitest';
 import { analysePortfolio, daysToSell, liquidityLevel, RiskPositionInput } from '@/lib/risk/portfolio';
 import { getScenario, runScenario } from '@/lib/risk/scenarios';

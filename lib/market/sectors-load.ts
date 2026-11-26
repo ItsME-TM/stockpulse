@@ -1,3 +1,4 @@
+// Loads sector moves for the heatmap (shared cache) and marks the sectors you hold.
 import { SupabaseClient } from '@supabase/supabase-js';
 import { unstable_cache } from 'next/cache';
 import { addDays, todaySLT } from '@/lib/dates';

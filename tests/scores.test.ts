@@ -1,3 +1,4 @@
+// Tests: signal scores (news, technical, quant, final), confidence and hit checking.
 import { describe, expect, it } from 'vitest';
 import { confidence, finalScore, isHit, newsScore, quantScore, signalFromScore, technicalScore } from '@/lib/scoring/scores';
 

@@ -1,13 +1,14 @@
 'use client';
 
+// One-time success / problem message after a form action, removed from the URL afterwards.
 import { useEffect, useState } from 'react';
 import { FLASH_PARAMS, FlashTone, guessTone } from '@/lib/ui/flash';
 
 const SUCCESS_HIDE_AFTER_MS = 6000; // problems stay until dismissed, so they are not missed
 
 const TONE_STYLE: Record<FlashTone, string> = {
-  success: 'border-blue-300 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100',
-  problem: 'border-orange-300 bg-orange-50 text-orange-900 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-100',
+  success: 'tone-up border-transparent',
+  problem: 'tone-down border-transparent',
 };
 
 // One-time feedback after a form action: blue for success (fades after a few seconds), orange for a problem.

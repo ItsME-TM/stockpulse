@@ -1,3 +1,4 @@
+// Compare page (/compare?a=JKH&b=HAYL): key numbers, returns over the same periods and both price lines on one chart.
 import Form from 'next/form';
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/db/session';
@@ -39,7 +40,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
 
   const header = (
     <div>
-      <h1 className="text-xl font-bold">Compare two stocks</h1>
+      <h1 className="page-title">Compare two stocks</h1>
       <p className="mt-1 text-sm muted">Key numbers, returns over the same periods and both prices on one chart, so you can pick between two ideas.</p>
     </div>
   );
@@ -49,7 +50,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
       <div className="space-y-6">
         {header}
         {form}
-        {unknown.length > 0 && <p className="text-sm text-orange-700">Unknown symbol: {unknown.join(', ')}.</p>}
+        {unknown.length > 0 && <p className="text-sm text-down">Unknown symbol: {unknown.join(', ')}.</p>}
       </div>
     );
   }
@@ -69,63 +70,67 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
       {header}
       {form}
 
-      <section className="card overflow-x-auto">
-        <table className="w-full">
-          <thead>
-            <tr className="text-xs muted">
-              <th className="table-cell" />
-              {[first, second].map((stock) => (
-                <th key={stock.id} className="table-cell text-right">
-                  <Link href={`/stocks/${encodeURIComponent(stock.symbol)}`} className="text-sm font-semibold underline" style={{ color: 'var(--ink)' }}>
-                    {stock.symbol}
-                  </Link>
-                  <span className="block font-normal">{stock.sector ?? ''}</span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr className="row-hover">
-              <td className="table-cell">AI signal</td>
-              <td className="table-cell text-right">{signalText(latest.get(first.id)?.signal)}</td>
-              <td className="table-cell text-right">{signalText(latest.get(second.id)?.signal)}</td>
-            </tr>
-            {compareLines(first, second).map((line) => (
-              <tr key={line.label} className="row-hover">
-                <td className="table-cell" title={line.hint}>
-                  {line.label}
-                  <span className="block text-xs muted">{line.hint}</span>
-                </td>
-                <td className="table-cell text-right">{line.a}</td>
-                <td className="table-cell text-right">{line.b}</td>
+      <section className="card">
+        <div className="table-scroll">
+          <table className="w-full">
+            <thead>
+              <tr className="text-xs muted">
+                <th className="table-cell" />
+                {[first, second].map((stock) => (
+                  <th key={stock.id} className="table-cell text-right">
+                    <Link href={`/stocks/${encodeURIComponent(stock.symbol)}`} className="text-sm font-semibold underline" style={{ color: 'var(--ink)' }}>
+                      {stock.symbol}
+                    </Link>
+                    <span className="block font-normal">{stock.sector ?? ''}</span>
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              <tr className="row-hover">
+                <td className="table-cell">AI signal</td>
+                <td className="table-cell text-right">{signalText(latest.get(first.id)?.signal)}</td>
+                <td className="table-cell text-right">{signalText(latest.get(second.id)?.signal)}</td>
+              </tr>
+              {compareLines(first, second).map((line) => (
+                <tr key={line.label} className="row-hover">
+                  <td className="table-cell" title={line.hint}>
+                    {line.label}
+                    <span className="block text-xs muted">{line.hint}</span>
+                  </td>
+                  <td className="table-cell text-right">{line.a}</td>
+                  <td className="table-cell text-right">{line.b}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section className="card space-y-3">
         <h2 className="font-semibold">Returns</h2>
-        <table className="w-full">
-          <thead>
-            <tr className="text-xs muted">
-              <th className="table-cell">Over</th>
-              <th className="table-cell text-right">{first.symbol}</th>
-              <th className="table-cell text-right">{second.symbol}</th>
-              <th className="table-cell text-right">ASPI</th>
-            </tr>
-          </thead>
-          <tbody>
-            {returnLines(seriesA, seriesB, aspi).map((line) => (
-              <tr key={line.label} className="row-hover">
-                <td className="table-cell">{line.label}</td>
-                <td className="table-cell text-right">{line.a}</td>
-                <td className="table-cell text-right">{line.b}</td>
-                <td className="table-cell text-right">{line.aspi}</td>
+        <div className="table-scroll">
+          <table className="w-full">
+            <thead>
+              <tr className="text-xs muted">
+                <th className="table-cell">Over</th>
+                <th className="table-cell text-right">{first.symbol}</th>
+                <th className="table-cell text-right">{second.symbol}</th>
+                <th className="table-cell text-right">ASPI</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {returnLines(seriesA, seriesB, aspi).map((line) => (
+                <tr key={line.label} className="row-hover">
+                  <td className="table-cell">{line.label}</td>
+                  <td className="table-cell text-right">{line.a}</td>
+                  <td className="table-cell text-right">{line.b}</td>
+                  <td className="table-cell text-right">{line.aspi}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <ReturnsChart
           points={points}
           labels={{ portfolioPct: first.symbol.split('.')[0], aspiPct: 'ASPI', tbillPct: second.symbol.split('.')[0] }}

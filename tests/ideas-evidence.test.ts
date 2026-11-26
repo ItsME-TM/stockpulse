@@ -1,3 +1,4 @@
+// Tests: the idea finder and the event studies.
 import { describe, expect, it } from 'vitest';
 import { findIdeas, IdeaContext, ideaLine } from '@/lib/ideas/ideas';
 import { evidenceSentence, runStudies, studyVerdict, StudyRow } from '@/lib/evidence/studies';

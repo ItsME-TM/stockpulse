@@ -1,3 +1,4 @@
+// Dashboard (/): market brief and mood, portfolio value, ASPI / S&P SL20 mini charts, your signals and top news.
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent, getLastCloses, getLatestAnalyses } from '@/lib/db/queries';
@@ -70,9 +71,9 @@ export default async function DashboardPage() {
           <MoodGauge mood={brief?.mood} score={brief?.mood_score} />
         </div>
         <div className="card">
-          <div className="text-xs muted">Portfolio value</div>
-          <div className="text-2xl font-bold">LKR {formatNumber(portfolioValue, 0)}</div>
-          <div className={pnl >= 0 ? 'text-blue-700' : 'text-orange-700'}>
+          <div className="stat-label">Portfolio value</div>
+          <div className="stat-value">LKR {formatNumber(portfolioValue, 0)}</div>
+          <div className={pnl >= 0 ? 'text-up' : 'text-down'}>
             {formatNumber(pnl, 0)} ({formatPercent(portfolioCost ? (pnl / portfolioCost) * 100 : null)})
           </div>
         </div>
@@ -84,7 +85,7 @@ export default async function DashboardPage() {
           { label: 'S&P SL20', rows: sl20 },
         ].map(({ label, rows }) => (
           <div key={label} className="card">
-            <div className="flex items-baseline justify-between">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="font-semibold">{label}</span>
               <span className="text-sm">
                 {formatNumber(rows.at(-1)?.value)} <span className="muted">{formatPercent(rows.at(-1)?.change_pct)}</span>

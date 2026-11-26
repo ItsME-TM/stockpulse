@@ -17,6 +17,8 @@ import { loadActivity } from '@/lib/notify/activity';
 import { packMessages } from '@/lib/notify/digest';
 import { resolveOwner } from '@/lib/db/owner';
 import { loadDealings } from '@/lib/directors/load';
+import { loadWhaleFeed, loadWhaleHoldings, loadWhales, Whale } from '@/lib/whales/load';
+import { findWhaleByQuery } from '@/lib/whales/match';
 import { loadLatestResults } from '@/lib/fundamentals/results-load';
 import { DEFAULT_RISK_PCT, maxWeightFromRules, positionSize } from '@/lib/risk/sizing';
 import { ratesFromPerformance } from '@/lib/performance/goal';
@@ -35,6 +37,8 @@ import {
   formatActivity,
   formatCalendar,
   formatDirectorDealings,
+  formatWhale,
+  formatWhales,
   formatResults,
   formatSizing,
   formatGoal,
@@ -204,6 +208,17 @@ async function trackedStockIds(ctx: Context): Promise<Set<number>> {
 async function directorsReply(ctx: Context): Promise<string> {
   const dealings = await loadDealings(ctx.db, { since: addDays(todaySLT(), -DEALINGS_DAYS) });
   return formatDirectorDealings(dealings, await trackedStockIds(ctx), DEALINGS_DAYS);
+}
+
+// /whales (query null) and /whale NAME: investors on the owner's Whales list, from the top-20 shareholder lists.
+async function whalesReply(ctx: Context, query: string | null): Promise<string> {
+  if (!ctx.userId) return NO_OWNER;
+  if (query !== null && !query.trim()) return 'Usage: /whale NAME, for example /whale Perera';
+  const allWhales = await loadWhales(ctx.db, ctx.userId);
+  const picked = query === null ? allWhales : [findWhaleByQuery(query, allWhales)].filter((whale): whale is Whale => whale !== null);
+  const [withHoldings, feed] = await Promise.all([loadWhaleHoldings(ctx.db, picked), loadWhaleFeed(ctx.db, picked)]);
+  if (query === null) return formatWhales(withHoldings, feed);
+  return formatWhale(withHoldings[0] ?? null, feed, query.trim());
 }
 
 async function resultsReply(ctx: Context): Promise<string> {
@@ -376,6 +391,10 @@ async function replyText(command: ParsedCommand, ctx: Context): Promise<string> 
       return resultsReply(ctx);
     case 'directors':
       return directorsReply(ctx);
+    case 'whales':
+      return whalesReply(ctx, null);
+    case 'whale':
+      return whalesReply(ctx, command.rawArgs.join(' '));
     case 'activity':
       return activityReply(ctx);
     default:

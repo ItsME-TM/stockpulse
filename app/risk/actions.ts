@@ -1,5 +1,6 @@
 'use server';
 
+// Risk form actions: save target weights (for rebalancing), add and delete your investing rules.
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/db/session';

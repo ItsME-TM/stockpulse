@@ -1,3 +1,4 @@
+// Performance page section: wealth goal, needed return and a year-by-year path.
 import { formatNumber } from '@/lib/db/queries';
 import { durationText, GoalRate, goalPlan, goalSummaryLine, SavedGoal } from '@/lib/performance/goal';
 import { saveGoal } from '@/app/performance/actions';
@@ -45,7 +46,7 @@ export function GoalSection({ goal, startRs, startNote, rates }: { goal: SavedGo
       )}
       {summary && <p className="text-sm font-medium">{summary}</p>}
       {rows.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="table-scroll">
           <table className="w-full">
             <thead>
               <tr className="text-xs muted">

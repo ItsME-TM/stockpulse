@@ -1,3 +1,4 @@
+// The browser tab icon, drawn from components/AppIcon.tsx.
 import { ImageResponse } from 'next/og';
 import AppIcon from '@/components/AppIcon';
 

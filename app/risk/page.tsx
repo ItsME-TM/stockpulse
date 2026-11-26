@@ -1,3 +1,4 @@
+// Risk page (/risk): concentration, how easily you could sell, stress tests, your rules, pre-trade check and rebalancing.
 import Link from 'next/link';
 import FlashMessage from '@/components/FlashMessage';
 import { getCurrentUser } from '@/lib/db/session';
@@ -15,20 +16,22 @@ import { DEFAULT_RISK_PCT, maxWeightFromRules, positionSize, rebalance, SizingRe
 import { SupabaseClient } from '@supabase/supabase-js';
 import { LiquidityLevel, RiskPosition, MAX_SECTOR_WEIGHT_PCT, MAX_STOCK_WEIGHT_PCT, PortfolioRisk, SHARE_OF_DAILY_VOLUME } from '@/lib/risk/portfolio';
 import { getScenario, MOVE_PCT_BY_STRENGTH, runScenario, ScenarioResult, SCENARIOS } from '@/lib/risk/scenarios';
+import { loadOwnership } from '@/lib/whales/load';
+import { summariseOwnership } from '@/lib/whales/concentration';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Risk' };
 
 // Colour-blind-safe pair used across the app: blue = good, orange = bad.
-const GOOD_TEXT = 'text-blue-700';
-const BAD_TEXT = 'text-orange-700';
+const GOOD_TEXT = 'text-up';
+const BAD_TEXT = 'text-down';
 const EXAMPLE_MARKET_FALL_PCT = -10;
 
 const LIQUIDITY_TEXT: Record<LiquidityLevel, { label: string; style: string }> = {
-  easy: { label: 'Easy to sell', style: 'bg-blue-100 text-blue-900' },
+  easy: { label: 'Easy to sell', style: 'tone-up' },
   ok: { label: 'Fine', style: 'muted border' },
-  slow: { label: 'Slow to sell', style: 'bg-yellow-100 text-yellow-900' },
-  stuck: { label: 'Hard to sell', style: 'bg-orange-100 text-orange-900' },
+  slow: { label: 'Slow to sell', style: 'tone-warn' },
+  stuck: { label: 'Hard to sell', style: 'tone-down' },
   unknown: { label: 'No volume data', style: 'muted border' },
 };
 
@@ -52,7 +55,7 @@ function days(value: number | null): string {
 function Bar({ percent, warn }: { percent: number; warn: boolean }) {
   return (
     <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: 'var(--line)' }}>
-      <div className={`h-full rounded-full transition-all duration-700 ${warn ? 'bg-orange-500' : 'bg-blue-600'}`} style={{ width: `${Math.min(100, percent)}%` }} />
+      <div className={`h-full rounded-full transition-all duration-700 ${warn ? 'bg-orange-500' : 'bg-gradient-to-r from-blue-500 to-violet-500'}`} style={{ width: `${Math.min(100, percent)}%` }} />
     </div>
   );
 }
@@ -60,8 +63,8 @@ function Bar({ percent, warn }: { percent: number; warn: boolean }) {
 function SummaryCard({ title, value, note }: { title: string; value: string; note: string }) {
   return (
     <div className="card">
-      <div className="text-xs muted">{title}</div>
-      <div className="text-2xl font-bold">{value}</div>
+      <div className="stat-label">{title}</div>
+      <div className="stat-value">{value}</div>
       <p className="mt-1 text-xs muted">{note}</p>
     </div>
   );
@@ -129,38 +132,40 @@ function Concentration({ risk }: { risk: PortfolioRisk }) {
 
 function Liquidity({ risk }: { risk: PortfolioRisk }) {
   return (
-    <section className="card overflow-x-auto">
+    <section className="card">
       <h2 className="font-semibold">How easily can you sell?</h2>
       <p className="mb-2 text-xs muted">
         Many CSE shares trade very little. Selling more than about {SHARE_OF_DAILY_VOLUME * 100}% of a normal day&apos;s volume tends to push the
         price down, so this counts the trading days you would need at that pace (30-day average volume).
       </p>
-      <table className="w-full">
-        <thead>
-          <tr className="text-xs muted">
-            <th className="table-cell">Stock</th>
-            <th className="table-cell text-right">Your shares</th>
-            <th className="table-cell text-right">Avg shares traded / day</th>
-            <th className="table-cell text-right">Days to sell</th>
-            <th className="table-cell" />
-          </tr>
-        </thead>
-        <tbody>
-          {risk.positions.map((position) => (
-            <tr key={position.stockId} className="row-hover">
-              <td className="table-cell font-medium">{position.symbol}</td>
-              <td className="table-cell text-right">{formatNumber(position.quantity, 0)}</td>
-              <td className="table-cell text-right">{formatNumber(position.avgDailyVolume, 0)}</td>
-              <td className="table-cell text-right">{days(position.daysToSell)}</td>
-              <td className="table-cell">
-                <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${LIQUIDITY_TEXT[position.liquidity].style}`} style={{ borderColor: 'var(--line)' }}>
-                  {LIQUIDITY_TEXT[position.liquidity].label}
-                </span>
-              </td>
+      <div className="table-scroll">
+        <table className="w-full">
+          <thead>
+            <tr className="text-xs muted">
+              <th className="table-cell">Stock</th>
+              <th className="table-cell text-right">Your shares</th>
+              <th className="table-cell text-right">Avg shares traded / day</th>
+              <th className="table-cell text-right">Days to sell</th>
+              <th className="table-cell" />
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {risk.positions.map((position) => (
+              <tr key={position.stockId} className="row-hover">
+                <td className="table-cell font-medium">{position.symbol}</td>
+                <td className="table-cell text-right">{formatNumber(position.quantity, 0)}</td>
+                <td className="table-cell text-right">{formatNumber(position.avgDailyVolume, 0)}</td>
+                <td className="table-cell text-right">{days(position.daysToSell)}</td>
+                <td className="table-cell">
+                  <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${LIQUIDITY_TEXT[position.liquidity].style}`} style={{ borderColor: 'var(--line)' }}>
+                    {LIQUIDITY_TEXT[position.liquidity].label}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
@@ -288,6 +293,19 @@ async function preTradeView(
   return { view, error: null };
 }
 
+// One warning per held stock whose latest top-20 list shows few freely traded shares.
+async function ownershipWarnings(client: SupabaseClient, positions: { stockId: number; symbol: string }[]): Promise<string[]> {
+  const ownership = await loadOwnership(client, positions.map((position) => position.stockId));
+  const warnings: string[] = [];
+  for (const position of positions) {
+    const list = ownership.get(position.stockId);
+    if (!list) continue;
+    const summary = summariseOwnership(list.asOf, list.holders, list.publicHoldingPct, position.symbol);
+    if (summary.warning) warnings.push(summary.warning);
+  }
+  return warnings;
+}
+
 export default async function RiskPage({ searchParams }: { searchParams: Promise<RiskSearchParams> }) {
   const params = await searchParams;
   const { client } = await getCurrentUser();
@@ -305,7 +323,7 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
   if (risk.positions.length === 0) {
     return (
       <div className="space-y-6">
-        <h1 className="text-xl font-bold">Risk</h1>
+        <h1 className="page-title">Risk</h1>
         <FlashMessage message={params.message} />
         <p className="card text-sm muted">
           Add your holdings on the{' '}
@@ -323,11 +341,13 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
   const selected = getScenario(params.scenario);
   const results = SCENARIOS.map((scenario) => runScenario(scenario, risk.positions));
   const selectedResult = results.find((result) => result.scenario.key === selected.key) ?? results[0];
+  // Stocks you hold whose top-20 list shows very concentrated ownership (from the Whales feature's shareholder lists).
+  const warnings = [...risk.warnings, ...(await ownershipWarnings(client, risk.positions))];
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold">Risk</h1>
+        <h1 className="page-title">Risk</h1>
         <p className="mt-1 text-sm muted">
           What could go wrong with your portfolio before it happens: how concentrated it is, how easily you could sell, what common
           Sri Lankan shocks would do to it, and whether you are keeping your own rules.
@@ -337,11 +357,11 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
 
       <Summary risk={risk} />
 
-      {risk.warnings.length > 0 ? (
-        <section className="card space-y-2 border-orange-300">
+      {warnings.length > 0 ? (
+        <section className="card space-y-2 !border-orange-500/40">
           <h2 className="font-semibold">Worth a look</h2>
           <ul className="list-disc space-y-1 pl-5 text-sm">
-            {risk.warnings.map((warning) => (
+            {warnings.map((warning) => (
               <li key={warning}>{warning}</li>
             ))}
           </ul>

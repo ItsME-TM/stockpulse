@@ -1,3 +1,4 @@
+// Wealth page (/wealth): shares plus FDs, T-bills, bonds and savings: net worth, target % in shares and maturities.
 import FlashMessage from '@/components/FlashMessage';
 import SubmitButton from '@/components/SubmitButton';
 import { getCurrentUser } from '@/lib/db/session';
@@ -17,7 +18,7 @@ function rupees(value: number): string {
 function Bar({ percent }: { percent: number }) {
   return (
     <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: 'var(--line)' }}>
-      <div className="h-full rounded-full bg-blue-600 transition-all duration-700" style={{ width: `${Math.min(100, percent)}%` }} />
+      <div className="h-full rounded-full bg-gradient-to-r from-blue-500 to-violet-500 transition-all duration-700" style={{ width: `${Math.min(100, percent)}%` }} />
     </div>
   );
 }
@@ -31,7 +32,7 @@ export default async function WealthPage({ searchParams }: { searchParams: Promi
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold">Your whole wealth</h1>
+        <h1 className="page-title">Your whole wealth</h1>
         <p className="mt-1 text-sm muted">
           Shares plus the money you keep elsewhere: fixed deposits, T-bills, bonds, unit trusts, savings and cash. Fixed-income values
           include interest so far (simple, before tax).
@@ -41,23 +42,23 @@ export default async function WealthPage({ searchParams }: { searchParams: Promi
 
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="card">
-          <div className="text-xs muted">Net worth</div>
-          <div className="text-2xl font-bold">{rupees(wealth.netWorth)}</div>
+          <div className="stat-label">Net worth</div>
+          <div className="stat-value">{rupees(wealth.netWorth)}</div>
         </div>
         <div className="card">
-          <div className="text-xs muted">In shares</div>
-          <div className="text-2xl font-bold">{formatNumber(wealth.equityPct, 0)}%</div>
+          <div className="stat-label">In shares</div>
+          <div className="stat-value">{formatNumber(wealth.equityPct, 0)}%</div>
           <p className="mt-1 text-xs muted">{rupees(wealth.sharesValue)} at the latest prices</p>
         </div>
         <div className="card">
-          <div className="text-xs muted">Elsewhere</div>
-          <div className="text-2xl font-bold">{rupees(wealth.otherValue)}</div>
+          <div className="stat-label">Elsewhere</div>
+          <div className="stat-value">{rupees(wealth.otherValue)}</div>
           <p className="mt-1 text-xs muted">{wealth.assets.length} holdings outside the stock market</p>
         </div>
       </div>
 
       {wealth.maturingSoon.length > 0 && (
-        <section className="card space-y-1 border-orange-300">
+        <section className="card space-y-1 !border-orange-500/40">
           <h2 className="font-semibold">Maturing soon</h2>
           <ul className="list-disc space-y-1 pl-5 text-sm">
             {wealth.maturingSoon.map((asset) => (
@@ -110,44 +111,46 @@ export default async function WealthPage({ searchParams }: { searchParams: Promi
         </form>
       </section>
 
-      <section className="card overflow-x-auto">
+      <section className="card">
         <h2 className="mb-2 font-semibold">Holdings outside shares</h2>
         {wealth.assets.length === 0 ? (
           <p className="text-sm muted">Nothing added yet. Add your FDs, T-bills and savings below to see your whole picture.</p>
         ) : (
-          <table className="w-full">
-            <thead>
-              <tr className="text-xs muted">
-                <th className="table-cell">Name</th>
-                <th className="table-cell">Kind</th>
-                <th className="table-cell text-right">Put in</th>
-                <th className="table-cell text-right">Rate</th>
-                <th className="table-cell text-right">Value now</th>
-                <th className="table-cell">Matures</th>
-                <th className="table-cell" />
-              </tr>
-            </thead>
-            <tbody>
-              {wealth.assets.map((asset) => (
-                <tr key={asset.id} className="row-hover">
-                  <td className="table-cell font-medium">{asset.name}</td>
-                  <td className="table-cell">{kindLabel(asset.kind)}</td>
-                  <td className="table-cell text-right">{rupees(asset.amount)}</td>
-                  <td className="table-cell text-right">{asset.ratePct === null ? '-' : `${formatNumber(asset.ratePct, 2)}%`}</td>
-                  <td className="table-cell text-right">{rupees(asset.valueNow)}</td>
-                  <td className="table-cell">{asset.maturityDate ?? '-'}</td>
-                  <td className="table-cell">
-                    <form action={removeAsset}>
-                      <input type="hidden" name="id" value={asset.id} />
-                      <SubmitButton pendingLabel="Removing..." confirmMessage={`Remove ${asset.name}?`}>
-                        Remove
-                      </SubmitButton>
-                    </form>
-                  </td>
+          <div className="table-scroll">
+            <table className="w-full">
+              <thead>
+                <tr className="text-xs muted">
+                  <th className="table-cell">Name</th>
+                  <th className="table-cell">Kind</th>
+                  <th className="table-cell text-right">Put in</th>
+                  <th className="table-cell text-right">Rate</th>
+                  <th className="table-cell text-right">Value now</th>
+                  <th className="table-cell">Matures</th>
+                  <th className="table-cell" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {wealth.assets.map((asset) => (
+                  <tr key={asset.id} className="row-hover">
+                    <td className="table-cell font-medium">{asset.name}</td>
+                    <td className="table-cell">{kindLabel(asset.kind)}</td>
+                    <td className="table-cell text-right">{rupees(asset.amount)}</td>
+                    <td className="table-cell text-right">{asset.ratePct === null ? '-' : `${formatNumber(asset.ratePct, 2)}%`}</td>
+                    <td className="table-cell text-right">{rupees(asset.valueNow)}</td>
+                    <td className="table-cell">{asset.maturityDate ?? '-'}</td>
+                    <td className="table-cell">
+                      <form action={removeAsset}>
+                        <input type="hidden" name="id" value={asset.id} />
+                        <SubmitButton pendingLabel="Removing..." confirmMessage={`Remove ${asset.name}?`}>
+                          Remove
+                        </SubmitButton>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 

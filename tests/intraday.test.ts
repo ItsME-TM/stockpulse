@@ -1,3 +1,4 @@
+// Tests: live price alerts (stops, targets, big moves) and their messages.
 import { describe, expect, it } from 'vitest';
 import { alertMessage, currentPlans, findIntradayAlerts, isTradingTime, LivePrice } from '@/lib/alerts/intraday';
 import { checkRules, RuleRow } from '@/lib/rules/rules';

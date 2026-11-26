@@ -1,3 +1,4 @@
+// Job: retention, frees space by clearing old article text (summaries are kept).
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';

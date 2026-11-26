@@ -13,9 +13,9 @@ on:
     - cron: '45 9 * * 1-5'   # 15:15 SLT  end-of-day prices + unusual activity scan + screener stats and ratios
     - cron: '0 10 * * 1-5'   # 15:30 SLT  news pipeline (same-day news)
     - cron: '30 10 * * 1-5'  # 16:00 SLT  stock analysis
-    - cron: '15 11 * * 1-5'  # 16:45 SLT  post-close brief + evaluate + read quarterly reports
+    - cron: '15 11 * * 1-5'  # 16:45 SLT  post-close brief + evaluate + read quarterly reports + top-20 shareholder lists
     - cron: '30 11 * * 1-5'  # 17:00 SLT  evening digest
-    - cron: '30 4 * * 6'     # Sat 10:00 SLT evidence + weekly report + cleanup + read quarterly reports (spare weekend LLM budget)
+    - cron: '30 4 * * 6'     # Sat 10:00 SLT evidence + weekly report + cleanup + read quarterly reports (spare weekend LLM budget) + top-20 lists
   # Manual "Run workflow" button in the Actions tab, with a dropdown.
   workflow_dispatch:
     inputs:
@@ -37,6 +37,7 @@ on:
           - evidence
           - stock-stats
           - read-reports
+          - shareholders
           - scrape-news
           - link-news
           - summarize
@@ -124,13 +125,15 @@ jobs:
             "15 11 * * 1-5")
               scripts/call-job.sh market-brief
               scripts/call-job.sh evaluate
-              scripts/call-job.sh fundamentals ;;
+              scripts/call-job.sh fundamentals
+              scripts/call-job.sh shareholders ;;
             "30 11 * * 1-5") scripts/call-job.sh notify ;;
             "30 4 * * 6")
               scripts/call-job.sh evidence
               scripts/call-job.sh notify "mode=weekly"
               scripts/call-job.sh cleanup
-              scripts/call-job.sh fundamentals ;;
+              scripts/call-job.sh fundamentals
+              scripts/call-job.sh shareholders ;;
             *) echo "No job mapped to schedule: $SCHEDULE"; exit 1 ;;
           esac
 

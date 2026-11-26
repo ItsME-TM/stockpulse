@@ -21,6 +21,7 @@ export interface WeeklyInput {
   ideas?: string[]; // top ideas this week (lib/ideas)
   wealthLine?: string | null; // net worth and the shares / safer split (lib/wealth)
   marketValueLines?: string[]; // is the market cheap? (lib/market/valuation)
+  whaleLines?: string[]; // moves this week by investors you follow (lib/whales)
 }
 
 const MOVERS_SHOWN = 3;
@@ -123,6 +124,7 @@ export function buildWeeklyBlocks(input: WeeklyInput): string[] {
     listBlock('⚠️ Rules broken now', input.brokenRules),
     listBlock('📓 Time to review these trades', input.journalDue),
     listBlock('👔 Director dealings in your stocks this week', input.directorDealings),
+    listBlock('🐋 Investors you follow (public filings)', input.whaleLines ?? []),
     listBlock('📅 Next two weeks', input.comingUp.map((item) => `${item.date}: ${item.text}`)),
     listBlock('📏 Is the market cheap?', input.marketValueLines ?? []),
     listBlock('💡 Ideas worth researching (Ideas page for details)', input.ideas ?? []),

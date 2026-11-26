@@ -1,3 +1,4 @@
+// Card: expected dividend income for the next 12 months, by month (Portfolio page).
 import { formatNumber } from '@/lib/db/queries';
 import { DIVIDEND_TAX_PCT, IncomePlan, xdSentence } from '@/lib/events/income';
 
@@ -39,7 +40,7 @@ export function DividendIncomeCard({ plan }: { plan: IncomePlan }) {
           return (
             <div key={month.month} className="flex flex-1 flex-col items-center gap-1" title={`${monthLabel(month.month)}: ${rupees(month.announcedRs)} declared, ${rupees(month.expectedRs)} expected`}>
               <div className="flex w-full flex-col justify-end" style={{ height: '5.5rem' }}>
-                {month.expectedRs > 0 && <div className="w-full rounded-t bg-blue-200 dark:bg-blue-900" style={{ height: `${(month.expectedRs / biggest) * 100}%` }} />}
+                {month.expectedRs > 0 && <div className="w-full rounded-t bg-blue-500/40" style={{ height: `${(month.expectedRs / biggest) * 100}%` }} />}
                 {month.announcedRs > 0 && (
                   <div className={`w-full bg-blue-600 ${month.expectedRs > 0 ? '' : 'rounded-t'}`} style={{ height: `${(month.announcedRs / biggest) * 100}%` }} />
                 )}
@@ -54,12 +55,12 @@ export function DividendIncomeCard({ plan }: { plan: IncomePlan }) {
           <span className="inline-block h-2 w-3 rounded-sm bg-blue-600" /> declared by the company
         </span>
         <span className="flex items-center gap-1">
-          <span className="inline-block h-2 w-3 rounded-sm bg-blue-200 dark:bg-blue-900" /> expected: last year&apos;s dividend, repeated
+          <span className="inline-block h-2 w-3 rounded-sm bg-blue-500/40" /> expected: last year&apos;s dividend, repeated
         </span>
       </div>
 
       {plan.stocks.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="table-scroll">
           <table className="w-full">
             <thead>
               <tr className="text-xs muted">

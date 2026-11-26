@@ -1,3 +1,4 @@
+// Tests: flash message tone (success vs problem).
 import { describe, expect, it } from 'vitest';
 import { guessTone } from '@/lib/ui/flash';
 

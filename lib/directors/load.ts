@@ -1,3 +1,4 @@
+// Reads director dealings from the database (stock page, Activity, digest, ideas).
 import { SupabaseClient } from '@supabase/supabase-js';
 import { DirectorDealingRow } from './dealings';
 

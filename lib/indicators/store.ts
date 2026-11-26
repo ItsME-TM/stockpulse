@@ -1,3 +1,4 @@
+// Loads price rows for indicator maths and saves the results -> indicators_daily.
 import { getServiceClient } from '@/lib/db/server';
 import { computeLatestIndicators, PriceRow } from './compute';
 

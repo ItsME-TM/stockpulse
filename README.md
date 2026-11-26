@@ -56,6 +56,11 @@ you can also ask the Telegram bot.
 - **Sector heatmap**: how the typical stock in each sector moved over 1 week, 1 month and 3 months, with your sectors marked.
 - **Director dealings**: company directors buying or selling their own shares (CSE rule 7.7.1 announcements), per stock and
   market-wide, with "directors buying / selling" leans.
+- **Whales**: follow big investors (people and their companies) through public filings: the *twenty largest shareholders* list
+  in each quarterly report, director dealings and 5% stake announcements. Their holdings, what changed since the list before,
+  value at today's prices, one feed of their moves, a **Big holders** card on every stock page (ownership concentration and
+  free float), Telegram alerts, and evidence of whether following them paid off. Facts from filings only: the app never
+  labels anyone.
 - **Is the market cheap?**: the market P/E against its own history, and what shares earn (earnings yield) against T-bills.
 - **Results-day alerts**: when a stock you hold or watch publishes quarterly results, a plain summary (profit, revenue, EPS vs
   last year) in the next Telegram digest, and a **Latest results** card on the stock page.
@@ -114,7 +119,11 @@ you can also ask the Telegram bot.
   **Saturday weekly report** (your week vs the ASPI, best/worst, trades due for review, next two weeks, goal progress), live
   alerts during trading, failure alerts, and a **bot you can ask and record trades with** (`/portfolio`, `/stock JKH`,
   `/buy JKH 1000 18.50 cheap vs peers`, `/undo`...).
-- **Installable on iPhone / Android**, light and dark mode, smooth page transitions and loading states everywhere.
+- **Installable on iPhone / Android**, smooth page transitions and loading states everywhere.
+- **Phone friendly**: a bottom tab bar (Home, Market, Ideas, Portfolio, More) within thumb reach; "More" slides up every page and Sign out.
+  Wide tables scroll sideways inside their card, charts fit the screen and can be read by dragging a finger along them.
+  On a desktop every page is a tab in the header, grouped as Markets | Your money | System.
+- **Dark theme** throughout (Inter font, tinted chips, blue for up and orange for down so it stays colour-blind safe).
 - **Comfortable to use**: sticky navigation, page titles per tab, clear feedback after every action (blue = done, orange =
   problem, dismissible), "are you sure?" before deleting anything, friendly error and not-found pages, "prices as of" date in
   the footer, screener headers that stay visible and explain themselves on hover, keyboard "skip to content".
@@ -132,6 +141,8 @@ you can also ask the Telegram bot.
 | See what company directors are buying or selling | **Stock page** → *Director dealings*, **Activity**, or `/directors` |
 | See a company's latest quarterly results | **Stock page** → *Latest results*, or `/results`; new ones come in the digest |
 | Find stocks worth researching this week | **Ideas** (`/ideas`), or `/ideas`; top 5 in the Saturday report |
+| Follow a big investor and see where the filings show them | **Whales**, or `/whales` and `/whale NAME` |
+| See who owns most of a company, and how freely its shares trade | **Stock page** → *Big holders* |
 | See whether director buying, results etc. really led to gains | **Ideas** → *What happened next*, or `/evidence` |
 | Know if the whole market is cheap or expensive | **Market** → *Is the market cheap?*, or `/value` |
 | Put two stocks side by side | **Compare** (`/compare`, linked from the Screener and every stock page) |
@@ -184,6 +195,8 @@ no effect on the daily AI budget). `/help` (or `/start`) lists them all; they al
 | `/calendar` | Coming XD / payment dates and AGMs for your stocks |
 | `/results` | Latest quarterly results of your stocks vs the same period last year |
 | `/directors` | Director purchases and sales: your stocks, and the biggest elsewhere (30 days) |
+| `/whales` | Investors you follow: where the top-20 shareholder lists show them, and their latest moves |
+| `/whale NAME` | One investor you follow: every holding on file and the change vs the list before |
 | `/aitest` | Did following the AI signals beat the market? (paper portfolio, last year) |
 | `/ideas` | Stocks where several good signs line up this week |
 | `/evidence` | What happened next on the CSE after director buying, results and unusual activity |
@@ -246,7 +259,7 @@ You need free accounts on **Supabase**, **OpenRouter**, **Vercel**, **GitHub** a
    `0001_init.sql` → `0002_macro_activity.sql` → `0003_commodity_prices.sql` → `0004_fundamentals.sql` →
    `0005_stock_ratios.sql` → `0006_performance.sql` → `0007_rules_events_flows.sql` → `0008_director_dealings.sql` →
    `0009_results_alerts.sql` → `0010_intraday_alerts.sql` → `0011_target_weights.sql` → `0012_wealth_goal.sql` →
-   `0013_cost_basis.sql` → `0014_ideas_wealth.sql`.
+   `0013_cost_basis.sql` → `0014_ideas_wealth.sql` → `0015_whales.sql`.
 3. Go to **Authentication → Users → Add user**, enter your email and a password, tick **Auto confirm**.
    This is a single-user app: this is your only login.
 4. Go to **Project Settings → API** and copy the **URL**, the **anon** key and the **service_role** key.
@@ -351,6 +364,8 @@ Do these once, in order, on `/admin` (or with the GitHub **Run workflow** button
 8. On **Risk → Your rules**, add your rules (and targets under *Rebalance*). On **Performance**, enter the T-bill rate, press
    **Start tracking**, enter the **inflation** rate and set a **Wealth goal**. On **Wealth**, add your FDs, T-bills and savings.
 9. Add CSE holidays to the `market_holidays` table (`date`, `name`) so jobs skip them.
+10. **Top-20 shareholders (Whales)**, repeated until `remaining: 0` (reads the shareholder lists from the report PDFs; no AI).
+    Then on **Whales**, add the investors you want to follow with every way the filings write their names.
 
 **Read reports** (quarterly PDFs, by AI) only matters for the few stocks TradingView does not cover; it runs on its own daily.
 
@@ -389,7 +404,7 @@ Defined in `.github/workflows/scheduler.yml`. Times are Sri Lanka time (UTC+5:30
 | 15:15 | Market data (prices, indices, foreign flow) → Scan activity → Sync sectors → TradingView ratios → Stock stats | |
 | 15:30 | Scrape news → Link news → Summarize (today's news) | |
 | 16:00 | Analyze stocks: Buy / Hold / Sell for each holding | |
-| 16:45 | Market brief (post-close) → Evaluate past signals → Read reports (your stocks' new reports every day) | |
+| 16:45 | Market brief (post-close) → Evaluate past signals → Read reports (your stocks' new reports every day) → Top-20 shareholder lists (Whales) | |
 | **17:00** | **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results | 📩 Evening digest |
 
 The CSE trades 09:30 to 14:30, so the morning digest arrives before the open and the evening one after the close.
@@ -398,7 +413,7 @@ The CSE trades 09:30 to 14:30, so the morning digest arrives before the open and
 
 | When | What |
 |---|---|
-| Saturday 10:00 | **Evidence** (what happened next) → **Weekly report** (now with ideas, market value and net worth) + Cleanup (clears article text older than 90 days) + Read reports | 📩 Weekly report |
+| Saturday 10:00 | **Evidence** (what happened next) → **Weekly report** (now with ideas, market value and net worth) + Cleanup (clears article text older than 90 days) + Read reports + Top-20 shareholder lists | 📩 Weekly report |
 | Sunday | Nothing |
 | CSE holidays | Skipped automatically, if listed in `market_holidays` |
 | Any failure | 📩 Telegram alert with a link to the GitHub log (needs the Telegram GitHub secrets) |
@@ -424,6 +439,7 @@ Scheduled workflows only run from the default branch, and GitHub pauses them aft
 | `sync-sectors` | market-data with `sectors=1` |
 | `stock-stats` | fundamentals with `stats=1` (CSE price statistics for the screener) |
 | `read-reports` | fundamentals (quarterly report PDFs) |
+| `shareholders` | top-20 shareholder lists from the report PDFs (Whales) |
 | `weekly-report` | notify with `mode=weekly` (the Saturday report, any day) |
 | `evidence` | the event studies (normally Saturday) |
 | any single job | just that job (`ratios`, `events`, `intraday`, `commodities`, `scan-activity`, ...) |
@@ -454,6 +470,7 @@ curl -H "x-cron-secret: $CRON_SECRET" "https://your-app.vercel.app/api/jobs/mark
 | `/screener` | Every CSE stock with key numbers; search, sector/board/size filters, max P/E, max P/BV, min ROE, min dividend yield, profitable only, only my portfolio, show all securities; presets; glossary |
 | `/news` | All collected news with summaries; filter by stock, sentiment, impact, source and number of days |
 | `/activity` | **Director dealings** (30 days), unusual trading and company disclosures, for your stocks or the whole market, with pump-and-dump risk |
+| `/whales` | **Whales**: investors you follow (add with their name variants), their holdings in the top-20 lists, change vs the list before, value now, latest moves feed, *Did following them pay off?* |
 | `/ideas` | **Ideas worth researching** (cards with reasons, cautions, evidence, pre-trade and compare links) and **What happened next** evidence table |
 | `/wealth` | Net worth, shares vs safer money with a target, holdings outside shares (add/remove), maturing soon |
 | `/compare` | Two stocks side by side: key numbers, AI signal, returns, both prices on one chart (`/compare?a=JKH&b=HAYL`) |
@@ -461,7 +478,7 @@ curl -H "x-cron-secret: $CRON_SECRET" "https://your-app.vercel.app/api/jobs/mark
 | `/risk` | Summary, warnings, **Before you buy** (pre-trade check + position size), **Your rules**, **Rebalance to your targets**, concentration bars, how easily you can sell, **stress tests** |
 | `/performance` | Your return vs ASPI vs T-bill (cards, chart, table), **after inflation and in US dollars**, money summary, record a trade, T-bill and inflation rates, **import trade history**, **Profit: banked vs on paper** + CSV downloads, **Wealth goal**, **decision journal**, trade history |
 | `/accuracy` | **Did following the AI pay?** (paper portfolio vs ASPI), **How the signals tune themselves**, and how past signals performed after 1, 5 and 20 trading days |
-| `/stocks/[symbol]` | Price chart with past signals, compare box, today's analysis and why (in plain words), **Key numbers** vs sector (with source report and correction form), **Latest results**, economy exposure, unusual activity, **Director dealings**, signal history, news |
+| `/stocks/[symbol]` | Price chart with past signals, compare box, today's analysis and why (in plain words), **Key numbers** vs sector (with source report and correction form), **Latest results**, economy exposure, unusual activity, **Director dealings**, **Big holders** (top-20 list, concentration, free float, investors you follow), signal history, news |
 | `/admin` | LLM usage today, Run now buttons, Connect Telegram bot, source health, job runs, economy events (add/remove), news-matching aliases |
 | `/login` | Sign in (the user you created in Supabase) |
 
@@ -569,7 +586,8 @@ so jobs stop before that and report `remaining`; the scheduler calls them again.
 | `ratios` | P/E, P/BV, EPS, book value, ROE, dividend yield... for every stock from TradingView (one request; overwrites one row per stock) | No |
 | `fundamentals` | `?stats=1`: CSE price statistics (52-week range, beta, shares). Default: read quarterly report PDFs for stocks TradingView misses, and always for your held/watched stocks (their lists are checked daily for results-day alerts; max 60/day) | Yes (default only) |
 | `events` | Dividends, AGMs, rights/scrip issues and **director dealings** from CSE announcements (details fetched once per announcement) | No |
-| `evidence` | Event studies on our own history (Saturdays): director dealings, results, unusual activity vs the ASPI → `event_studies` | No |
+| `evidence` | Event studies on our own history (Saturdays): director dealings, results, unusual activity, top-20 stake raises and your followed investors buying, vs the ASPI → `event_studies` | No |
+| `shareholders` | Reads the *twenty largest shareholders* list from the newest two quarterly report PDFs of every stock (no AI), saves `shareholder_snapshots` and what changed (`holder_moves`); fetches report lists for stocks the fundamentals job skips | No |
 | `intraday` | Live price check during trading hours: price rules, journal stops/targets, big moves; Telegram only when something new triggers | No |
 | `scrape-news` | Read RSS feeds, Google News per stock, CSE announcements. Skips duplicates | No |
 | `link-news` | Match articles to your stocks / the market, fetch full text, drop irrelevant ones | No |
@@ -635,6 +653,9 @@ rules, settings) are visible only to you.
 | `event_studies` | What happened next after each kind of event (cases, typical return vs ASPI, share that beat it) | 0014 |
 | `scoring_calibration` | Learned score weights and confidence corrections (one row) | 0014 |
 | `other_assets` | Your FDs, T-bills, bonds, unit trusts, savings, cash | 0014 |
+| `whales` | Investors you follow, with the ways filings write their names (private to you) | 0015 |
+| `shareholder_snapshots` | Top-20 shareholder lists from quarterly reports: rank, name as printed, cleaned name, shares, % | 0015 |
+| `holder_moves` | What changed between two lists of a company: new, increased, cut, left the top 20 | 0015 |
 | `alerts_sent` | Live alerts already sent today (so each goes out once); jobs only | 0010 |
 
 ---
@@ -644,14 +665,14 @@ rules, settings) are visible only to you.
 ```
 app/
   page.tsx                 Dashboard
-  market/ world/ screener/ ideas/ compare/ news/ activity/ portfolio/ risk/ performance/ wealth/ accuracy/ admin/ login/ stocks/[symbol]/
+  market/ world/ screener/ ideas/ compare/ news/ activity/ whales/ portfolio/ risk/ performance/ wealth/ accuracy/ admin/ login/ stocks/[symbol]/
   api/jobs/<job>/route.ts  Scheduled job routes
   api/telegram/route.ts    Telegram bot webhook (commands)
   api/export/route.ts      CSV downloads (trades, journal, holdings) of the signed-in user's data
   layout.tsx template.tsx loading.tsx   Shell and navigation, page-enter animation, loading skeleton (+ one per page)
   manifest.ts icon.tsx apple-icon.tsx   Installable app (PWA) files
 components/                Cards, charts (PriceChart, ReturnsChart), KeyNumbersCard, ResultsCard, DirectorDealingsCard,
-                           ComingUpCard, ForeignFlowCard, SectorHeatmap, AiSimulationCard, NavLinks, NavigationProgress,
+                           ComingUpCard, BigHoldersCard, ForeignFlowCard, SectorHeatmap, AiSimulationCard, NavLinks, NavigationProgress,
                            Skeletons, SubmitButton, FilterSubmitButton, AutoSubmitCheckbox, FlashMessage, BackLink
   risk/ performance/       RulesPanel, PreTradePanel, RebalancePanel, JournalSection, ProfitSummary, GoalSection
 lib/
@@ -669,13 +690,14 @@ lib/
   alerts/                  Live (intraday) alert checks
   ideas/ evidence/         Weekly idea list, "what happened next" studies
   wealth/                  Net worth, other holdings, maturities
+  whales/                  Top-20 list reader, name cleaning and matching, list changes, holdings, ownership concentration
   market/                  Foreign flow summary, sector heatmap
   export/                  CSV writer
   telegram/                Bot commands, replies, webhook setup
   notify/                  Telegram digest, Saturday weekly report, plain-language explanations
   llm/ jobs/ db/           OpenRouter client and prompts, job runner and deadline, Supabase clients and queries
   portfolio/ dates.ts      CSV parser, symbol lookup, Sri Lanka time helpers
-supabase/migrations/       Database schema (0001-0014)
+supabase/migrations/       Database schema (0001-0015)
 scripts/call-job.sh        Calls a job until remaining = 0 (used by GitHub Actions)
 .github/workflows/         Scheduler
 tests/                     Unit tests
@@ -721,7 +743,9 @@ connected from the deployed site (Telegram cannot reach `localhost`).
 | Ideas page is empty | Needs ratios (TradingView job), a few weeks of prices for the sector moves, and turnover data. "No stock has enough good signs" is also a real answer |
 | *What happened next* says too few cases | It needs saved events with 1-3 months of prices after them; it fills in over the first months |
 | Weights on Accuracy still the defaults | They only start to move after 60 scored signals |
-| A page errors after updating | Run `0014_ideas_wealth.sql` (trades also need it: they save where they came from) |
+| A page errors after updating | Run `0014_ideas_wealth.sql` (trades also need it: they save where they came from) and `0015_whales.sql` (Whales, Big holders) |
+| Whales / Big holders empty | Run Admin → **Top-20 shareholders (Whales)** until `remaining: 0`. Scanned (image-only) reports have no text to read; some companies only print the list in the annual report |
+| An investor you follow shows nothing | Add the ways filings write the name: initials (`W.D.D. Perera`), with the company names they hold through. A single common surname is ignored on purpose |
 | "Did following the AI pay?" is short | It replays the signals saved so far; give it a few months |
 | Foreign flow card empty | Fills from the next trading day's market-data run; CSE gives only today and yesterday, so history builds day by day |
 | Performance shows nothing | Press **Start tracking** on `/performance` (needs holdings first) |

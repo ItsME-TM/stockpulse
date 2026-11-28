@@ -1,13 +1,13 @@
 // Realized profit (from sells), dividends and fees per year, plus the paper profit still in your holdings. Pure.
 // A sell's profit = what you got after fees - what those shares cost you (average cost, fees included).
-import { applyTrade, HoldingState } from './holdings';
+import { applyShareChange, applyTrade, HoldingState } from './holdings';
 
 export interface RealizedTransaction {
   id: number;
   stockId: number;
   symbol: string;
   tradeDate: string;
-  kind: 'opening' | 'buy' | 'sell' | 'dividend';
+  kind: 'opening' | 'buy' | 'sell' | 'dividend' | 'split';
   quantity: number | null;
   price: number | null;
   fees: number;
@@ -68,6 +68,10 @@ export function realizedSummary(transactions: RealizedTransaction[]): RealizedSu
     }
     if (row.kind === 'opening') {
       states.set(row.stockId, { quantity, avgCost: row.costBasis ?? price });
+      continue;
+    }
+    if (row.kind === 'split') {
+      states.set(row.stockId, applyShareChange(states.get(row.stockId) ?? null, quantity));
       continue;
     }
     yearOf(row).feesRs += row.fees;

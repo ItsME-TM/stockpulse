@@ -54,5 +54,16 @@ Reply with a JSON object:
  "profit_cumulative": profit for the period attributable to equity holders (owners) of the parent/company this year,
  "profit_cumulative_prior": the same last year,
  "equity_attributable": equity attributable to equity holders of the parent at the period end (or total equity if not split),
- "nav_per_share": net assets per share at the period end, if printed}
+ "nav_per_share": net assets per share at the period end, if printed,
+ From the statement of financial position (balance sheet), this period end and the comparison column ("_prior", usually the last year end):
+ "total_assets", "total_assets_prior", "current_assets", "current_assets_prior", "current_liabilities", "current_liabilities_prior",
+ "total_liabilities" (this period end; null if not printed as a total),
+ "long_term_borrowings", "long_term_borrowings_prior" (non-current interest-bearing loans and borrowings, lease liabilities excluded),
+ "trade_receivables", "trade_receivables_prior" (trade and other receivables, current), "retained_earnings" (this period end),
+ From the income statement, cumulative this year (and "_prior" = same period last year):
+ "operating_profit_cumulative" (results from operating activities / operating profit, before finance cost and tax),
+ "gross_profit_cumulative", "gross_profit_cumulative_prior",
+ From the cash flow statement, cumulative:
+ "operating_cash_flow_cumulative", "operating_cash_flow_cumulative_prior" (net cash generated from / used in operating activities)}
+Use null for anything not printed (banks and insurers have no current assets, gross profit or receivables lines: use null).
 Numbers in brackets like (1,234) are negative. Copy amounts as printed (do not multiply by the unit).`;

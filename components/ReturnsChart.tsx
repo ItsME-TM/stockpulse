@@ -84,11 +84,13 @@ export default function ReturnsChart({
 
   const hovered = hoverIndex === null ? null : points[hoverIndex];
   const last = points[points.length - 1];
+  // A line with no values at all (e.g. no T-bill rate set) is left out of the legend and tooltip too.
+  const shownSeries = SERIES.filter((series) => points.some((point) => point[series.key] !== null));
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-4 text-xs" aria-label="Legend">
-        {SERIES.map((series) => (
+        {shownSeries.map((series) => (
           <span key={series.key} className="flex items-center gap-1.5">
             <svg width="18" height="6" aria-hidden="true">
               <line x1="0" y1="3" x2="18" y2="3" stroke={series.color} strokeWidth="2" strokeDasharray={series.dash} />
@@ -108,7 +110,7 @@ export default function ReturnsChart({
             </g>
           ))}
           <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={yFor(0)} y2={yFor(0)} stroke="var(--muted)" strokeWidth="1" />
-          {SERIES.map((series) => (
+          {shownSeries.map((series) => (
             <polyline
               key={series.key}
               // The draw-in animation works by dashing the line, so a dashed line is shown as is.
@@ -122,7 +124,7 @@ export default function ReturnsChart({
               strokeDasharray={series.dash}
             />
           ))}
-          {SERIES.map((series) =>
+          {shownSeries.map((series) =>
             last[series.key] === null ? null : (
               <text key={series.key} x={width - PAD_RIGHT + 6} y={yFor(last[series.key] as number) + 3} fontSize="10" fill="var(--ink)">
                 {labelOf(series.key, series.label)}
@@ -132,7 +134,7 @@ export default function ReturnsChart({
           {hovered && hoverIndex !== null && (
             <g>
               <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={PAD_Y} y2={height - PAD_Y} stroke="var(--muted)" strokeWidth="1" />
-              {SERIES.map((series) =>
+              {shownSeries.map((series) =>
                 hovered[series.key] === null ? null : (
                   <circle key={series.key} cx={xFor(hoverIndex)} cy={yFor(hovered[series.key] as number)} r="4" fill={series.color} stroke="var(--card)" strokeWidth="2" />
                 ),
@@ -155,7 +157,7 @@ export default function ReturnsChart({
         {hovered && (
           <div className="card pointer-events-none absolute left-2 top-2 space-y-0.5 p-2 text-xs shadow-md">
             <div className="font-semibold">{hovered.date}</div>
-            {SERIES.map((series) => (
+            {shownSeries.map((series) => (
               <div key={series.key} className="flex items-center gap-1.5">
                 <span className="inline-block h-2 w-2 rounded-full" style={{ background: series.color }} />
                 {labelOf(series.key, series.label)}: {formatPct(hovered[series.key])}

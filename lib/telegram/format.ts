@@ -25,6 +25,8 @@ import { DEALINGS_NOTE, dealingSentence, DirectorDealingRow, isMeaningful, summa
 import type { FeedItem, WhaleWithHoldings } from '@/lib/whales/load';
 import { changeText } from '@/lib/whales/holdings';
 import { WHALES_NOTE } from '@/lib/whales/alerts';
+import { QualityReport, qualitySummary, VERDICT_LABELS, ZONE_LABELS } from '@/lib/quality/scores';
+import { GROUP_WARNING_PCT, GroupExposure } from '@/lib/groups/groups';
 
 const LIST_LIMIT = 10;
 const CLOSE_CALL_POINTS = 0.25;
@@ -426,4 +428,46 @@ export function formatWhale(whale: WhaleWithHoldings | null, feed: FeedItem[], q
   if (own.length > 0) lines.push('Moves:', ...own.map(feedLine), '');
   lines.push(WHALES_NOTE);
   return lines.join('\n');
+}
+
+const QUALITY_NOTE = 'From the latest report on file. Describes the business, not where the share price goes next.';
+
+// /quality SYMBOL: the scores, every red flag, and which F-score checks failed.
+export function formatQuality(symbol: string, report: QualityReport): string {
+  const lines = [`Quality and red flags: ${symbol}`, report.periodEnd ? `Report for the period to ${report.periodEnd}` : 'No report read yet', ''];
+  const score = report.piotroski;
+  if (score && score.known > 0) {
+    lines.push(`F-score: ${score.passed}/${score.known} (${VERDICT_LABELS[score.verdict]})`);
+    const failed = score.tests.filter((test) => test.passed === false).map((test) => `  ✗ ${test.label}${test.detail ? ` (${test.detail})` : ''}`);
+    lines.push(...failed);
+  }
+  if (report.altman) lines.push(`Altman Z: ${report.altman.z.toFixed(2)} (${ZONE_LABELS[report.altman.zone]})`);
+  else if (report.altmanNote) lines.push(`Altman Z: ${report.altmanNote}`);
+  lines.push('');
+  if (report.flags.length === 0) lines.push('No red flags in the figures on file.');
+  for (const flag of report.flags) lines.push(`${flag.severity === 'warn' ? '⚠️' : '-'} ${flag.text}`);
+  lines.push('', QUALITY_NOTE);
+  return lines.join('\n');
+}
+
+// /quality with no symbol: one line per stock you hold, red flags first.
+export function formatQualityList(items: { symbol: string; report: QualityReport }[]): string {
+  if (items.length === 0) return 'You have no holdings yet. Try /quality JKH for one stock.';
+  const withWarnings = (item: { report: QualityReport }) => item.report.flags.some((flag) => flag.severity === 'warn') || item.report.altman?.zone === 'distress';
+  const sorted = [...items].sort((a, b) => Number(withWarnings(b)) - Number(withWarnings(a)));
+  const lines = sorted.map((item) => `- ${qualitySummary(item.symbol, item.report) ?? `${item.symbol}: no report figures yet`}`);
+  return ['Quality of the stocks you hold', ...lines.slice(0, LIST_LIMIT * 2), '', 'Details: /quality SYMBOL', QUALITY_NOTE].join('\n');
+}
+
+const GROUPS_NOTE = 'A group = listed companies where one holds 20% or more of another (top-20 shareholder lists). They tend to move together.';
+
+// /groups: your holdings by business group.
+export function formatGroups(exposures: GroupExposure[], holdingCount: number): string {
+  if (holdingCount === 0) return 'You have no holdings yet.';
+  if (exposures.length === 0) return ['None of your stocks belong to the same business group.', '', GROUPS_NOTE].join('\n');
+  const lines = exposures.map((exposure) => {
+    const mark = exposure.weightPct >= GROUP_WARNING_PCT ? '⚠️ ' : '- ';
+    return `${mark}${exposure.groupName} group: ${formatNumber(exposure.weightPct, 1)}% (${formatRupeesShort(exposure.valueRs)}) in ${exposure.symbols.join(', ')}`;
+  });
+  return ['Your money by business group', ...lines, '', GROUPS_NOTE].join('\n');
 }

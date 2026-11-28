@@ -32,6 +32,7 @@ const KIND_LABEL: Record<TransactionView['kind'], string> = {
   buy: 'Buy',
   sell: 'Sell',
   dividend: 'Dividend',
+  split: 'Split / bonus',
 };
 
 function changeClass(value: number | null): string {

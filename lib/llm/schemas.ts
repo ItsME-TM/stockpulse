@@ -71,5 +71,23 @@ export const financialReportSchema = z.object({
   profit_cumulative_prior: statementNumber,
   equity_attributable: statementNumber,
   nav_per_share: statementNumber,
+  // Balance sheet and cash flow (extract_version 2), for the quality scores. Missing in older replies -> null.
+  total_assets: statementNumber,
+  total_assets_prior: statementNumber,
+  current_assets: statementNumber,
+  current_assets_prior: statementNumber,
+  current_liabilities: statementNumber,
+  current_liabilities_prior: statementNumber,
+  total_liabilities: statementNumber,
+  long_term_borrowings: statementNumber,
+  long_term_borrowings_prior: statementNumber,
+  trade_receivables: statementNumber,
+  trade_receivables_prior: statementNumber,
+  retained_earnings: statementNumber,
+  operating_profit_cumulative: statementNumber,
+  gross_profit_cumulative: statementNumber,
+  gross_profit_cumulative_prior: statementNumber,
+  operating_cash_flow_cumulative: statementNumber,
+  operating_cash_flow_cumulative_prior: statementNumber,
 });
 export type FinancialReportOutput = z.infer<typeof financialReportSchema>;

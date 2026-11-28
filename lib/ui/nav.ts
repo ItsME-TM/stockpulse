@@ -38,6 +38,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: 'System',
     links: [
       { href: '/accuracy', label: 'Accuracy', inTabBar: false },
+      { href: '/backtest', label: 'Backtest', inTabBar: false },
       { href: '/admin', label: 'Admin', inTabBar: false },
     ],
   },

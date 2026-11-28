@@ -50,13 +50,17 @@ export async function pdfPages(data: Uint8Array): Promise<string[]> {
 
 const INCOME_PATTERN = /earnings per share|loss per share|\beps\b/i;
 const BALANCE_PATTERN = /net assets? (value )?per share|total equity|equity attributable/i;
+const CASH_FLOW_PATTERN = /cash (generated from|flows? from|from) operat|operating activities/i;
 const MAX_PAGE_CHARS = 7000;
 
-// Pure: the first income statement page and the first balance sheet page. Group (consolidated) statements
+// Pure: the first income statement, balance sheet and cash flow pages. Group (consolidated) statements
 // come before the company-only ones in Sri Lankan reports, so the first match is usually the group page.
 export function pickStatementPages(pages: string[]): string[] {
   const incomeIndex = pages.findIndex((page) => INCOME_PATTERN.test(page) && /revenue|turnover|income|profit/i.test(page));
   const balanceIndex = pages.findIndex((page) => BALANCE_PATTERN.test(page));
-  const indexes = Array.from(new Set([incomeIndex, balanceIndex].filter((index) => index >= 0))).sort((a, b) => a - b);
+  // Only when the income statement or balance sheet was found: a page that just mentions operating cash is not enough to read.
+  const hasStatements = incomeIndex >= 0 || balanceIndex >= 0;
+  const cashFlowIndex = hasStatements ? pages.findIndex((page) => CASH_FLOW_PATTERN.test(page) && /net cash|cash and cash equivalents/i.test(page)) : -1;
+  const indexes = Array.from(new Set([incomeIndex, balanceIndex, cashFlowIndex].filter((index) => index >= 0))).sort((a, b) => a - b);
   return indexes.map((index) => `--- page ${index + 1} ---\n${pages[index].slice(0, MAX_PAGE_CHARS)}`);
 }

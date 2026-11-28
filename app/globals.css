@@ -468,7 +468,9 @@ main a.underline:hover {
      The shadow on the right edge (pure CSS, background-attachment) says "more columns this way" and fades out
      once you reach the end. */
   .table-scroll {
-    @apply -mx-4 overflow-x-auto px-4 sm:-mx-5 sm:px-5;
+    /* No side padding here: a pinned column sticks inside the padding, and scrolled cells would show in that gap.
+       The edge spacing is on the first and last cells instead (below). */
+    @apply -mx-4 overflow-x-auto sm:-mx-5;
     overscroll-behavior-x: contain;
     scrollbar-width: thin;
     -webkit-overflow-scrolling: touch;
@@ -478,6 +480,21 @@ main a.underline:hover {
   }
   .table-scroll > table {
     @apply min-w-full;
+  }
+  /* Card padding (1rem, sm 1.25rem) plus the cell's own padding (0.5rem, sm 0.75rem), so the table still lines up with the card. */
+  .table-scroll > table > * > tr > :first-child {
+    padding-left: 1.5rem;
+  }
+  .table-scroll > table > * > tr > :last-child {
+    padding-right: 1.5rem;
+  }
+  @media (min-width: 640px) {
+    .table-scroll > table > * > tr > :first-child {
+      padding-left: 2rem;
+    }
+    .table-scroll > table > * > tr > :last-child {
+      padding-right: 2rem;
+    }
   }
 
   /* The first column (stock, date, group ...) stays in view while the numbers scroll under it. */
@@ -502,7 +519,7 @@ main a.underline:hover {
   @media (max-width: 639px) {
     .table-scroll > table > tbody > tr > td:first-child,
     .table-pinned > tbody > tr > td:first-child {
-      max-width: 9.5rem;
+      max-width: 10.5rem; /* 9.5rem of text plus the 1rem edge spacing moved onto this cell */
       white-space: normal;
     }
   }

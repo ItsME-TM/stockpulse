@@ -7,7 +7,7 @@
 export interface TransactionRow {
   stockId: number;
   tradeDate: string; // YYYY-MM-DD
-  kind: 'opening' | 'buy' | 'sell' | 'dividend';
+  kind: 'opening' | 'buy' | 'sell' | 'dividend' | 'split'; // split = shares changed by a split / bonus / scrip, no money
   quantity: number | null;
   price: number | null;
   fees: number;
@@ -51,6 +51,7 @@ function moneyOut(row: TransactionRow): number {
 function quantityChange(row: TransactionRow): number {
   if (row.kind === 'opening' || row.kind === 'buy') return row.quantity ?? 0;
   if (row.kind === 'sell') return -(row.quantity ?? 0);
+  if (row.kind === 'split') return row.quantity ?? 0; // shares added (negative for a consolidation)
   return 0;
 }
 
@@ -107,7 +108,7 @@ export function computePerformance(inputs: PerformanceInputs): PerformanceResult
     while (transactionIndex < transactions.length && transactions[transactionIndex].tradeDate <= date) {
       const row = transactions[transactionIndex];
       quantities.set(row.stockId, (quantities.get(row.stockId) ?? 0) + quantityChange(row));
-      if (row.price !== null) lastTradePrice.set(row.stockId, row.price);
+      if (row.price !== null && row.kind !== 'split') lastTradePrice.set(row.stockId, row.price);
       flowIn += moneyIn(row);
       flowOut += moneyOut(row);
       if (row.kind === 'dividend') dividendsToday += row.amount ?? 0;

@@ -31,6 +31,15 @@ export function applyTrade(holding: HoldingState | null, trade: TradeInput): Hol
   return { quantity, avgCost: holding?.avgCost ?? 0 }; // selling does not change the cost of the shares you keep
 }
 
+// A split / bonus / scrip / consolidation: the shares change, the money invested doesn't, so the average cost moves.
+// sharesAdded is negative for a consolidation.
+export function applyShareChange(holding: HoldingState | null, sharesAdded: number): HoldingState | null {
+  if (!holding) return null;
+  const quantity = holding.quantity + sharesAdded;
+  if (quantity <= 0) return null;
+  return { quantity, avgCost: (holding.quantity * holding.avgCost) / quantity };
+}
+
 // Undo a trade (when a wrongly entered one is deleted).
 export function reverseTrade(holding: HoldingState | null, trade: TradeInput): HoldingState | null {
   const currentQuantity = holding?.quantity ?? 0;

@@ -20,6 +20,10 @@ import { loadDealings } from '@/lib/directors/load';
 import { loadWhaleFeed, loadWhaleHoldings, loadWhales, Whale } from '@/lib/whales/load';
 import { findWhaleByQuery } from '@/lib/whales/match';
 import { loadLatestResults } from '@/lib/fundamentals/results-load';
+import { loadQuality } from '@/lib/quality/load';
+import { QualityReport } from '@/lib/quality/scores';
+import { loadGroups } from '@/lib/groups/load';
+import { groupExposure } from '@/lib/groups/groups';
 import { DEFAULT_RISK_PCT, maxWeightFromRules, positionSize } from '@/lib/risk/sizing';
 import { ratesFromPerformance } from '@/lib/performance/goal';
 import { loadAiSimulation } from '@/lib/scoring/simulate-load';
@@ -40,6 +44,9 @@ import {
   formatWhale,
   formatWhales,
   formatResults,
+  formatQuality,
+  formatQualityList,
+  formatGroups,
   formatSizing,
   formatGoal,
   formatAiTest,
@@ -125,6 +132,14 @@ async function stockReply(ctx: Context, args: string[]): Promise<string> {
 async function riskReply(ctx: Context): Promise<string> {
   if (!ctx.userId) return NO_OWNER;
   return formatRisk(analysePortfolio(await loadRiskInputs(ctx.db, ctx.userId)));
+}
+
+// /groups: how much of your money sits in one business group (from the top-20 lists).
+async function groupsReply(ctx: Context): Promise<string> {
+  if (!ctx.userId) return NO_OWNER;
+  const [risk, groupData] = await Promise.all([loadRiskInputs(ctx.db, ctx.userId).then(analysePortfolio), loadGroups(ctx.db)]);
+  const positions = risk.positions.map((position) => ({ stockId: position.stockId, symbol: position.symbol, valueRs: position.value }));
+  return formatGroups(groupExposure(positions, groupData.groups), risk.positions.length);
 }
 
 async function stressReply(ctx: Context, args: string[]): Promise<string> {
@@ -219,6 +234,27 @@ async function whalesReply(ctx: Context, query: string | null): Promise<string> 
   const [withHoldings, feed] = await Promise.all([loadWhaleHoldings(ctx.db, picked), loadWhaleFeed(ctx.db, picked)]);
   if (query === null) return formatWhales(withHoldings, feed);
   return formatWhale(withHoldings[0] ?? null, feed, query.trim());
+}
+
+// /quality SYMBOL: one stock in detail; /quality: every stock you hold, one line each.
+async function qualityReply(ctx: Context, args: string[]): Promise<string> {
+  const rows = await screenerRows(ctx.db);
+  if (args.length > 0) {
+    const row = findStockRow(rows, args[0]);
+    if (!row) return `I could not find ${args[0]}. Use the CSE symbol, for example /quality JKH.`;
+    const report = (await loadQuality(ctx.db, [row.id])).get(row.id);
+    return report ? formatQuality(row.symbol, report) : `No figures on file for ${row.symbol} yet.`;
+  }
+  if (!ctx.userId) return NO_OWNER;
+  const heldIds = Array.from((await heldStockIds(ctx)).keys());
+  const quality = await loadQuality(ctx.db, heldIds);
+  const items: { symbol: string; report: QualityReport }[] = [];
+  for (const stockId of heldIds) {
+    const report = quality.get(stockId);
+    const symbol = rows.find((row) => row.id === stockId)?.symbol;
+    if (report && symbol) items.push({ symbol, report });
+  }
+  return formatQualityList(items);
 }
 
 async function resultsReply(ctx: Context): Promise<string> {
@@ -389,6 +425,10 @@ async function replyText(command: ParsedCommand, ctx: Context): Promise<string> 
       return dividendsReply(ctx);
     case 'results':
       return resultsReply(ctx);
+    case 'quality':
+      return qualityReply(ctx, command.args);
+    case 'groups':
+      return groupsReply(ctx);
     case 'directors':
       return directorsReply(ctx);
     case 'whales':

@@ -22,6 +22,13 @@ import { DirectorDealingsCard } from '@/components/DirectorDealingsCard';
 import { ResultsCard } from '@/components/ResultsCard';
 import { loadLatestResults } from '@/lib/fundamentals/results-load';
 import { BigHoldersCard } from '@/components/BigHoldersCard';
+import { QualityCard } from '@/components/QualityCard';
+import { loadQuality } from '@/lib/quality/load';
+import { loadGroups } from '@/lib/groups/load';
+import { membershipSentence } from '@/lib/groups/groups';
+import { ShareActionsCard } from '@/components/ShareActionsCard';
+import { loadShareActions } from '@/lib/actions/load';
+import { adjustCloses, possibleSplits } from '@/lib/actions/actions';
 import { loadOwnership, loadWhales } from '@/lib/whales/load';
 import { summariseOwnership } from '@/lib/whales/concentration';
 import { followedHolderKeys } from '@/lib/whales/match';
@@ -33,6 +40,7 @@ const NEWS_LIMIT = 30;
 const HISTORY_LIMIT = 30;
 const ACTIVITY_DAYS = 30;
 const DEALINGS_DAYS = 365;
+const ANNOUNCED_ISSUE_DAYS = 120; // rights / scrip notices this recent are shown until the action is recorded
 
 function bulletList(items: unknown) {
   const list = Array.isArray(items) ? (items as string[]) : [];
@@ -68,7 +76,7 @@ export default async function StockDetailPage({
   const { symbol: rawSymbol } = await params;
   const { message } = await searchParams;
   const symbol = decodeURIComponent(rawSymbol);
-  const { client } = await getCurrentUser();
+  const { client, user } = await getCurrentUser();
 
   const { data: stock } = await client.from('stocks').select('id, symbol, name, sector').eq('symbol', symbol).maybeSingle();
   if (!stock) notFound();
@@ -112,7 +120,16 @@ export default async function StockDetailPage({
   const dealingSummary = summariseByStock(dealings)[0] ?? null;
 
   // Big holders: the newest top-20 list, and which of those holders you follow on the Whales tab.
-  const [ownershipByStock, whales] = await Promise.all([loadOwnership(client, [stock.id]), loadWhales(client)]);
+  const [ownershipByStock, whales, qualityByStock, groupData] = await Promise.all([
+    loadOwnership(client, [stock.id]),
+    loadWhales(client),
+    loadQuality(client, [stock.id]),
+    loadGroups(client),
+  ]);
+  const quality = qualityByStock.get(stock.id) ?? null;
+  const membership = groupData.groups.get(stock.id);
+  const parentSymbol = membership?.parent ? (groupData.symbols.get(membership.parent.parentId) ?? null) : null;
+  const groupLine = membership ? membershipSentence(membership, parentSymbol) : null;
   const ownership = ownershipByStock.get(stock.id) ?? null;
   const ownershipSummary = ownership ? summariseOwnership(ownership.asOf, ownership.holders, ownership.publicHoldingPct, stock.symbol) : null;
   const followedKeys = ownership ? followedHolderKeys(ownership.holders, whales) : new Map<string, string>();
@@ -136,7 +153,26 @@ export default async function StockDetailPage({
     betaSpsl: numberOrNull(statsRow?.beta_spsl),
   };
 
-  const chartPoints = (prices ?? []).map((row) => ({ date: row.trade_date, close: Number(row.close) })).reverse();
+  // Splits, bonus and rights issues: recorded ones adjust older prices; unrecorded jumps are pointed out.
+  const [actionsByStock, { data: appliedRows }, { data: issueRows }] = await Promise.all([
+    loadShareActions(client, [stock.id]),
+    client.from('share_action_applied').select('action_id'),
+    client
+      .from('corporate_events')
+      .select('kind, announced_on, url')
+      .eq('stock_id', stock.id)
+      .in('kind', ['rights', 'scrip'])
+      .gte('announced_on', addDays(todaySLT(), -ANNOUNCED_ISSUE_DAYS))
+      .order('announced_on', { ascending: false }),
+  ]);
+  const shareActions = actionsByStock.get(stock.id) ?? [];
+  const rawSeries: [string, number][] = (prices ?? []).map((row) => [row.trade_date, Number(row.close)] as [string, number]).reverse();
+  const chartPoints = adjustCloses(rawSeries, shareActions).map(([date, close]) => ({ date, close }));
+  const unexplainedJumps = possibleSplits(rawSeries, shareActions);
+  // An announcement is only shown until an action of that kind is recorded after it.
+  const announcedIssues = (issueRows ?? [])
+    .filter((issue) => !shareActions.some((action) => action.kind === issue.kind && action.exDate >= (issue.announced_on ?? '')))
+    .map((issue) => ({ kind: issue.kind, announcedOn: issue.announced_on, url: issue.url }));
   const today = latestAnalysis;
   const lastClose = chartPoints.at(-1)?.close ?? null;
   const pnl = holding && lastClose ? ((lastClose - Number(holding.avg_cost)) / Number(holding.avg_cost)) * 100 : null;
@@ -309,9 +345,24 @@ export default async function StockDetailPage({
 
       {latestResults[0] && <ResultsCard results={latestResults[0]} />}
 
+      {quality && <QualityCard report={quality} />}
+
+      <ShareActionsCard
+        symbol={stock.symbol}
+        stockId={stock.id}
+        actions={shareActions}
+        heldQuantity={holding ? Number(holding.quantity) : null}
+        lastClose={lastClose}
+        appliedIds={new Set((appliedRows ?? []).map((row) => Number(row.action_id)))}
+        userId={user?.id ?? null}
+        today={todaySLT()}
+        possibleSplits={unexplainedJumps}
+        announced={announcedIssues}
+      />
+
       <DirectorDealingsCard dealings={dealings} summary={dealingSummary} days={DEALINGS_DAYS} />
 
-      <BigHoldersCard ownership={ownership} summary={ownershipSummary} followedKeys={followedKeys} />
+      <BigHoldersCard ownership={ownership} summary={ownershipSummary} followedKeys={followedKeys} groupLine={groupLine} />
 
       <section className="card">
         <h2 className="mb-2 font-semibold">Signal history</h2>

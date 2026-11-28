@@ -27,6 +27,7 @@ on:
           - full-day
           - news-pipeline
           - backfill
+          - backfill-all
           - sync-sectors
           - market-data
           - scan-activity
@@ -86,6 +87,7 @@ jobs:
             backfill)
               scripts/call-job.sh market-data "backfill=1"
               scripts/call-job.sh market-data "sectors=1" ;;
+            backfill-all) scripts/call-job.sh market-data "backfill=all" ;;
             sync-sectors) scripts/call-job.sh market-data "sectors=1" ;;
             stock-stats)  scripts/call-job.sh fundamentals "stats=1" ;;
             read-reports) scripts/call-job.sh fundamentals ;;
@@ -126,7 +128,8 @@ jobs:
               scripts/call-job.sh market-brief
               scripts/call-job.sh evaluate
               scripts/call-job.sh fundamentals
-              scripts/call-job.sh shareholders ;;
+              scripts/call-job.sh shareholders
+              scripts/call-job.sh market-data "backfill=all&force=1" ;;  # weekend run needs force; new listings' history for the backtester (quick once done)
             "30 11 * * 1-5") scripts/call-job.sh notify ;;
             "30 4 * * 6")
               scripts/call-job.sh evidence

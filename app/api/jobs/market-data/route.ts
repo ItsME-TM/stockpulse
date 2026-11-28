@@ -6,17 +6,21 @@ import { getTrackedStockIds } from '@/lib/db/tracked';
 import { refreshIndicators } from '@/lib/indicators/store';
 import { addDays, todaySLT } from '@/lib/dates';
 import { throwIfWriteFailed } from '@/lib/db/write';
+import { Deadline } from '@/lib/jobs/deadline';
 import { fetchAllSecurities, fetchCompanyBasics, fetchIndices, fetchMarketDays, fetchPriceHistory, fetchTradeSummary } from '@/lib/sources/cse';
 import { flowSentence, FLOW_WINDOW_DAYS, summariseFlows } from '@/lib/market/flows';
 
 export const maxDuration = 60;
 
 const BACKFILL_STOCKS_PER_CALL = 5;
+const BACKFILL_ALL_STOCKS_PER_CALL = 12; // ?backfill=all: one CSE call + one upsert each
+const TIME_FOR_ONE_HISTORY_MS = 6_000;
 const BACKFILL_PERIOD_ONE_YEAR = 5;
 const SECTORS_PER_CALL = 25; // one CSE call each, about 1s apart, so this stays well inside 60s
 
 // ?backfill=1 : sync the stock master list, then load 1 year of history for tracked stocks
 //               (a few stocks per call; returns remaining so the scheduler calls it again).
+// ?backfill=all: 1 year of history for every active stock (for the backtester), tracked stocks first.
 // ?sectors=1  : fill stocks.sector and stocks.board from the CSE company profile (tracked stocks first).
 // default     : store today's end-of-day prices, market caps and index levels, then recompute indicators.
 const handler = createJobRoute(
@@ -27,6 +31,9 @@ const handler = createJobRoute(
 
     if (request.nextUrl.searchParams.get('backfill') === '1') {
       return runBackfill(trackedIds);
+    }
+    if (request.nextUrl.searchParams.get('backfill') === 'all') {
+      return runFullBackfill(trackedIds);
     }
     if (request.nextUrl.searchParams.get('sectors') === '1') {
       return runSectorSync(trackedIds);
@@ -142,6 +149,47 @@ async function saveMarketDays(): Promise<string> {
   }
 }
 
+async function saveHistory(stockId: number): Promise<void> {
+  const db = getServiceClient();
+  const history = await fetchPriceHistory(stockId, BACKFILL_PERIOD_ONE_YEAR);
+  if (history.length > 0) {
+    const { error } = await db.from('price_daily').upsert(
+      history.map((point) => ({
+        stock_id: stockId,
+        trade_date: point.date,
+        open: point.open,
+        high: point.high,
+        low: point.low,
+        close: point.close,
+        volume: point.volume,
+      })),
+    );
+    throwIfWriteFailed(error, 'Saving price history');
+  }
+  // Marked even when CSE has less than a year (new listings), so it isn't asked again every call.
+  const { error: markError } = await db.from('stocks').update({ history_loaded_on: todaySLT() }).eq('id', stockId);
+  throwIfWriteFailed(markError, 'Marking history loaded');
+}
+
+// Every active stock's 1-year history, a dozen per call; `remaining` tells the caller to call again.
+async function runFullBackfill(trackedIds: number[]) {
+  const db = getServiceClient();
+  const deadline = new Deadline();
+  const { data: stocks } = await db.from('stocks').select('id').eq('is_active', true).is('history_loaded_on', null);
+  const tracked = new Set(trackedIds);
+  const needing = (stocks ?? []).map((stock) => Number(stock.id)).sort((a, b) => Number(tracked.has(b)) - Number(tracked.has(a)));
+
+  const done: number[] = [];
+  for (const stockId of needing.slice(0, BACKFILL_ALL_STOCKS_PER_CALL)) {
+    if (!deadline.hasTimeFor(TIME_FOR_ONE_HISTORY_MS)) break;
+    await saveHistory(stockId);
+    done.push(stockId);
+  }
+  await refreshIndicators(done);
+  if (done.length > 0) clearCache(MARKET_DATA_TAG);
+  return { processed: done.length, remaining: Math.max(0, needing.length - done.length), note: 'full 1-year price history (backtester)' };
+}
+
 async function runBackfill(trackedIds: number[]) {
   const db = getServiceClient();
 
@@ -161,22 +209,7 @@ async function runBackfill(trackedIds: number[]) {
   }
 
   const batch = needing.slice(0, BACKFILL_STOCKS_PER_CALL);
-  for (const stockId of batch) {
-    const history = await fetchPriceHistory(stockId, BACKFILL_PERIOD_ONE_YEAR);
-    if (history.length === 0) continue;
-    const { error: historyError } = await db.from('price_daily').upsert(
-      history.map((point) => ({
-        stock_id: stockId,
-        trade_date: point.date,
-        open: point.open,
-        high: point.high,
-        low: point.low,
-        close: point.close,
-        volume: point.volume,
-      })),
-    );
-    throwIfWriteFailed(historyError, 'Saving price history');
-  }
+  for (const stockId of batch) await saveHistory(stockId);
   await refreshIndicators(batch);
   return { processed: batch.length, remaining: Math.max(0, needing.length - batch.length), note: `${securities.length} securities synced` };
 }

@@ -14,6 +14,7 @@ export const metadata = { title: 'Admin' };
 const JOB_BUTTONS = [
   { job: 'market-data', label: 'Market data' },
   { job: 'market-data', label: 'Backfill history', query: 'backfill=1' },
+  { job: 'market-data', label: 'Price history, all stocks (backtest)', query: 'backfill=all' },
   { job: 'market-data', label: 'Sync sectors', query: 'sectors=1' },
   { job: 'scan-activity', label: 'Scan activity' },
   { job: 'commodities', label: 'World prices' },

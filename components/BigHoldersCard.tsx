@@ -41,7 +41,18 @@ function HolderRows({ ownership, followedKeys }: { ownership: StockOwnership; fo
 }
 
 // followedKeys: holder_key -> the whale's name, for holders that match someone on your Whales list.
-export function BigHoldersCard({ ownership, summary, followedKeys }: { ownership: StockOwnership | null; summary: OwnershipSummary | null; followedKeys: Map<string, string> }) {
+// groupLine: "Part of the ... group" when a listed company holds 20%+ of this one (or this one is the top of a group).
+export function BigHoldersCard({
+  ownership,
+  summary,
+  followedKeys,
+  groupLine = null,
+}: {
+  ownership: StockOwnership | null;
+  summary: OwnershipSummary | null;
+  followedKeys: Map<string, string>;
+  groupLine?: string | null;
+}) {
   if (!ownership || !summary) {
     return (
       <section className="card space-y-1">
@@ -64,6 +75,7 @@ export function BigHoldersCard({ ownership, summary, followedKeys }: { ownership
         <Stat label="Top 20 together" value={pctText(summary.top20Pct)} />
         <Stat label="Public holding (report)" value={pctText(summary.publicHoldingPct)} />
       </div>
+      {groupLine && <p className="text-sm">{groupLine}</p>}
       {summary.warning && <p className="rounded-xl tone-warn px-3 py-2 text-sm">{summary.warning}</p>}
       <div className="table-scroll">
         <table className="w-full">

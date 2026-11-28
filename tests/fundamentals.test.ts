@@ -135,6 +135,15 @@ describe('PDF text', () => {
     expect(picked[0]).toContain('page 2');
     expect(picked[1]).toContain('page 4');
   });
+
+  it('also picks the cash flow page, but only alongside the statements', () => {
+    const cashFlow = ['Net cash generated from operating activities 120', 'Cash and cash equivalents at end 300'].join('\n');
+    const income = ['Revenue 100', 'Earnings per share 1.2'].join('\n');
+    const balance = ['Total equity 500', 'Net assets per share 23.6'].join('\n');
+    const pages = [income, balance, cashFlow];
+    expect(pickStatementPages(pages)).toHaveLength(3);
+    expect(pickStatementPages(['Chairman message', cashFlow])).toHaveLength(0);
+  });
 });
 
 describe('CSE parsers', () => {

@@ -28,6 +28,8 @@ const TIME_FOR_ONE_REPORT_MS = 30_000; // PDF download + parse + one LLM call
 const TIME_FOR_ONE_LIST_MS = 35_000; // keep enough time to read at least one report after the lists
 const OLDEST_USEFUL_REPORT_DAYS = 800; // older reports are of no use for current ratios
 const TRADINGVIEW_FRESH_DAYS = 10; // stocks with TradingView earnings newer than this need no PDF reading
+const REREADS_PER_CALL = 3; // tracked stocks' newest report read again for the balance sheet / cash flow figures
+const CURRENT_EXTRACT_VERSION = 2; // 2 = also balance sheet and cash flow (quality scores)
 const UNIT_MULTIPLIER: Record<FinancialReportOutput['amounts_unit'], number> = { units: 1, thousands: 1_000, millions: 1_000_000 };
 
 // ?stats=1 : CSE price statistics (52-week range, beta, shares issued ...) for every stock -> stock_stats.
@@ -110,15 +112,22 @@ async function runReports(deadline: Deadline) {
   const covered = await stockIdsCoveredByTradingView();
   const listsChecked = await checkReportLists(deadline, covered);
   const { read, stopReason } = await readQueuedReports(deadline, covered);
+  const reread = stopReason ? 0 : await rereadForQualityScores(deadline);
 
   const pending = await countPendingReports(covered);
   const listsDue = (await stocksWithListDue(covered)).length;
   const remaining = stopReason ? 0 : pending + listsDue;
-  const note = [`${listsChecked} report lists checked`, `${read} reports read`, `${covered.size} stocks covered by TradingView (skipped)`, stopReason]
+  const note = [
+    `${listsChecked} report lists checked`,
+    `${read} reports read`,
+    reread > 0 ? `${reread} re-read for quality scores` : null,
+    `${covered.size} stocks covered by TradingView (skipped)`,
+    stopReason,
+  ]
     .filter(Boolean)
     .join('; ');
-  if (read > 0) clearCache(MARKET_DATA_TAG);
-  return { processed: listsChecked + read, remaining, llmCalls: read, note };
+  if (read + reread > 0) clearCache(MARKET_DATA_TAG);
+  return { processed: listsChecked + read + reread, remaining, llmCalls: read + reread, note };
 }
 
 async function countPendingReports(covered: Set<number>): Promise<number> {
@@ -200,6 +209,44 @@ async function readQueuedReports(deadline: Deadline, covered: Set<number>): Prom
   return { read, stopReason: null };
 }
 
+// Held and watched stocks: their newest report, read before the balance sheet / cash flow figures were asked for, is read once more.
+// The report keeps its status either way, so a failed re-read never hides the figures it already has.
+async function rereadForQualityScores(deadline: Deadline): Promise<number> {
+  const db = getServiceClient();
+  const tracked = await getTrackedStockIds();
+  if (tracked.length === 0) return 0;
+  const { data } = await db
+    .from('financial_reports')
+    .select('report_id, stock_id, url, period_end, extract_version')
+    .in('stock_id', tracked)
+    .eq('status', 'ok')
+    .order('period_end', { ascending: false })
+    .limit(tracked.length * 12);
+
+  const newestPerStock = new Map<number, { report_id: number; stock_id: number; url: string; extract_version: number }>();
+  for (const row of data ?? []) {
+    if (!newestPerStock.has(row.stock_id)) newestPerStock.set(row.stock_id, row);
+  }
+  const due = Array.from(newestPerStock.values()).filter((row) => row.extract_version < CURRENT_EXTRACT_VERSION);
+
+  const today = todaySLT();
+  let reread = 0;
+  for (const report of due.slice(0, REREADS_PER_CALL)) {
+    if (!deadline.hasTimeFor(TIME_FOR_ONE_REPORT_MS)) break;
+    if ((await callsUsedToday()) >= LEAVE_BUDGET_FOR_CORE_JOBS) break;
+    try {
+      await readOneReport(report, today, deadline);
+    } catch (error) {
+      if (error instanceof OutOfTimeError || error instanceof BudgetExhaustedError) break;
+      // Gave it a go: don't try again every day. The old figures stay.
+      const message = error instanceof Error ? error.message : String(error);
+      await db.from('financial_reports').update({ extract_version: CURRENT_EXTRACT_VERSION, error: `re-read: ${message}`.slice(0, 500) }).eq('report_id', report.report_id);
+    }
+    reread += 1;
+  }
+  return reread;
+}
+
 async function readOneReport(report: { report_id: number; stock_id: number; url: string }, today: string, deadline: Deadline) {
   const db = getServiceClient();
   const response = await politeFetch(report.url);
@@ -238,6 +285,24 @@ async function readOneReport(report: { report_id: number; stock_id: number; url:
       profit_cumulative_prior: scaled(data.profit_cumulative_prior),
       equity: scaled(data.equity_attributable),
       nav_per_share: data.nav_per_share,
+      total_assets: scaled(data.total_assets),
+      total_assets_prior: scaled(data.total_assets_prior),
+      current_assets: scaled(data.current_assets),
+      current_assets_prior: scaled(data.current_assets_prior),
+      current_liabilities: scaled(data.current_liabilities),
+      current_liabilities_prior: scaled(data.current_liabilities_prior),
+      total_liabilities: scaled(data.total_liabilities),
+      long_term_borrowings: scaled(data.long_term_borrowings),
+      long_term_borrowings_prior: scaled(data.long_term_borrowings_prior),
+      trade_receivables: scaled(data.trade_receivables),
+      trade_receivables_prior: scaled(data.trade_receivables_prior),
+      retained_earnings: scaled(data.retained_earnings),
+      operating_profit_cumulative: scaled(data.operating_profit_cumulative),
+      gross_profit_cumulative: scaled(data.gross_profit_cumulative),
+      gross_profit_cumulative_prior: scaled(data.gross_profit_cumulative_prior),
+      operating_cash_flow_cumulative: scaled(data.operating_cash_flow_cumulative),
+      operating_cash_flow_cumulative_prior: scaled(data.operating_cash_flow_cumulative_prior),
+      extract_version: CURRENT_EXTRACT_VERSION,
       model,
       updated_at: new Date().toISOString(),
     })

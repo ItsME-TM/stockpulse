@@ -16,8 +16,15 @@ import { DEFAULT_RISK_PCT, maxWeightFromRules, positionSize, rebalance, SizingRe
 import { SupabaseClient } from '@supabase/supabase-js';
 import { LiquidityLevel, RiskPosition, MAX_SECTOR_WEIGHT_PCT, MAX_STOCK_WEIGHT_PCT, PortfolioRisk, SHARE_OF_DAILY_VOLUME } from '@/lib/risk/portfolio';
 import { getScenario, MOVE_PCT_BY_STRENGTH, runScenario, ScenarioResult, SCENARIOS } from '@/lib/risk/scenarios';
-import { loadOwnership } from '@/lib/whales/load';
+import { countSnapshotLists, loadOwnership } from '@/lib/whales/load';
 import { summariseOwnership } from '@/lib/whales/concentration';
+import { loadQuality } from '@/lib/quality/load';
+import { loadGroups } from '@/lib/groups/load';
+import { loadShareActions } from '@/lib/actions/load';
+import { possibleSplits } from '@/lib/actions/actions';
+import { loadCloses } from '@/lib/performance/load';
+import { addDays, todaySLT } from '@/lib/dates';
+import { exposureWarning, GROUP_WARNING_PCT, GroupExposure, groupExposure } from '@/lib/groups/groups';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Risk' };
@@ -126,6 +133,38 @@ function Concentration({ risk }: { risk: PortfolioRisk }) {
         ))}
         <p className="text-xs muted">Orange = over {MAX_SECTOR_WEIGHT_PCT}% in one sector.</p>
       </div>
+    </section>
+  );
+}
+
+// Stocks that belong to one business group (a listed company holds 20%+ of the others, per the top-20 lists).
+function GroupExposureCard({ exposures, listsOnFile }: { exposures: GroupExposure[]; listsOnFile: boolean }) {
+  return (
+    <section className="card space-y-3">
+      <h2 className="font-semibold">By business group</h2>
+      {exposures.length === 0 && (
+        <p className="text-sm muted">
+          {listsOnFile
+            ? 'None of your stocks belong to the same business group.'
+            : 'No top-20 shareholder lists on file yet (Admin → Top-20 shareholders), so groups are not known yet.'}
+        </p>
+      )}
+      {exposures.map((exposure) => (
+        <div key={exposure.groupId}>
+          <div className="flex justify-between gap-2 text-sm">
+            <span className="font-medium">{exposure.groupName} group</span>
+            <span className="whitespace-nowrap muted">
+              {rupees(exposure.valueRs)} · {formatNumber(exposure.weightPct, 1)}%
+            </span>
+          </div>
+          <Bar percent={exposure.weightPct} warn={exposure.weightPct >= GROUP_WARNING_PCT} />
+          <div className="mt-0.5 text-xs muted">{exposure.symbols.join(', ')}</div>
+        </div>
+      ))}
+      <p className="text-xs muted">
+        A group = listed companies where one holds 20% or more of another, from the top-20 shareholder lists in their reports. Stocks in one
+        group tend to rise and fall together. Orange = {GROUP_WARNING_PCT}% or more in one group.
+      </p>
     </section>
   );
 }
@@ -306,6 +345,39 @@ async function ownershipWarnings(client: SupabaseClient, positions: { stockId: n
   return warnings;
 }
 
+// Red flags in the latest reports of the stocks you hold (cash not backing profit, distress zone ...).
+async function qualityWarnings(client: SupabaseClient, positions: { stockId: number; symbol: string }[]): Promise<string[]> {
+  const quality = await loadQuality(client, positions.map((position) => position.stockId));
+  const warnings: string[] = [];
+  for (const position of positions) {
+    const report = quality.get(position.stockId);
+    if (!report) continue;
+    if (report.altman?.zone === 'distress') {
+      warnings.push(`${position.symbol}: Altman Z ${report.altman.z.toFixed(2)}, in the distress zone (report to ${report.periodEnd}).`);
+    }
+    for (const flag of report.flags) {
+      if (flag.severity === 'warn') warnings.push(`${position.symbol}: ${flag.text}`);
+    }
+  }
+  return warnings;
+}
+
+const SPLIT_CHECK_DAYS = 120;
+
+// Held stocks whose price jumped like a split / consolidation that isn't recorded: the holding and its profit look wrong until it is.
+async function splitWarnings(client: SupabaseClient, positions: { stockId: number; symbol: string }[]): Promise<string[]> {
+  const stockIds = positions.map((position) => position.stockId);
+  const [closes, actions] = await Promise.all([loadCloses(client, stockIds, addDays(todaySLT(), -SPLIT_CHECK_DAYS)), loadShareActions(client, stockIds)]);
+  const warnings: string[] = [];
+  for (const position of positions) {
+    for (const jump of possibleSplits(closes.get(position.stockId) ?? [], actions.get(position.stockId) ?? [])) {
+      const looksLike = jump.kind === 'split' ? `a ${jump.newShares}-for-1 split` : `a 1-for-${jump.perHeld} consolidation`;
+      warnings.push(`${position.symbol}: price moved ${jump.changePct.toFixed(0)}% on ${jump.date}, which looks like ${looksLike}. Record it on the stock page so your holding and profit stay right.`);
+    }
+  }
+  return warnings;
+}
+
 export default async function RiskPage({ searchParams }: { searchParams: Promise<RiskSearchParams> }) {
   const params = await searchParams;
   const { client } = await getCurrentUser();
@@ -341,8 +413,20 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
   const selected = getScenario(params.scenario);
   const results = SCENARIOS.map((scenario) => runScenario(scenario, risk.positions));
   const selectedResult = results.find((result) => result.scenario.key === selected.key) ?? results[0];
-  // Stocks you hold whose top-20 list shows very concentrated ownership (from the Whales feature's shareholder lists).
-  const warnings = [...risk.warnings, ...(await ownershipWarnings(client, risk.positions))];
+  // Plus: stocks whose top-20 list shows very concentrated ownership, and red flags in their latest reports.
+  const [ownershipNotes, qualityNotes, groupData, listsOnFile, splitNotes] = await Promise.all([
+    ownershipWarnings(client, risk.positions),
+    qualityWarnings(client, risk.positions),
+    loadGroups(client),
+    countSnapshotLists(client),
+    splitWarnings(client, risk.positions),
+  ]);
+  const exposures = groupExposure(
+    risk.positions.map((position) => ({ stockId: position.stockId, symbol: position.symbol, valueRs: position.value })),
+    groupData.groups,
+  );
+  const groupNotes = exposures.map(exposureWarning).filter((note): note is string => note !== null);
+  const warnings = [...splitNotes, ...risk.warnings, ...groupNotes, ...ownershipNotes, ...qualityNotes];
 
   return (
     <div className="space-y-6">
@@ -374,6 +458,7 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
       <RulesPanel checks={checks} />
       <RebalancePanel plan={rebalance(risk, await loadTargets(client))} />
       <Concentration risk={risk} />
+      <GroupExposureCard exposures={exposures} listsOnFile={listsOnFile > 0} />
       <Liquidity risk={risk} />
 
       <section id="stress" className="space-y-3 scroll-mt-4">

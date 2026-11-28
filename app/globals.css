@@ -405,6 +405,84 @@ main a.underline:hover {
     }
   }
 
+  /* Connections map on phones: a box that scrolls sideways, and a full-screen view. */
+  .conn-scroll {
+    @apply overflow-x-auto rounded-xl;
+    border: 1px solid var(--line);
+    background: var(--field);
+    overscroll-behavior-x: contain;
+  }
+  .conn-full {
+    @apply fixed inset-0 z-[60] overflow-hidden;
+    background: var(--page);
+  }
+  .conn-full-stage {
+    @apply flex flex-col gap-2;
+    width: 100vw;
+    height: 100dvh;
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
+  /* Phone held upright: turn the stage sideways so the wide map uses the long side of the screen. */
+  @media (orientation: portrait) {
+    .conn-full-stage {
+      width: 100dvh;
+      height: 100vw;
+      transform-origin: top left;
+      transform: translateX(100vw) rotate(90deg);
+    }
+  }
+
+  /* Connections tree (phones): a spine runs down from the company, with a short tick into each branch box. */
+  .conn-node {
+    @apply rounded-xl px-4 py-3 text-center;
+    background: var(--card-raised);
+    border: 2px solid var(--accent);
+  }
+  .conn-branch {
+    @apply relative pl-5 pt-3;
+  }
+  .conn-branch::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    border-left: 2px solid var(--line);
+  }
+  .conn-branch:last-child::before {
+    bottom: auto;
+    height: 2rem;
+  }
+  .conn-branch::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 2rem;
+    width: 1.25rem;
+    border-top: 2px solid var(--line);
+  }
+  .conn-branch-box {
+    @apply rounded-xl p-3;
+    background: var(--card-raised);
+    border: 1px solid var(--line);
+  }
+  .conn-row {
+    @apply block min-h-11 rounded-lg px-3 py-2 text-sm;
+    background: var(--field);
+    border: 1px solid var(--line-soft);
+    transition: border-color 150ms ease-out;
+  }
+  .conn-row:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+  }
+  @media (hover: hover) {
+    .conn-row:hover {
+      border-color: var(--accent);
+    }
+  }
+
   /* One content width for header, page and footer: roomy on big screens, 16px gutters on phones. */
   .page-width {
     @apply mx-auto w-full max-w-7xl px-4 sm:px-6;

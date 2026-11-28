@@ -1,8 +1,9 @@
 // Card (stock page): how this company is tied to other listed companies, as a map (the company in the middle, each
-// kind of link in a box around it, every linked stock clickable) and as a list with the full reasons. The map is hidden
-// on phones, where the list is easier to read.
+// kind of link in a box around it, every linked stock clickable) and as a list with the full reasons. On phones the map
+// sits in a box that scrolls sideways, with a full-screen view, and the list folds into a tree under it.
 import Link from 'next/link';
 import { LinkGroup, LinkKind } from '@/lib/connections/connections';
+import { ConnectionsFullView } from './ConnectionsFullView';
 
 // Map geometry, in SVG units (the drawing scales to the card's width).
 const WIDTH = 760;
@@ -20,6 +21,8 @@ const MAP_LINKS_PER_KIND = 5;
 const SHORT_CHARS = 18;
 const NAME_CHARS = 24;
 const LIST_LINKS_PER_KIND = 8;
+// On phones the map keeps a readable size and the box scrolls sideways.
+const PHONE_MAP_CLASS = 'block w-[680px] max-w-none';
 
 interface PlacedBox {
   group: LinkGroup;
@@ -68,14 +71,21 @@ function stockHref(symbol: string): string {
   return `/stocks/${encodeURIComponent(symbol)}`;
 }
 
-function ConnectionMap({ symbol, name, groups }: { symbol: string; name: string; groups: LinkGroup[] }) {
+interface ConnectionMapProps {
+  symbol: string;
+  name: string;
+  groups: LinkGroup[];
+  className: string; // where and how big: desktop card, sideways-scroll box on phones, or the full view
+}
+
+function ConnectionMap({ symbol, name, groups, className }: ConnectionMapProps) {
   const { boxes, height } = placeBoxes(groups);
   const centerX = (WIDTH - CENTER_WIDTH) / 2;
   const centerY = (height - CENTER_HEIGHT) / 2;
   const middle = height / 2;
   const summary = groups.map((group) => `${group.label}: ${group.links.length}`).join(', ');
   return (
-    <svg viewBox={`0 0 ${WIDTH} ${height}`} className="hidden w-full md:block" role="img" aria-label={`${shortSymbol(symbol)} connections. ${summary}`}>
+    <svg viewBox={`0 0 ${WIDTH} ${height}`} className={className} role="img" aria-label={`${shortSymbol(symbol)} connections. ${summary}`}>
       {boxes.map((box) => {
         const fromX = box.side === 'left' ? centerX : centerX + CENTER_WIDTH;
         const toX = box.side === 'left' ? box.x + BOX_WIDTH : box.x;
@@ -127,6 +137,62 @@ const KIND_NOTES: Partial<Record<LinkKind, string>> = {
   moves: 'Correlation of daily price changes on days both traded, over about a year: 1 = always together.',
 };
 
+// Phones: the desktop map in a box you drag sideways, plus a full-screen view that turns it sideways.
+function PhoneMap({ symbol, name, groups }: { symbol: string; name: string; groups: LinkGroup[] }) {
+  return (
+    <div className="space-y-2 md:hidden">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs muted">Drag the map sideways, or open the full view.</p>
+        <ConnectionsFullView title={`${shortSymbol(symbol)} connections`}>
+          <ConnectionMap symbol={symbol} name={name} groups={groups} className="h-full w-full" />
+        </ConnectionsFullView>
+      </div>
+      <div className="conn-scroll">
+        <ConnectionMap symbol={symbol} name={name} groups={groups} className={PHONE_MAP_CLASS} />
+      </div>
+    </div>
+  );
+}
+
+// Phone list: the company on top, a line running down to one branch per kind of link, each linked stock a tappable row
+// with its reason.
+function ConnectionTree({ symbol, name, groups }: { symbol: string; name: string; groups: LinkGroup[] }) {
+  return (
+    <details className="md:hidden">
+      <summary className="cursor-pointer text-sm font-semibold">Every link with its reason</summary>
+      <div className="conn-node mt-3">
+        <p className="text-lg font-bold">{shortSymbol(symbol)}</p>
+        <p className="text-xs muted">{name}</p>
+      </div>
+      <ul className="ml-5">
+        {groups.map((group) => (
+          <li key={group.kind} className="conn-branch">
+            <div className="conn-branch-box">
+              <h3 className="text-sm font-semibold">
+                {group.label} ({group.links.length})
+              </h3>
+              <ul className="mt-2 space-y-1.5">
+                {group.links.slice(0, LIST_LINKS_PER_KIND).map((link) => (
+                  <li key={link.stockId}>
+                    <Link href={stockHref(link.symbol)} className="conn-row">
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="font-semibold">{shortSymbol(link.symbol)}</span>
+                        <span className="text-xs muted">{link.short}</span>
+                      </span>
+                      <span className="block text-xs muted">{link.reason}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {KIND_NOTES[group.kind] && <p className="mt-2 text-xs muted">{KIND_NOTES[group.kind]}</p>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 interface ConnectionsCardProps {
   symbol: string;
   name: string;
@@ -152,8 +218,10 @@ export function ConnectionsCard({ symbol, name, groups, businessSummary }: Conne
         </p>
       ) : (
         <>
-          <ConnectionMap symbol={symbol} name={name} groups={groups} />
-          <div className="grid gap-4 md:grid-cols-2">
+          <ConnectionMap symbol={symbol} name={name} groups={groups} className="mx-auto hidden w-full max-w-4xl md:block" />
+          <PhoneMap symbol={symbol} name={name} groups={groups} />
+          <ConnectionTree symbol={symbol} name={name} groups={groups} />
+          <div className="hidden gap-4 md:grid md:grid-cols-2">
             {groups.map((group) => (
               <div key={group.kind} className="space-y-1">
                 <h3 className="text-sm font-semibold">{group.label}</h3>

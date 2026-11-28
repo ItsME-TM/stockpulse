@@ -32,7 +32,22 @@ export async function getLatestAnalyses(client: SupabaseClient, stockIds: number
   return { latest, previous };
 }
 
+// Newest close per stock. One call to the latest_closes function (migration 0017); before that migration exists it
+// falls back to one request per stock, which is slow for long lists.
 export async function getLastCloses(client: SupabaseClient, stockIds: number[]) {
+  const closes = new Map<number, { close: number; trade_date: string }>();
+  if (stockIds.length === 0) return closes;
+  const { data, error } = await client.rpc('latest_closes', { p_stock_ids: stockIds });
+  if (!error) {
+    for (const row of (data ?? []) as { stock_id: number; close: number | string; trade_date: string }[]) {
+      closes.set(Number(row.stock_id), { close: Number(row.close), trade_date: row.trade_date });
+    }
+    return closes;
+  }
+  return getLastClosesOneByOne(client, stockIds);
+}
+
+async function getLastClosesOneByOne(client: SupabaseClient, stockIds: number[]) {
   const closes = new Map<number, { close: number; trade_date: string }>();
   await Promise.all(
     stockIds.map(async (stockId) => {

@@ -3,7 +3,8 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { ScreenerRow } from '@/lib/fundamentals/screener';
 import { loadRiskInputs, loadScreenerRows } from '@/lib/risk/load';
 import { analysePortfolio, PortfolioRisk } from '@/lib/risk/portfolio';
-import { checkRules, RuleCheck, RuleKind, RuleRow, StockNumbers } from './rules';
+import { checkRules, RuleCheck, RuleKind, RuleMarketData, RuleRow, StockNumbers, TECHNICAL_RULE_KINDS } from './rules';
+import { loadHoldingPeaks, loadTechnicals } from './technical-load';
 
 export interface RulesData {
   checks: RuleCheck[];
@@ -33,5 +34,21 @@ export async function loadRuleChecks(client: SupabaseClient, userId?: string, pr
     if (row.price !== null) prices.set(row.id, row.price);
     numbers.set(row.id, { pe: row.pe, pbv: row.pbv, dividendYieldPct: row.dividendYieldPct });
   }
-  return { checks: checkRules(rules, risk, prices, numbers), risk, rows };
+  const market = await loadRuleMarketData(client, rules, risk, userId);
+  return { checks: checkRules(rules, risk, prices, numbers, market), risk, rows };
+}
+
+// RSI / moving averages for the stocks in trader rules, and holding peaks for a trailing stop. Nothing is read
+// when you have neither kind of rule.
+async function loadRuleMarketData(client: SupabaseClient, rules: RuleRow[], risk: PortfolioRisk, userId?: string): Promise<RuleMarketData> {
+  const technicalStockIds = rules
+    .filter((rule) => TECHNICAL_RULE_KINDS.includes(rule.kind) && rule.stockId !== null)
+    .map((rule) => rule.stockId as number);
+  const hasTrailingStop = rules.some((rule) => rule.kind === 'trailing_stop_pct');
+  const heldIds = risk.positions.map((position) => position.stockId);
+  const [technicals, peaks] = await Promise.all([
+    technicalStockIds.length > 0 ? loadTechnicals(technicalStockIds) : Promise.resolve(undefined),
+    hasTrailingStop ? loadHoldingPeaks(client, heldIds, userId) : Promise.resolve(undefined),
+  ]);
+  return { technicals, peaks };
 }

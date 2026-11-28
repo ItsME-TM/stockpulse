@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import { getCurrentUser } from '@/lib/db/session';
+import { loadPriceDates } from '@/lib/db/latest';
 import { signOut } from './login/actions';
 import NavLinks from '@/components/NavLinks';
 import MobileNav from '@/components/MobileNav';
@@ -28,15 +29,10 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
-// Date of the newest closing prices, shown in the footer so you know how fresh the numbers are.
-async function latestPriceDate(client: Awaited<ReturnType<typeof getCurrentUser>>['client']): Promise<string | null> {
-  const { data } = await client.from('price_daily').select('trade_date').order('trade_date', { ascending: false }).limit(1).maybeSingle();
-  return data?.trade_date ?? null;
-}
-
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const { client, user } = await getCurrentUser();
-  const pricesAsOf = user ? await latestPriceDate(client) : null;
+  const { user } = await getCurrentUser();
+  // Date of the newest closing prices, shown in the footer so you know how fresh the numbers are (cached, shared).
+  const pricesAsOf = user ? (await loadPriceDates()).latest : null;
 
   return (
     <html lang="en" className={inter.variable}>

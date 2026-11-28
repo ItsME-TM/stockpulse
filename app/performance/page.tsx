@@ -10,7 +10,7 @@ import ReturnsChart from '@/components/ReturnsChart';
 import { JournalSection } from '@/components/performance/JournalSection';
 import { GoalSection } from '@/components/performance/GoalSection';
 import { ratesFromPerformance } from '@/lib/performance/goal';
-import { realizedSummary, unrealizedRs } from '@/lib/performance/realized';
+import { realizedSummary, taxYearOf, taxYearRows, unrealizedRs } from '@/lib/performance/realized';
 import { ProfitSummary } from '@/components/performance/ProfitSummary';
 import { getLastCloses } from '@/lib/db/queries';
 import { loadOtherAssets } from '@/lib/wealth/load';
@@ -329,7 +329,9 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
   const otherRs = summariseWealth(0, otherAssets, todaySLT(), null).otherValue;
   const sharesRs = result ? result.currentValue : holdingsCost(holdingValues);
   const startRs = sharesRs + otherRs;
-  const profit = realizedSummary([...transactions].reverse());
+  const oldestFirst = [...transactions].reverse();
+  const profit = realizedSummary(oldestFirst);
+  const taxYears = taxYearRows(realizedSummary(oldestFirst, taxYearOf));
   let startNote = result ? 'your portfolio today' : 'what your holdings cost';
   if (otherRs > 0) startNote += ' plus your FDs, T-bills and savings on the Wealth page';
   const goalRates = ratesFromPerformance(result, tbillRatePct, goal?.expectedPct ?? null);
@@ -377,7 +379,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
         {result && <ImportTradesForm />}
       </div>
 
-      <ProfitSummary summary={profit} unrealized={unrealizedRs(holdingValues)} />
+      <ProfitSummary summary={profit} unrealized={unrealizedRs(holdingValues)} taxYears={taxYears} />
 
       <GoalSection goal={goal} startRs={startRs} startNote={startNote} rates={goalRates} />
 

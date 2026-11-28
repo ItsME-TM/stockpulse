@@ -1,4 +1,4 @@
-// Job (every 15 min while the market is open): live prices from CSE, Telegram alert when a stop, target or big move triggers.
+// Job (every 15 min while the market is open): live prices from CSE, Telegram alert when a stop, target, trailing stop or big move triggers.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
@@ -6,6 +6,7 @@ import { addDays, minutesOfDaySLT, todaySLT } from '@/lib/dates';
 import { fetchTradeSummary } from '@/lib/sources/cse';
 import { resolveOwner } from '@/lib/db/owner';
 import { loadRules } from '@/lib/rules/load';
+import { loadHoldingPeaks } from '@/lib/rules/technical-load';
 import { sendTelegramMessages, telegramConfigured } from '@/lib/notify/telegram';
 import { alertMessage, currentPlans, findIntradayAlerts, HeldStock, isTradingTime, LivePrice } from '@/lib/alerts/intraday';
 
@@ -52,7 +53,10 @@ async function loadOwnerPlans(owner: string) {
     })),
     new Set(held.map((stock) => stock.stockId)),
   );
-  return { rules, held, planned };
+  // Trailing stops need each holding's highest close since you bought: only read when you have that rule.
+  const hasTrailingStop = rules.some((rule) => rule.kind === 'trailing_stop_pct');
+  const peaks = hasTrailingStop ? await loadHoldingPeaks(db, held.map((stock) => stock.stockId), owner) : undefined;
+  return { rules, held, planned, peaks };
 }
 
 // Every 15 minutes during the CSE session: price alerts, journal stops/targets and big moves in your stocks,

@@ -14,6 +14,7 @@ export interface IndicatorRow {
   trade_date: string;
   sma20: number | null;
   sma50: number | null;
+  sma200: number | null; // needs migration 0017 (column) and ~200 trading days of history
   ema12: number | null;
   ema26: number | null;
   rsi14: number | null;
@@ -73,6 +74,7 @@ export function computeLatestIndicators(rows: PriceRow[]): IndicatorRow | null {
     trade_date: rows[rows.length - 1].trade_date,
     sma20: round(lastOf(SMA.calculate({ period: 20, values: closes }))),
     sma50: round(lastOf(SMA.calculate({ period: 50, values: closes }))),
+    sma200: round(lastOf(SMA.calculate({ period: 200, values: closes }))),
     ema12: round(lastOf(EMA.calculate({ period: 12, values: closes }))),
     ema26: round(lastOf(EMA.calculate({ period: 26, values: closes }))),
     rsi14: round(lastOf(RSI.calculate({ period: 14, values: closes }))),

@@ -3,10 +3,9 @@
 import Form from 'next/form';
 import FilterSubmitButton from '@/components/FilterSubmitButton';
 import ReturnsChart from '@/components/ReturnsChart';
-import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatRupeesShort } from '@/lib/db/queries';
-import { BacktestResult, RebalanceEvery, runBacktest, STRATEGIES, StrategyKey } from '@/lib/backtest/engine';
-import { loadBacktestData } from '@/lib/backtest/load';
+import { BacktestResult, RebalanceEvery, STRATEGIES, StrategyKey } from '@/lib/backtest/engine';
+import { loadBacktestRun } from '@/lib/backtest/load';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Backtest' };
@@ -66,9 +65,9 @@ export default async function BacktestPage({ searchParams }: { searchParams: Pro
   const topN = pickNumber(params.top, TOP_CHOICES, DEFAULT_TOP);
   const capitalRs = pickNumber(params.capital, CAPITAL_CHOICES, DEFAULT_CAPITAL);
 
-  const { client } = await getCurrentUser();
-  const data = await loadBacktestData(client);
-  const result = data.error ? null : runBacktest({ stocks: data.stocks, aspi: data.aspi, dividends: data.dividends, strategy, topN, rebalance, capitalRs });
+  // Cached per choice until the price data changes (signed-in check: middleware sends visitors to /login).
+  const data = await loadBacktestRun({ strategy, topN, rebalance, capitalRs });
+  const result = data.result;
   const info = STRATEGIES.find((item) => item.key === strategy) ?? STRATEGIES[0];
 
   return (
@@ -112,9 +111,9 @@ export default async function BacktestPage({ searchParams }: { searchParams: Pro
       </Form>
 
       {data.error && <p className="card tone-warn border-transparent text-sm">{data.error}</p>}
-      {!data.error && data.stocks.length < FEW_STOCKS && (
+      {!data.error && data.stockCount < FEW_STOCKS && (
         <p className="card tone-warn border-transparent text-sm">
-          Only {data.stocks.length} stocks have price history on file. Run <strong>Admin → Price history, all stocks (backtest)</strong> until it shows
+          Only {data.stockCount} stocks have price history on file. Run <strong>Admin → Price history, all stocks (backtest)</strong> until it shows
           remaining 0, so the rule can choose from the whole market.
         </p>
       )}
@@ -183,7 +182,7 @@ export default async function BacktestPage({ searchParams }: { searchParams: Pro
         <ul className="mt-2 list-disc space-y-1 pl-5 muted">
           <li>
             CSE gives about one year of daily prices
-            {data.firstDate && data.lastDate ? ` (on file: ${data.firstDate} to ${data.lastDate}, ${data.stocks.length} stocks)` : ''}. One year is short: a
+            {data.firstDate && data.lastDate ? ` (on file: ${data.firstDate} to ${data.lastDate}, ${data.stockCount} stocks)` : ''}. One year is short: a
             rule can look good or bad by luck. The history grows every trading day.
           </li>
           <li>Only stocks listed today are in the data; companies that were delisted are missing, which flatters every rule a little.</li>

@@ -49,6 +49,9 @@ export async function addRule(formData: FormData) {
   if (!definition) backWith('Pick a rule.');
   const threshold = Number(String(formData.get('threshold') ?? '').replace(/,/g, ''));
   if (!Number.isFinite(threshold) || threshold <= 0) backWith('Enter a positive number for the rule.');
+  if (definition.allowedValues && !definition.allowedValues.includes(threshold)) {
+    backWith(`For this rule X must be one of ${definition.allowedValues.join(', ')}.`);
+  }
 
   let stockId: number | null = null;
   if (definition.needsStock) {

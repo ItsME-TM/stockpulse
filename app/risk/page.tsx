@@ -19,7 +19,7 @@ import { getScenario, MOVE_PCT_BY_STRENGTH, runScenario, ScenarioResult, SCENARI
 import { countSnapshotLists, loadOwnership } from '@/lib/whales/load';
 import { summariseOwnership } from '@/lib/whales/concentration';
 import { loadQuality } from '@/lib/quality/load';
-import { loadGroups } from '@/lib/groups/load';
+import { loadGroupsCached } from '@/lib/groups/load';
 import { loadShareActions } from '@/lib/actions/load';
 import { possibleSplits } from '@/lib/actions/actions';
 import { loadCloses } from '@/lib/performance/load';
@@ -381,9 +381,18 @@ async function splitWarnings(client: SupabaseClient, positions: { stockId: numbe
 export default async function RiskPage({ searchParams }: { searchParams: Promise<RiskSearchParams> }) {
   const params = await searchParams;
   const { client } = await getCurrentUser();
+  // These don't depend on your holdings, so they start right away and run while the portfolio is checked.
+  const independentLoad = Promise.all([loadGroupsCached(), countSnapshotLists(client), loadTargets(client)]);
   const rows = await loadScreenerRows();
   const { checks, risk } = await loadRuleChecks(client, undefined, rows);
-  const { view, error } = await preTradeView(client, params, rows, risk.positions, checks.map((check) => check.rule));
+  // Plus: stocks whose top-20 list shows very concentrated ownership, and red flags in their latest reports.
+  const [{ view, error }, ownershipNotes, qualityNotes, splitNotes, [groupData, listsOnFile, targets]] = await Promise.all([
+    preTradeView(client, params, rows, risk.positions, checks.map((check) => check.rule)),
+    ownershipWarnings(client, risk.positions),
+    qualityWarnings(client, risk.positions),
+    splitWarnings(client, risk.positions),
+    independentLoad,
+  ]);
   const defaults: PreTradeDefaults = {
     symbol: params.symbol ?? '',
     shares: params.shares ?? '',
@@ -413,14 +422,6 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
   const selected = getScenario(params.scenario);
   const results = SCENARIOS.map((scenario) => runScenario(scenario, risk.positions));
   const selectedResult = results.find((result) => result.scenario.key === selected.key) ?? results[0];
-  // Plus: stocks whose top-20 list shows very concentrated ownership, and red flags in their latest reports.
-  const [ownershipNotes, qualityNotes, groupData, listsOnFile, splitNotes] = await Promise.all([
-    ownershipWarnings(client, risk.positions),
-    qualityWarnings(client, risk.positions),
-    loadGroups(client),
-    countSnapshotLists(client),
-    splitWarnings(client, risk.positions),
-  ]);
   const exposures = groupExposure(
     risk.positions.map((position) => ({ stockId: position.stockId, symbol: position.symbol, valueRs: position.value })),
     groupData.groups,
@@ -456,7 +457,7 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
 
       <PreTradePanel view={view} error={error} defaults={defaults} />
       <RulesPanel checks={checks} />
-      <RebalancePanel plan={rebalance(risk, await loadTargets(client))} />
+      <RebalancePanel plan={rebalance(risk, targets)} />
       <Concentration risk={risk} />
       <GroupExposureCard exposures={exposures} listsOnFile={listsOnFile > 0} />
       <Liquidity risk={risk} />

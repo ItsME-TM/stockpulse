@@ -2,6 +2,7 @@
 // Rules protect you from your own impulses; the app only reminds, it never trades.
 import { formatNumber } from '@/lib/db/queries';
 import { PortfolioRisk } from '@/lib/risk/portfolio';
+import { crossedAverage, dropFromPeakPct, HoldingPeak, TechnicalSnapshot } from './technical';
 
 export type RuleKind =
   | 'max_stock_pct'
@@ -14,7 +15,12 @@ export type RuleKind =
   | 'price_above'
   | 'pe_below'
   | 'pbv_below'
-  | 'yield_above';
+  | 'yield_above'
+  | 'trailing_stop_pct'
+  | 'rsi_below'
+  | 'rsi_above'
+  | 'cross_below_average'
+  | 'cross_above_average';
 
 // A stock's numbers from the screener, for the "tell me when it gets cheap" rules.
 export interface StockNumbers {
@@ -29,7 +35,16 @@ export interface RuleDefinition {
   needsStock: boolean;
   suggested: number | null; // a common starting value, shown as a hint
   unit: string;
+  allowedValues?: number[]; // only these numbers make sense (the moving-average lengths)
 }
+
+// Price-chart numbers and "highest since you bought" for the trader rules (left out = those rules stay quiet).
+export interface RuleMarketData {
+  technicals?: Map<number, TechnicalSnapshot>;
+  peaks?: Map<number, HoldingPeak>;
+}
+
+export const AVERAGE_RULE_DAYS = [20, 50, 200];
 
 export const RULE_DEFINITIONS: RuleDefinition[] = [
   { kind: 'max_stock_pct', label: 'No single stock above X% of my portfolio', needsStock: false, suggested: 20, unit: '%' },
@@ -43,7 +58,15 @@ export const RULE_DEFINITIONS: RuleDefinition[] = [
   { kind: 'pe_below', label: "Alert me when a stock's P/E falls to X or below", needsStock: true, suggested: 8, unit: '' },
   { kind: 'pbv_below', label: "Alert me when a stock's P/BV falls to X or below", needsStock: true, suggested: 1, unit: '' },
   { kind: 'yield_above', label: "Alert me when a stock's dividend yield rises to X% or above", needsStock: true, suggested: 7, unit: '%' },
+  { kind: 'trailing_stop_pct', label: 'Trailing stop: warn me when a holding falls X% from its highest close since I bought', needsStock: false, suggested: 15, unit: '%' },
+  { kind: 'rsi_below', label: "Alert me when a stock's RSI(14) falls to X or below (30 = oversold)", needsStock: true, suggested: 30, unit: '' },
+  { kind: 'rsi_above', label: "Alert me when a stock's RSI(14) rises to X or above (70 = overbought)", needsStock: true, suggested: 70, unit: '' },
+  { kind: 'cross_below_average', label: 'Alert me when a stock closes below its X-day average (20, 50 or 200)', needsStock: true, suggested: 200, unit: 'days', allowedValues: AVERAGE_RULE_DAYS },
+  { kind: 'cross_above_average', label: 'Alert me when a stock closes above its X-day average (20, 50 or 200)', needsStock: true, suggested: 50, unit: 'days', allowedValues: AVERAGE_RULE_DAYS },
 ];
+
+// Rules that need the price-chart numbers of their stock (loaded only when you have one of them).
+export const TECHNICAL_RULE_KINDS: RuleKind[] = ['rsi_below', 'rsi_above', 'cross_below_average', 'cross_above_average'];
 
 const ONE_DECIMAL_KINDS: RuleKind[] = ['max_beta', 'pe_below', 'pbv_below', 'yield_above'];
 
@@ -108,8 +131,53 @@ export function numberRuleBreaches(rule: RuleRow, numbers: Map<number, StockNumb
   return [];
 }
 
+// RSI at or past the limit; a close that crossed its moving average on the newest trading day.
+export function technicalRuleBreaches(rule: RuleRow, technicals: Map<number, TechnicalSnapshot>): RuleBreach[] {
+  const snapshot = rule.stockId === null ? undefined : technicals.get(rule.stockId);
+  if (!snapshot) return [];
+  const name = shortSymbol(rule.symbol ?? '?');
+  const subject = rule.symbol ?? '?';
+  const limit = rule.threshold;
+  const rsi = snapshot.rsi14;
+  if (rule.kind === 'rsi_below' && rsi !== null && rsi <= limit) {
+    return [breach(subject, `${name}'s RSI(14) is ${formatNumber(rsi, 0)}, at or below your ${formatNumber(limit, 0)}: heavily sold lately. Oversold can stay oversold, so check why first.`)];
+  }
+  if (rule.kind === 'rsi_above' && rsi !== null && rsi >= limit) {
+    return [breach(subject, `${name}'s RSI(14) is ${formatNumber(rsi, 0)}, at or above your ${formatNumber(limit, 0)}: it has risen fast. A good time to review your target or stop.`)];
+  }
+  const average = snapshot.averages[limit]?.now ?? null;
+  if (rule.kind === 'cross_below_average' && average !== null && crossedAverage(snapshot, limit, 'below')) {
+    return [breach(subject, `${name} closed at Rs ${formatNumber(snapshot.close)} on ${snapshot.date}, below its ${formatNumber(limit, 0)}-day average (Rs ${formatNumber(average)}).`)];
+  }
+  if (rule.kind === 'cross_above_average' && average !== null && crossedAverage(snapshot, limit, 'above')) {
+    return [breach(subject, `${name} closed at Rs ${formatNumber(snapshot.close)} on ${snapshot.date}, above its ${formatNumber(limit, 0)}-day average (Rs ${formatNumber(average)}).`)];
+  }
+  return [];
+}
+
+// One holding against your trailing stop. Also used by the intraday check on live prices.
+export function trailingStopBreach(symbol: string, price: number, peak: HoldingPeak, limitPct: number): RuleBreach | null {
+  const drop = dropFromPeakPct(price, peak);
+  if (drop < limitPct) return null;
+  return breach(
+    symbol,
+    `${shortSymbol(symbol)} is at Rs ${formatNumber(price)}, ${formatNumber(drop, 0)}% below its highest close since you bought (Rs ${formatNumber(peak.highestClose)} on ${peak.highestOn}). Your trailing stop is ${formatNumber(limitPct, 0)}%.`,
+  );
+}
+
+function trailingStopBreaches(rule: RuleRow, risk: PortfolioRisk, peaks: Map<number, HoldingPeak>): RuleBreach[] {
+  const breaches: RuleBreach[] = [];
+  for (const position of risk.positions) {
+    const peak = peaks.get(position.stockId);
+    if (!peak || position.price === null) continue;
+    const found = trailingStopBreach(position.symbol, position.price, peak, rule.threshold);
+    if (found) breaches.push(found);
+  }
+  return breaches;
+}
+
 // What breaks the rule right now, in plain sentences.
-function breachesFor(rule: RuleRow, risk: PortfolioRisk, prices: Map<number, number>, numbers: Map<number, StockNumbers>): RuleBreach[] {
+function breachesFor(rule: RuleRow, risk: PortfolioRisk, prices: Map<number, number>, numbers: Map<number, StockNumbers>, market: RuleMarketData): RuleBreach[] {
   const limit = rule.threshold;
   switch (rule.kind) {
     case 'max_stock_pct':
@@ -142,6 +210,13 @@ function breachesFor(rule: RuleRow, risk: PortfolioRisk, prices: Map<number, num
     case 'pbv_below':
     case 'yield_above':
       return numberRuleBreaches(rule, numbers);
+    case 'trailing_stop_pct':
+      return trailingStopBreaches(rule, risk, market.peaks ?? new Map());
+    case 'rsi_below':
+    case 'rsi_above':
+    case 'cross_below_average':
+    case 'cross_above_average':
+      return technicalRuleBreaches(rule, market.technicals ?? new Map());
     default:
       return [];
   }
@@ -166,8 +241,15 @@ export function priceRuleBreaches(rule: RuleRow, prices: Map<number, number>): R
 
 // prices: latest price per stock (for price alerts on any stock, held or not).
 // numbers: P/E, P/BV and yield per stock, for the stock-number rules (left out = those rules stay quiet).
-export function checkRules(rules: RuleRow[], risk: PortfolioRisk, prices: Map<number, number>, numbers: Map<number, StockNumbers> = new Map()): RuleCheck[] {
-  return rules.map((rule) => ({ rule, description: describeRule(rule), breaches: breachesFor(rule, risk, prices, numbers) }));
+// market: RSI / moving averages and holding peaks, for the trader rules (left out = those rules stay quiet).
+export function checkRules(
+  rules: RuleRow[],
+  risk: PortfolioRisk,
+  prices: Map<number, number>,
+  numbers: Map<number, StockNumbers> = new Map(),
+  market: RuleMarketData = {},
+): RuleCheck[] {
+  return rules.map((rule) => ({ rule, description: describeRule(rule), breaches: breachesFor(rule, risk, prices, numbers, market) }));
 }
 
 export function brokenRules(checks: RuleCheck[]): RuleCheck[] {

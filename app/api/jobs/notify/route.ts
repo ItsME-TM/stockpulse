@@ -24,6 +24,9 @@ import { loadWhales } from '@/lib/whales/load';
 import { findWhaleInText } from '@/lib/whales/match';
 import { whaleAlertLines } from '@/lib/whales/alerts';
 import { loadUnalertedMoves, markMovesAlerted } from '@/lib/whales/store';
+import { loadHealth } from '@/lib/health/load';
+import { loadBreadth } from '@/lib/market/breadth-load';
+import { breadthLine } from '@/lib/market/breadth';
 
 const ANALYSIS_LOOKBACK_DAYS = 10;
 const MORNING_LOOKBACK_DAYS = 4; // Monday morning still shows Friday's scan
@@ -169,6 +172,27 @@ async function loadWhaleDigest(since: string, today: string): Promise<WhaleDiges
   }
 }
 
+// Evening: anything wrong with the data (failed jobs, stale prices ...). Never fails the digest.
+async function loadHealthProblems(): Promise<string[]> {
+  try {
+    return (await loadHealth(getServiceClient())).problems;
+  } catch (error) {
+    console.error('digest health', error);
+    return [];
+  }
+}
+
+// Morning: one line on how many stocks rose vs fell yesterday. Never fails the digest (e.g. before the full price backfill).
+async function loadBreadthLine(): Promise<string | null> {
+  try {
+    const breadth = await loadBreadth();
+    return breadth ? breadthLine(breadth) : null;
+  } catch (error) {
+    console.error('digest breadth', error);
+    return null;
+  }
+}
+
 // Saturday: the week in your portfolio, trades due for review, what is coming, and your goal.
 async function runWeekly(today: string) {
   const db = getServiceClient();
@@ -202,7 +226,7 @@ const handler = createJobRoute('notify', async (request) => {
   const { data: trackedStocks } = trackedIds.size > 0 ? await db.from('stocks').select('id, symbol, sector').in('id', Array.from(trackedIds)) : { data: [] };
   const lookbackDays = isMorning ? MORNING_LOOKBACK_DAYS : EVENING_LOOKBACK_DAYS;
 
-  const [explanations, macroEvents, activity, personal, directorDealings, newResults, whaleDigest] = await Promise.all([
+  const [explanations, macroEvents, activity, personal, directorDealings, newResults, whaleDigest, healthProblems, breadth] = await Promise.all([
     isMorning ? Promise.resolve({ holdings: [], watchlist: [] }) : loadExplanations(heldIds, watchedIds, today),
     loadMacroEvents(lookbackDays, (trackedStocks ?? []) as TrackedStockInfo[], heldIds),
     loadActivity(addDays(today, -lookbackDays), trackedIds),
@@ -210,6 +234,8 @@ const handler = createJobRoute('notify', async (request) => {
     loadDirectorDealings(addDays(today, -lookbackDays), trackedIds),
     loadNewResults(trackedIds),
     loadWhaleDigest(addDays(today, -lookbackDays), today),
+    isMorning ? Promise.resolve([]) : loadHealthProblems(),
+    isMorning ? loadBreadthLine() : Promise.resolve(null),
   ]);
 
   const blocks = buildDigestBlocks({
@@ -226,6 +252,8 @@ const handler = createJobRoute('notify', async (request) => {
     directorDealings,
     newResults: newResults.map((row) => resultsText(row.figures)),
     whaleMoves: whaleDigest.lines,
+    healthProblems,
+    breadth,
   });
   const messages = packMessages(blocks);
 

@@ -11,6 +11,7 @@ import { queueReport, recomputeFundamentals } from '@/lib/fundamentals/store';
 import { ShareActionKind } from '@/lib/actions/actions';
 import { loadShareActions } from '@/lib/actions/load';
 import { applyShareAction } from '@/lib/performance/record';
+import { clearCache, MARKET_DATA_TAG } from '@/lib/db/cache';
 
 const ALLOWED_MONTHS = [3, 6, 9, 12];
 
@@ -103,6 +104,7 @@ export async function addShareAction(formData: FormData) {
     url: String(formData.get('url') ?? '').trim() || null,
     created_by: user.id,
   });
+  if (!error) clearCache(MARKET_DATA_TAG); // adjusted prices feed the backtest and market breadth caches
   backTo(path, error ? `Saving failed: ${error.message}` : 'Saved. Prices before the ex-date are now adjusted on the chart.');
 }
 
@@ -110,6 +112,7 @@ export async function deleteShareAction(formData: FormData) {
   const { client, user } = await getCurrentUser();
   if (!user) redirect('/login');
   const { error } = await client.from('share_actions').delete().eq('id', Number(formData.get('id')));
+  if (!error) clearCache(MARKET_DATA_TAG);
   backTo(stockPath(formData), error ? `Deleting failed: ${error.message}` : 'Deleted.');
 }
 

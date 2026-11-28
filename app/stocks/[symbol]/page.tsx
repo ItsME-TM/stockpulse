@@ -24,7 +24,7 @@ import { loadLatestResults } from '@/lib/fundamentals/results-load';
 import { BigHoldersCard } from '@/components/BigHoldersCard';
 import { QualityCard } from '@/components/QualityCard';
 import { loadQuality } from '@/lib/quality/load';
-import { loadGroups } from '@/lib/groups/load';
+import { loadGroupsCached } from '@/lib/groups/load';
 import { membershipSentence } from '@/lib/groups/groups';
 import { ShareActionsCard } from '@/components/ShareActionsCard';
 import { loadShareActions } from '@/lib/actions/load';
@@ -32,6 +32,9 @@ import { adjustCloses, possibleSplits } from '@/lib/actions/actions';
 import { loadOwnership, loadWhales } from '@/lib/whales/load';
 import { summariseOwnership } from '@/lib/whales/concentration';
 import { followedHolderKeys } from '@/lib/whales/match';
+import { TradeForm } from '@/components/TradeForm';
+import { ValueCard } from '@/components/ValueCard';
+import { stockValue } from '@/lib/fundamentals/value';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,15 +74,48 @@ export default async function StockDetailPage({
   searchParams,
 }: {
   params: Promise<{ symbol: string }>;
-  searchParams: Promise<{ message?: string }>;
+  searchParams: Promise<{ message?: string; trade?: string }>;
 }) {
   const { symbol: rawSymbol } = await params;
-  const { message } = await searchParams;
+  const { message, trade } = await searchParams;
   const symbol = decodeURIComponent(rawSymbol);
   const { client, user } = await getCurrentUser();
 
   const { data: stock } = await client.from('stocks').select('id, symbol, name, sector').eq('symbol', symbol).maybeSingle();
   if (!stock) notFound();
+
+  // Everything below needs only the stock id, so all of it starts now and runs at the same time (one wait instead of
+  // five in a row: each wait is a round trip to the database).
+  const keyNumbersLoad = Promise.all([
+    loadScreenerSourcesCached(),
+    client
+      .from('financial_reports')
+      .select('report_id, title, url, period_end, status, error, months, eps_cumulative, eps_cumulative_prior, nav_per_share')
+      .eq('stock_id', stock.id)
+      .order('period_end', { ascending: false })
+      .limit(5),
+    client.from('stock_stats').select('high_52w, low_52w, shares_issued, beta_spsl').eq('stock_id', stock.id).maybeSingle(),
+    loadDealings(client, { since: addDays(todaySLT(), -DEALINGS_DAYS), stockIds: [stock.id] }),
+    loadLatestResults(client, [stock.id]),
+  ]);
+  const holdersLoad = Promise.all([
+    loadOwnership(client, [stock.id]),
+    loadWhales(client),
+    loadQuality(client, [stock.id]),
+    loadGroupsCached(),
+  ]);
+  const settingsLoad = client.from('user_settings').select('tbill_rate_pct').maybeSingle(); // your T-bill rate, for the value card
+  const shareActionsLoad = Promise.all([
+    loadShareActions(client, [stock.id]),
+    client.from('share_action_applied').select('action_id'),
+    client
+      .from('corporate_events')
+      .select('kind, announced_on, url')
+      .eq('stock_id', stock.id)
+      .in('kind', ['rights', 'scrip'])
+      .gte('announced_on', addDays(todaySLT(), -ANNOUNCED_ISSUE_DAYS))
+      .order('announced_on', { ascending: false }),
+  ]);
 
   const [{ data: prices }, { data: analyses }, { data: latestAnalysis }, { data: indicators }, { data: holding }, { data: links }, { data: outcomes }, { data: activity }, macroEvents] = await Promise.all([
     client.from('price_daily').select('trade_date, close').eq('stock_id', stock.id).order('trade_date', { ascending: false }).limit(CHART_DAYS),
@@ -105,27 +141,12 @@ export default async function StockDetailPage({
   ]);
 
   // Key numbers: this stock's screener row, sector medians, and the report the numbers came from.
-  const [screenerSources, { data: reportRows }, { data: statsRow }, dealings, latestResults] = await Promise.all([
-    loadScreenerSourcesCached(),
-    client
-      .from('financial_reports')
-      .select('report_id, title, url, period_end, status, error, months, eps_cumulative, eps_cumulative_prior, nav_per_share')
-      .eq('stock_id', stock.id)
-      .order('period_end', { ascending: false })
-      .limit(5),
-    client.from('stock_stats').select('high_52w, low_52w, shares_issued, beta_spsl').eq('stock_id', stock.id).maybeSingle(),
-    loadDealings(client, { since: addDays(todaySLT(), -DEALINGS_DAYS), stockIds: [stock.id] }),
-    loadLatestResults(client, [stock.id]),
-  ]);
+  const [screenerSources, { data: reportRows }, { data: statsRow }, dealings, latestResults] = await keyNumbersLoad;
   const dealingSummary = summariseByStock(dealings)[0] ?? null;
+  const { data: settings } = await settingsLoad;
 
   // Big holders: the newest top-20 list, and which of those holders you follow on the Whales tab.
-  const [ownershipByStock, whales, qualityByStock, groupData] = await Promise.all([
-    loadOwnership(client, [stock.id]),
-    loadWhales(client),
-    loadQuality(client, [stock.id]),
-    loadGroups(client),
-  ]);
+  const [ownershipByStock, whales, qualityByStock, groupData] = await holdersLoad;
   const quality = qualityByStock.get(stock.id) ?? null;
   const membership = groupData.groups.get(stock.id);
   const parentSymbol = membership?.parent ? (groupData.symbols.get(membership.parent.parentId) ?? null) : null;
@@ -154,17 +175,7 @@ export default async function StockDetailPage({
   };
 
   // Splits, bonus and rights issues: recorded ones adjust older prices; unrecorded jumps are pointed out.
-  const [actionsByStock, { data: appliedRows }, { data: issueRows }] = await Promise.all([
-    loadShareActions(client, [stock.id]),
-    client.from('share_action_applied').select('action_id'),
-    client
-      .from('corporate_events')
-      .select('kind, announced_on, url')
-      .eq('stock_id', stock.id)
-      .in('kind', ['rights', 'scrip'])
-      .gte('announced_on', addDays(todaySLT(), -ANNOUNCED_ISSUE_DAYS))
-      .order('announced_on', { ascending: false }),
-  ]);
+  const [actionsByStock, { data: appliedRows }, { data: issueRows }] = await shareActionsLoad;
   const shareActions = actionsByStock.get(stock.id) ?? [];
   const rawSeries: [string, number][] = (prices ?? []).map((row) => [row.trade_date, Number(row.close)] as [string, number]).reverse();
   const chartPoints = adjustCloses(rawSeries, shareActions).map(([date, close]) => ({ date, close }));
@@ -188,7 +199,7 @@ export default async function StockDetailPage({
   const indicatorRows: [string, string][] = indicators
     ? [
         ['RSI(14)', formatNumber(indicators.rsi14, 1)],
-        ['SMA20 / SMA50', `${formatNumber(indicators.sma20)} / ${formatNumber(indicators.sma50)}`],
+        ['SMA20 / SMA50 / SMA200', `${formatNumber(indicators.sma20)} / ${formatNumber(indicators.sma50)} / ${formatNumber(indicators.sma200)}`],
         ['MACD / signal', `${formatNumber(indicators.macd)} / ${formatNumber(indicators.macd_signal)}`],
         ['Volume vs 20d avg', `${formatNumber(indicators.vol_ratio_20d, 1)}x`],
         ['From 52w high / low', `${formatPercent(indicators.pct_from_52w_high)} / ${formatPercent(indicators.pct_from_52w_low)}`],
@@ -216,6 +227,16 @@ export default async function StockDetailPage({
       </header>
 
       <FlashMessage message={message} />
+
+      <TradeForm
+        symbol={stock.symbol}
+        returnTo={`/stocks/${encodeURIComponent(stock.symbol)}`}
+        lastClose={lastClose}
+        heldQuantity={holding ? Number(holding.quantity) : null}
+        today={todaySLT()}
+        side={trade === 'sell' ? 'sell' : 'buy'}
+        open={trade === 'buy' || trade === 'sell'}
+      />
 
       <Form action="/compare" className="flex flex-wrap items-center gap-2 text-sm">
         <input type="hidden" name="a" value={stock.symbol} />
@@ -304,6 +325,18 @@ export default async function StockDetailPage({
 
       {keyRow && (
         <KeyNumbersCard row={keyRow} sector={sectorAverages(screenerRows, stock.sector)} range={priceRange} report={latestReport} />
+      )}
+
+      {keyRow && (
+        <ValueCard
+          value={stockValue({
+            price: keyRow.price,
+            epsTtm: keyRow.epsTtm,
+            navPerShare: keyRow.navPerShare,
+            dividendYieldPct: keyRow.dividendYieldPct,
+            tbillPct: numberOrNull(settings?.tbill_rate_pct),
+          })}
+        />
       )}
 
       <section className="grid gap-4 md:grid-cols-2">

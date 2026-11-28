@@ -1,11 +1,14 @@
 // Market page (/market): indices, market cheap/expensive gauge, sector heatmap, top movers and which sectors the economy news helps or hurts.
 import { getCurrentUser } from '@/lib/db/session';
+import { loadPriceDates } from '@/lib/db/latest';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { MoodGauge } from '@/components/MoodGauge';
 import { ForeignFlowCard, MarketDayRow } from '@/components/ForeignFlowCard';
 import { SectorHeatmap } from '@/components/SectorHeatmap';
 import { loadSectorMoves } from '@/lib/market/sectors-load';
 import { MarketValueCard } from '@/components/MarketValueCard';
+import { BreadthCard } from '@/components/BreadthCard';
+import { loadBreadth } from '@/lib/market/breadth-load';
 import { loadMarketValuation } from '@/lib/market/valuation-load';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { sectorExposure } from '@/lib/macro/exposure';
@@ -26,11 +29,9 @@ interface Mover {
 }
 
 async function loadMovers(client: Awaited<ReturnType<typeof getCurrentUser>>['client']) {
-  const { data: dates } = await client.from('price_daily').select('trade_date').order('trade_date', { ascending: false }).limit(1);
-  const latestDate = dates?.[0]?.trade_date;
+  // The two newest price dates are cached and shared, so the movers need only the price rows themselves.
+  const { latest: latestDate, previous: priorDate } = await loadPriceDates();
   if (!latestDate) return { movers: [] as Mover[], latestDate: null };
-  const { data: prior } = await client.from('price_daily').select('trade_date').lt('trade_date', latestDate).order('trade_date', { ascending: false }).limit(1);
-  const priorDate = prior?.[0]?.trade_date;
   if (!priorDate) return { movers: [] as Mover[], latestDate };
 
   const [{ data: prices }, { data: stocks }] = await Promise.all([
@@ -53,7 +54,7 @@ async function loadMovers(client: Awaited<ReturnType<typeof getCurrentUser>>['cl
 
 export default async function MarketPage() {
   const { client } = await getCurrentUser();
-  const [{ data: briefs }, { data: indexRows }, { movers, latestDate }, macroEvents, { data: marketDays }, sectorHeat, valuation] = await Promise.all([
+  const [{ data: briefs }, { data: indexRows }, { movers, latestDate }, macroEvents, { data: marketDays }, sectorHeat, valuation, breadth] = await Promise.all([
     client.from('market_brief').select('*').order('brief_date', { ascending: false }).limit(BRIEF_HISTORY_DAYS),
     client.from('index_daily').select('*').order('trade_date', { ascending: false }).limit(10),
     loadMovers(client),
@@ -65,6 +66,7 @@ export default async function MarketPage() {
       .limit(FLOW_DAYS_SHOWN),
     loadSectorMoves(client),
     loadMarketValuation(client),
+    loadBreadth(),
   ]);
 
   // Which sectors recent economy events help or hurt (strongest first, neutral ones hidden).
@@ -122,6 +124,8 @@ export default async function MarketPage() {
           );
         })}
       </section>
+
+      <BreadthCard breadth={breadth} />
 
       <MarketValueCard valuation={valuation} />
 

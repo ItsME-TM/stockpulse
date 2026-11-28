@@ -22,7 +22,7 @@ import { findWhaleByQuery } from '@/lib/whales/match';
 import { loadLatestResults } from '@/lib/fundamentals/results-load';
 import { loadQuality } from '@/lib/quality/load';
 import { QualityReport } from '@/lib/quality/scores';
-import { loadGroups } from '@/lib/groups/load';
+import { loadGroupsCached } from '@/lib/groups/load';
 import { groupExposure } from '@/lib/groups/groups';
 import { DEFAULT_RISK_PCT, maxWeightFromRules, positionSize } from '@/lib/risk/sizing';
 import { ratesFromPerformance } from '@/lib/performance/goal';
@@ -33,6 +33,11 @@ import { loadStudies } from '@/lib/evidence/load';
 import { loadWealth } from '@/lib/wealth/load';
 import { loadMarketValuation } from '@/lib/market/valuation-load';
 import { loadIncomePlan } from '@/lib/events/income-load';
+import { loadBreadth } from '@/lib/market/breadth-load';
+import { formatBreadth } from '@/lib/market/breadth';
+import { loadHealth } from '@/lib/health/load';
+import { formatHealth } from '@/lib/health/health';
+import { formatStockValue, stockValue } from '@/lib/fundamentals/value';
 import { parseTradeCommand } from './trades';
 import { recordTrade, removeTrade } from '@/lib/performance/record';
 import { resolveStock } from '@/lib/portfolio/stocks';
@@ -129,6 +134,20 @@ async function stockReply(ctx: Context, args: string[]): Promise<string> {
   return formatStock(row, explainKeyNumbers(row, sectorAverages(rows, row.sector)), summary);
 }
 
+// /value JKH: is this share worth more than a T-bill (your T-bill rate from the Performance page)?
+async function stockValueReply(ctx: Context, query: string): Promise<string> {
+  const rows = await screenerRows(ctx.db);
+  const row = findStockRow(rows, query);
+  if (!row) return `I could not find ${query}. Use the CSE symbol, for example /value JKH.`;
+  let tbillPct: number | null = null;
+  if (ctx.userId) {
+    const { data: settings } = await ctx.db.from('user_settings').select('tbill_rate_pct').eq('user_id', ctx.userId).maybeSingle();
+    tbillPct = settings?.tbill_rate_pct === null || settings?.tbill_rate_pct === undefined ? null : Number(settings.tbill_rate_pct);
+  }
+  const value = stockValue({ price: row.price, epsTtm: row.epsTtm, navPerShare: row.navPerShare, dividendYieldPct: row.dividendYieldPct, tbillPct });
+  return formatStockValue(row.symbol, value);
+}
+
 async function riskReply(ctx: Context): Promise<string> {
   if (!ctx.userId) return NO_OWNER;
   return formatRisk(analysePortfolio(await loadRiskInputs(ctx.db, ctx.userId)));
@@ -137,7 +156,7 @@ async function riskReply(ctx: Context): Promise<string> {
 // /groups: how much of your money sits in one business group (from the top-20 lists).
 async function groupsReply(ctx: Context): Promise<string> {
   if (!ctx.userId) return NO_OWNER;
-  const [risk, groupData] = await Promise.all([loadRiskInputs(ctx.db, ctx.userId).then(analysePortfolio), loadGroups(ctx.db)]);
+  const [risk, groupData] = await Promise.all([loadRiskInputs(ctx.db, ctx.userId).then(analysePortfolio), loadGroupsCached()]);
   const positions = risk.positions.map((position) => ({ stockId: position.stockId, symbol: position.symbol, valueRs: position.value }));
   return formatGroups(groupExposure(positions, groupData.groups), risk.positions.length);
 }
@@ -401,6 +420,7 @@ async function replyText(command: ParsedCommand, ctx: Context): Promise<string> 
       if (!ctx.userId) return NO_OWNER;
       return formatIncome(await loadIncomePlan(ctx.db, ctx.userId));
     case 'value':
+      if (command.args.length > 0) return stockValueReply(ctx, command.args[0]);
       return formatValuation(await loadMarketValuation(ctx.db, ctx.userId ?? undefined));
     case 'wealth':
       if (!ctx.userId) return NO_OWNER;
@@ -413,6 +433,10 @@ async function replyText(command: ParsedCommand, ctx: Context): Promise<string> 
       const { moves, asOf } = await loadSectorMoves(ctx.db, ctx.userId ?? undefined);
       return formatSectors(moves, asOf);
     }
+    case 'breadth':
+      return formatBreadth(await loadBreadth());
+    case 'health':
+      return formatHealth(await loadHealth(ctx.db));
     case 'aitest':
       return formatAiTest(await loadAiSimulation());
     case 'market':

@@ -2,6 +2,7 @@
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { getTrackedStockIds } from '@/lib/db/tracked';
+import { clearCache, HOLDERS_TAG } from '@/lib/db/cache';
 import { Deadline } from '@/lib/jobs/deadline';
 import { pdfPages } from '@/lib/pdf/text';
 import { politeFetch } from '@/lib/scraping/fetcher';
@@ -34,6 +35,7 @@ const handler = createJobRoute('shareholders', async () => {
     if (await readOneReport(report)) found += 1;
   }
 
+  if (found > 0) clearCache(HOLDERS_TAG); // business groups are built from these lists
   const remaining = due.length - read;
   const note = `${listsChecked} report lists checked; ${read} reports read; ${found} shareholder lists saved`;
   return { processed: listsChecked + read, remaining, note };

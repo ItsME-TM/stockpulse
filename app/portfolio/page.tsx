@@ -79,12 +79,20 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
                   <td className="table-cell">{formatNumber(value, 0)}</td>
                   <td className={`table-cell ${(pnlPercent ?? 0) >= 0 ? 'text-up' : 'text-down'}`}>{formatPercent(pnlPercent)}</td>
                   <td className="table-cell">
-                    <form action={removeHolding}>
-                      <input type="hidden" name="id" value={holding.id} />
-                      <SubmitButton pendingLabel="Removing..." confirmMessage={`Remove ${stock?.symbol} from your holdings?`}>
-                        Remove
-                      </SubmitButton>
-                    </form>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link className="btn" href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}?trade=buy#trade`}>
+                        Buy
+                      </Link>
+                      <Link className="btn" href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}?trade=sell#trade`}>
+                        Sell
+                      </Link>
+                      <form action={removeHolding}>
+                        <input type="hidden" name="id" value={holding.id} />
+                        <SubmitButton pendingLabel="Removing..." confirmMessage={`Remove ${stock?.symbol} from your holdings? (To record a sale, use Sell instead.)`}>
+                          Remove
+                        </SubmitButton>
+                      </form>
+                    </div>
                   </td>
                 </tr>
               ))}

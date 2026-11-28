@@ -1,6 +1,7 @@
-// Performance page section: realised profit per stock, fees and dividends.
+// Performance page section: realised profit per stock, fees and dividends, per calendar year and per Sri Lankan tax year.
 import { formatNumber, formatPercent } from '@/lib/db/queries';
-import { RealizedSummary } from '@/lib/performance/realized';
+import { RealizedSummary, TaxYearRow } from '@/lib/performance/realized';
+import { DIVIDEND_TAX_PCT } from '@/lib/events/income';
 
 const SELLS_SHOWN = 10;
 
@@ -19,10 +20,52 @@ export const EXPORTS = [
   { kind: 'trades', label: 'Trades' },
   { kind: 'journal', label: 'Journal' },
   { kind: 'holdings', label: 'Holdings' },
+  { kind: 'tax', label: 'Tax years' },
 ];
 
 // Money actually made (sells and dividends) vs paper profit still in your holdings, per year, plus CSV backups.
-export function ProfitSummary({ summary, unrealized }: { summary: RealizedSummary; unrealized: number }) {
+// Per tax year (1 April - 31 March): what goes on your return. Dividends are recorded after tax, so the gross and the
+// tax withheld are worked back from the withholding rate.
+function TaxYears({ rows }: { rows: TaxYearRow[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer muted">Sri Lankan tax years (1 April - 31 March)</summary>
+      <div className="table-scroll mt-2">
+        <table className="w-full">
+          <thead>
+            <tr className="text-xs muted">
+              <th className="table-cell">Tax year</th>
+              <th className="table-cell text-right">Dividends received</th>
+              <th className="table-cell text-right">Before tax</th>
+              <th className="table-cell text-right">Tax withheld</th>
+              <th className="table-cell text-right">Banked from sells</th>
+              <th className="table-cell text-right">Fees</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.year} className="row-hover">
+                <td className="table-cell">{row.year}</td>
+                <td className="table-cell text-right">{rupees(row.dividendsRs)}</td>
+                <td className="table-cell text-right">{rupees(row.dividendsGrossRs)}</td>
+                <td className="table-cell text-right">{rupees(row.dividendTaxRs)}</td>
+                <td className={`table-cell text-right ${profitClass(row.realizedRs)}`}>{rupees(row.realizedRs)}</td>
+                <td className="table-cell text-right">{rupees(row.feesRs)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1 text-xs muted">
+        Tax withheld is worked out at {DIVIDEND_TAX_PCT}% from the dividends you recorded (the amount received). Your dividend certificates show
+        the exact figures. A record for your return, not tax advice: check the current rules with the IRD or an adviser.
+      </p>
+    </details>
+  );
+}
+
+export function ProfitSummary({ summary, unrealized, taxYears }: { summary: RealizedSummary; unrealized: number; taxYears: TaxYearRow[] }) {
   const anyEstimated = summary.sells.some((sell) => sell.estimated);
   return (
     <section id="profit" className="card space-y-3 scroll-mt-4">
@@ -75,6 +118,8 @@ export function ProfitSummary({ summary, unrealized }: { summary: RealizedSummar
           </table>
         </div>
       )}
+
+      <TaxYears rows={taxYears} />
 
       {summary.sells.length > 0 && (
         <details className="text-sm">

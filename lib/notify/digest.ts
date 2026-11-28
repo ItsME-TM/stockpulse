@@ -47,6 +47,8 @@ export interface DigestInput {
   newResults?: string[]; // one text per newly read quarterly report of your stocks (lib/fundamentals/results)
   maturities?: string[]; // FDs / T-bills / bonds maturing within a week (lib/wealth)
   whaleMoves?: string[]; // investors you follow: new top-20 list changes and director dealings (lib/whales/alerts)
+  healthProblems?: string[]; // jobs failing, stale prices ... (lib/health); only sent when something is wrong
+  breadth?: string | null; // one line: how many stocks rose vs fell, above their averages (lib/market/breadth)
 }
 
 const MOOD_ICONS: Record<string, string> = { bullish: '🟢', neutral: '⚪', bearish: '🔴' };
@@ -153,6 +155,12 @@ function activityBlock(activity: DigestActivity[]): string | null {
 
 export function buildDigestBlocks(input: DigestInput): string[] {
   const blocks: string[] = [briefBlock(input)];
+
+  if (input.breadth) blocks.push(`📶 ${input.breadth}`);
+
+  if (input.healthProblems && input.healthProblems.length > 0) {
+    blocks.push(['⚠️ App health: needs a look', ...input.healthProblems.map((line) => `• ${line}`), 'Details: /health or the Admin page.'].join('\n'));
+  }
 
   if (input.brokenRules && input.brokenRules.length > 0) {
     blocks.push(['📏 Your rules: broken right now', ...input.brokenRules.map((line) => `• ${line}`)].join('\n'));

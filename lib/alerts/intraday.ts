@@ -1,7 +1,8 @@
 // Checks during trading hours on live CSE prices: your price alerts, the stop and target prices you wrote in the
-// decision journal, and big moves in stocks you hold. Pure. Each alert has a key so it is sent at most once a day.
+// decision journal, trailing stops, and big moves in stocks you hold. Pure. Each alert has a key so it is sent at most once a day.
 import { formatNumber } from '@/lib/db/queries';
-import { PRICE_RULE_KINDS, priceRuleBreaches, RuleRow } from '@/lib/rules/rules';
+import { PRICE_RULE_KINDS, priceRuleBreaches, RuleRow, trailingStopBreach } from '@/lib/rules/rules';
+import { HoldingPeak } from '@/lib/rules/technical';
 
 // CSE trading session (SLT): 09:30-14:30. A few minutes after the close still sees the final prices.
 export const SESSION_START_MINUTES = 9 * 60 + 30;
@@ -36,6 +37,7 @@ export interface IntradayInput {
   planned: PlannedPrices[];
   held: HeldStock[];
   live: Map<number, LivePrice>;
+  peaks?: Map<number, HoldingPeak>; // highest close since you bought, for trailing stops
 }
 
 function shortSymbol(symbol: string): string {
@@ -92,8 +94,28 @@ function bigMoveAlerts(held: HeldStock[], live: Map<number, LivePrice>): Intrada
   return alerts;
 }
 
+// A trailing stop on the live price: the closing peak is from earlier days, today's price is live.
+function trailingStopAlerts(rules: RuleRow[], held: HeldStock[], live: Map<number, LivePrice>, peaks: Map<number, HoldingPeak>): IntradayAlert[] {
+  const alerts: IntradayAlert[] = [];
+  for (const rule of rules.filter((item) => item.kind === 'trailing_stop_pct')) {
+    for (const stock of held) {
+      const quote = live.get(stock.stockId);
+      const peak = peaks.get(stock.stockId);
+      if (!quote || !peak) continue;
+      const found = trailingStopBreach(stock.symbol, quote.price, peak, rule.threshold);
+      if (found) alerts.push({ key: `trail:${rule.id}:${stock.stockId}`, message: found.message });
+    }
+  }
+  return alerts;
+}
+
 export function findIntradayAlerts(input: IntradayInput): IntradayAlert[] {
-  return [...priceRuleAlerts(input.rules, input.live), ...plannedPriceAlerts(input.planned, input.live), ...bigMoveAlerts(input.held, input.live)];
+  return [
+    ...priceRuleAlerts(input.rules, input.live),
+    ...plannedPriceAlerts(input.planned, input.live),
+    ...trailingStopAlerts(input.rules, input.held, input.live, input.peaks ?? new Map()),
+    ...bigMoveAlerts(input.held, input.live),
+  ];
 }
 
 // The newest buy with a stop or target per stock you still hold: that is the plan that applies now.

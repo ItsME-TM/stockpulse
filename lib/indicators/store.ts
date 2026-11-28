@@ -46,7 +46,12 @@ export async function refreshIndicators(stockIds: number[]): Promise<number> {
     const rows = await loadPriceRows(stockId);
     const latest = computeLatestIndicators(rows);
     if (!latest) continue;
-    const { error } = await db.from('indicators_daily').upsert({ stock_id: stockId, ...latest });
+    let { error } = await db.from('indicators_daily').upsert({ stock_id: stockId, ...latest });
+    if (error && error.message.includes('sma200')) {
+      // Migration 0017 (the sma200 column) not run yet: save the rest, as before.
+      const withoutSma200 = { ...latest, sma200: undefined }; // undefined fields are left out of the request
+      ({ error } = await db.from('indicators_daily').upsert({ stock_id: stockId, ...withoutSma200 }));
+    }
     if (!error) updated += 1;
   }
   return updated;

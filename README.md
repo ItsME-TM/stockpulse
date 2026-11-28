@@ -73,6 +73,11 @@ you can also ask the Telegram bot.
 - **Backtest**: replay a rule (momentum, trend, low volatility, dividend yield) over past CSE prices with fees, a liquidity filter
   and dividends, against the ASPI.
 - **Is the market cheap?**: the market P/E against its own history, and what shares earn (earnings yield) against T-bills.
+- **Market breadth**: how many stocks rose vs fell, how many are above their 50- and 200-day averages, new 52-week highs vs lows
+  and turnover vs its 20-day average. Shows when a few heavy shares carry the ASPI while most stocks fall. Market page, morning
+  digest, `/breadth`.
+- **Worth more than a T-bill?** per stock: earnings yield and dividend yield against your T-bill rate, the price at which today's
+  profit earns the T-bill rate, and the **Graham number** with the margin of safety. Stock page and `/value JKH`.
 - **Results-day alerts**: when a stock you hold or watch publishes quarterly results, a plain summary (profit, revenue, EPS vs
   last year) in the next Telegram digest, and a **Latest results** card on the stock page.
 
@@ -101,14 +106,20 @@ you can also ask the Telegram bot.
 - **Risk view**: concentration by stock and sector, real diversification, how many days it would take to sell, market sensitivity.
 - **Stress tests**: nine Sri Lankan "what ifs" (crash, rupee, interest rates, oil, election, global slowdown, IMF, tourism),
   per holding and against what you paid.
-- **Your rules**: limits you set (max % per stock or sector, review at -15%, price alerts...) checked every day.
+- **Your rules**: limits you set (max % per stock or sector, review at -15%, price alerts...) checked every day. Trader rules too:
+  a **trailing stop** ("warn me when a holding falls 15% from its highest close since I bought", also checked on live prices),
+  **RSI** oversold / overbought, and a close **crossing its 20-, 50- or 200-day average**.
 - **Pre-trade check**: before you buy, the cost with fees, break-even, new weights, days to sell, rules it would break and the
   worst stress case. Add a stop price for a **position size** ("buy at most N shares so a fall to the stop costs 1% of your
   portfolio").
 - **Rebalancing**: set a target % per holding; it tells you what to sell and buy to get back to it, with fees and the cash needed.
 - **Live alerts during trading**: every 15 minutes from 09:30 to 14:30, your price alerts, the stop and target prices from your
   journal, and moves of 5% or more in your stocks, each sent once a day.
+- **Record trades where you look**: an *I bought / I sold* form on every stock page (usual fees filled in when left blank) and
+  Buy / Sell buttons on each Portfolio row; holdings, performance and the journal update together.
 - **Performance**: your return against the ASPI and T-bills, measured the way funds do it.
+- **Tax-year summary** (1 April - 31 March): dividends received, before tax and the 15% withheld, banked profit and fees per
+  Sri Lankan tax year, with a CSV download. A record for your return, not tax advice.
 - **Profit: banked vs on paper**: realized profit from sells (against what the shares really cost you), dividends and fees per
   year, and paper profit in what you hold.
 - **Real returns**: your return after inflation and in US dollars.
@@ -160,6 +171,12 @@ you can also ask the Telegram bot.
 | Test whether a strategy would have worked | **Backtest** (`/backtest`) |
 | See whether director buying, results etc. really led to gains | **Ideas** → *What happened next*, or `/evidence` |
 | Know if the whole market is cheap or expensive | **Market** → *Is the market cheap?*, or `/value` |
+| See if a rally is broad or carried by a few big stocks | **Market** → *Market breadth*, or `/breadth`; one line in the morning digest |
+| Know if a share earns more than a T-bill | **Stock page** → *Worth more than a T-bill?*, or `/value JKH` |
+| Record a buy or sale | **Stock page** → *Record a trade*, **Portfolio** → Buy / Sell, **Performance**, or `/buy` `/sell` |
+| Get dividend and profit totals for my tax return | **Performance** → *Profit* → *Sri Lankan tax years*, or the *Tax years* CSV |
+| Set a trailing stop or an RSI / moving-average alert | **Risk** → *Your rules* |
+| Know if the app's data is still arriving | **Admin** → *App health*, `/health`; problems come in the evening digest |
 | Put two stocks side by side | **Compare** (`/compare`, linked from the Screener and every stock page) |
 | Spot unusual trading or disclosures | **Activity** (`/activity`), or `/activity` |
 | Know my dividend dates and income | **Portfolio** → *Coming up*, or `/calendar` |
@@ -217,13 +234,15 @@ no effect on the daily AI budget). `/help` (or `/start`) lists them all; they al
 | `/aitest` | Did following the AI signals beat the market? (paper portfolio, last year) |
 | `/ideas` | Stocks where several good signs line up this week |
 | `/evidence` | What happened next on the CSE after director buying, results and unusual activity |
-| `/value` | Is the market cheap? Market P/E vs its history, earnings yield vs T-bills |
+| `/value [SYMBOL]` | Is the market cheap? Market P/E vs its history, earnings yield vs T-bills. With a symbol: is that share worth more than a T-bill (`/value JKH`) |
+| `/breadth` | How many stocks rose vs fell, above their 50/200-day averages, new highs vs lows, turnover vs usual |
 | `/market` | Today's market brief, mood and the ASPI |
 | `/sectors` | Sector moves over 1 week, 1 month and 3 months |
 | `/world` | World prices and which are moving |
 | `/cheap` | Profitable stocks with P/E 10 or less |
 | `/dividends` | Stocks with a dividend yield of 5% or more |
 | `/activity` | Unusual trading in your stocks over the last 3 days |
+| `/health` | Is the app working? Failed jobs, stale prices or news, AI calls left today |
 | `/help` | The list of commands |
 
 **Setup**: after deploying, open **Admin → Connect Telegram bot** once (again only if your site address changes). This points
@@ -276,7 +295,8 @@ You need free accounts on **Supabase**, **OpenRouter**, **Vercel**, **GitHub** a
    `0001_init.sql` → `0002_macro_activity.sql` → `0003_commodity_prices.sql` → `0004_fundamentals.sql` →
    `0005_stock_ratios.sql` → `0006_performance.sql` → `0007_rules_events_flows.sql` → `0008_director_dealings.sql` →
    `0009_results_alerts.sql` → `0010_intraday_alerts.sql` → `0011_target_weights.sql` → `0012_wealth_goal.sql` →
-   `0013_cost_basis.sql` → `0014_ideas_wealth.sql` → `0015_whales.sql` → `0016_quality_actions_backtest.sql`.
+   `0013_cost_basis.sql` → `0014_ideas_wealth.sql` → `0015_whales.sql` → `0016_quality_actions_backtest.sql` →
+   `0017_speed_health_rules.sql`.
 3. Go to **Authentication → Users → Add user**, enter your email and a password, tick **Auto confirm**.
    This is a single-user app: this is your only login.
 4. Go to **Project Settings → API** and copy the **URL**, the **anon** key and the **service_role** key.
@@ -388,6 +408,7 @@ Do these once, in order, on `/admin` (or with the GitHub **Run workflow** button
 10. **Top-20 shareholders (Whales)**, repeated until `remaining: 0` (reads the shareholder lists from the report PDFs; no AI).
     Then on **Whales**, add the investors you want to follow with every way the filings write their names.
 11. **Price history, all stocks (backtest)**, repeated until `remaining: 0` (one year of prices for every stock, ~25 presses).
+    It also feeds **Market breadth** on the Market page.
 
 **Read reports** (quarterly PDFs, by AI) only matters for the few stocks TradingView does not cover; it runs on its own daily.
 
@@ -422,12 +443,12 @@ Defined in `.github/workflows/scheduler.yml`. Times are Sri Lanka time (UTC+5:30
 | 07:30 | World prices → Dividends, AGMs & director dealings → Scrape news → Link news → Summarize (overnight news) | |
 | 08:15 | Market brief, pre-open ("what to expect today") | |
 | **08:30** | **Notify (morning)**: brief, economy events, activity, new results, director dealings, dividends/AGMs this week | 📩 Morning digest |
-| 09:30-14:30 | **Live check every 15 minutes**: price alerts, journal stops/targets, moves of 5%+ in your stocks (one CSE request each) | 📩 Only when something triggers |
+| 09:30-14:30 | **Live check every 15 minutes**: price alerts, journal stops/targets, trailing stops, moves of 5%+ in your stocks (one CSE request each) | 📩 Only when something triggers |
 | 15:15 | Market data (prices, indices, foreign flow) → Scan activity → Sync sectors → TradingView ratios → Stock stats | |
 | 15:30 | Scrape news → Link news → Summarize (today's news) | |
 | 16:00 | Analyze stocks: Buy / Hold / Sell for each holding | |
 | 16:45 | Market brief (post-close) → Evaluate past signals → Read reports (your stocks' new reports every day) → Top-20 shareholder lists (Whales) | |
-| **17:00** | **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results | 📩 Evening digest |
+| **17:00** | **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results + app health problems (if any) | 📩 Evening digest |
 
 The CSE trades 09:30 to 14:30, so the morning digest arrives before the open and the evening one after the close.
 
@@ -488,7 +509,7 @@ curl -H "x-cron-secret: $CRON_SECRET" "https://your-app.vercel.app/api/jobs/mark
 | Page | What you see |
 |---|---|
 | `/` Dashboard | Market brief and mood, ASPI / S&P SL20 charts, portfolio value and P&L, a signal card per holding, top news |
-| `/market` | Mood, index levels, **Is the market cheap?**, **foreign investor flow** (20-day bars, market P/E / P/BV / yield), **sector moves** heatmap, economy events and which sectors they help or hurt, top movers, brief history |
+| `/market` | Mood, index levels, **Market breadth**, **Is the market cheap?**, **foreign investor flow** (20-day bars, market P/E / P/BV / yield), **sector moves** heatmap, economy events and which sectors they help or hurt, top movers, brief history |
 | `/world` | World prices (energy, metals, food, the dollar) in US dollars and local terms, which sectors they help or hurt, and what they mean for each of your stocks |
 | `/screener` | Every CSE stock with key numbers; search, sector/board/size filters, max P/E, max P/BV, min ROE, min dividend yield, profitable only, only my portfolio, show all securities; presets; glossary |
 | `/news` | All collected news with summaries; filter by stock, sentiment, impact, source and number of days |
@@ -497,13 +518,13 @@ curl -H "x-cron-secret: $CRON_SECRET" "https://your-app.vercel.app/api/jobs/mark
 | `/ideas` | **Ideas worth researching** (cards with reasons, cautions, evidence, pre-trade and compare links) and **What happened next** evidence table |
 | `/wealth` | Net worth, shares vs safer money with a target, holdings outside shares (add/remove), maturing soon |
 | `/compare` | Two stocks side by side: key numbers, AI signal, returns, both prices on one chart (`/compare?a=JKH&b=HAYL`) |
-| `/portfolio` | Holdings, add/remove, CSV import and download, watchlist, **Coming up** (XD / payment dates with your dividend, AGMs), **Dividend income** plan |
+| `/portfolio` | Holdings (with Buy / Sell buttons), add/remove, CSV import and download, watchlist, **Coming up** (XD / payment dates with your dividend, AGMs), **Dividend income** plan |
 | `/risk` | Summary, warnings, **Before you buy** (pre-trade check + position size), **Your rules**, **Rebalance to your targets**, concentration bars, how easily you can sell, **stress tests** |
-| `/performance` | Your return vs ASPI vs T-bill (cards, chart, table), **after inflation and in US dollars**, money summary, record a trade, T-bill and inflation rates, **import trade history**, **Profit: banked vs on paper** + CSV downloads, **Wealth goal**, **decision journal**, trade history |
+| `/performance` | Your return vs ASPI vs T-bill (cards, chart, table), **after inflation and in US dollars**, money summary, record a trade, T-bill and inflation rates, **import trade history**, **Profit: banked vs on paper** (calendar and Sri Lankan tax years) + CSV downloads, **Wealth goal**, **decision journal**, trade history |
 | `/backtest` | **Backtest**: pick a rule, how many stocks and how often to rebalance; return vs the ASPI after fees, worst fall, dividends, chart, what it bought each time, and what a backtest can't tell you |
 | `/accuracy` | **Did following the AI pay?** (paper portfolio vs ASPI), **How the signals tune themselves**, and how past signals performed after 1, 5 and 20 trading days |
-| `/stocks/[symbol]` | Price chart with past signals, compare box, today's analysis and why (in plain words), **Key numbers** vs sector (with source report and correction form), **Latest results**, economy exposure, unusual activity, **Quality and red flags**, **Splits, bonus and rights issues** (record, apply to your holding, rights calculator), **Director dealings**, **Big holders** (top-20 list, concentration, free float, investors you follow, business group), signal history, news |
-| `/admin` | LLM usage today, Run now buttons, Connect Telegram bot, source health, job runs, economy events (add/remove), news-matching aliases |
+| `/stocks/[symbol]` | **Record a trade**, price chart with past signals, compare box, today's analysis and why (in plain words), **Key numbers** vs sector (with source report and correction form), **Worth more than a T-bill?**, **Latest results**, economy exposure, unusual activity, **Quality and red flags**, **Splits, bonus and rights issues** (record, apply to your holding, rights calculator), **Director dealings**, **Big holders** (top-20 list, concentration, free float, investors you follow, business group), signal history, news |
+| `/admin` | **App health**, LLM usage today, Run now buttons, Connect Telegram bot, source health, job runs, economy events (add/remove), news-matching aliases |
 | `/login` | Sign in (the user you created in Supabase) |
 
 All pages except `/login` require sign-in. Moving between pages shows a progress bar and a page-shaped loading skeleton.
@@ -571,7 +592,7 @@ If the AI is unavailable or the daily limit is used up, a **quant-only** signal 
 | Journal outcome | Close on the first trading day 30 / 91 / 182 days after the trade vs your trade price, next to the ASPI over the same time |
 | Foreign flow event | 7 of the last 10 trading days in the same direction and at least Rs 1 bn net → an economy event (once a week) |
 | Rules | Checked every time a page, the digest or `/rules` loads, against the latest prices; the app only reminds, it never trades |
-| Live alerts | Price rules, journal stop/target (newest buy with one, per stock you still hold) and moves of 5%+ on CSE's live last-traded price; each alert key is sent once per day (`alerts_sent`) |
+| Live alerts | Price rules, journal stop/target (newest buy with one, per stock you still hold), trailing stops and moves of 5%+ on CSE's live last-traded price; each alert key is sent once per day (`alerts_sent`) |
 | Position size | Risk budget (1% of portfolio by default) ÷ loss per share at the stop (buy and sell fees included), capped so the stock stays under your "no stock above X%" rule (or 20%) |
 | Rebalancing | Target % × portfolio value − current value, in whole shares; trades under Rs 25,000 or within 1 point of the target are skipped; holdings without a target are left alone |
 | Realized profit | Per sell: shares × price − fees − shares × your average cost when you sold (saved with the sell). Opening positions use what you really paid, not the start-of-tracking price |
@@ -612,7 +633,7 @@ so jobs stop before that and report `remaining`; the scheduler calls them again.
 | `events` | Dividends, AGMs, rights/scrip issues and **director dealings** from CSE announcements (details fetched once per announcement) | No |
 | `evidence` | Event studies on our own history (Saturdays): director dealings, results, unusual activity, top-20 stake raises and your followed investors buying, vs the ASPI → `event_studies` | No |
 | `shareholders` | Reads the *twenty largest shareholders* list from the newest two quarterly report PDFs of every stock (no AI), saves `shareholder_snapshots` and what changed (`holder_moves`); fetches report lists for stocks the fundamentals job skips | No |
-| `intraday` | Live price check during trading hours: price rules, journal stops/targets, big moves; Telegram only when something new triggers | No |
+| `intraday` | Live price check during trading hours: price rules, journal stops/targets, trailing stops, big moves; Telegram only when something new triggers | No |
 | `scrape-news` | Read RSS feeds, Google News per stock, CSE announcements. Skips duplicates | No |
 | `link-news` | Match articles to your stocks / the market, fetch full text, drop irrelevant ones | No |
 | `summarize` | Summaries, sentiment, impact, economy factors (5 articles per AI call) | Yes |
@@ -620,7 +641,7 @@ so jobs stop before that and report `remaining`; the scheduler calls them again.
 | `analyze-stocks` | Buy / Hold / Sell per holding (one stock per AI call) | Yes |
 | `evaluate` | Score past signals after 1, 5 and 20 trading days, then re-learn the score weights and confidence (`scoring_calibration`) | No |
 | `notify` | Telegram digest. `?mode=morning` for the morning one, `?mode=weekly` for the Saturday report | No |
-| `cleanup` | Clear article text older than 90 days (keeps summaries) | No |
+| `cleanup` | Clear article text older than 90 days (keeps summaries) and delete job-run logs older than 180 days | No |
 
 The Telegram bot is not a job: `app/api/telegram/route.ts` answers each command as it arrives (protected by the webhook
 secret and your chat ID, not by `CRON_SECRET`).
@@ -655,7 +676,7 @@ rules, settings) are visible only to you.
 | `watchlist` | Stocks you watch but don't hold | 0001 |
 | `price_daily` | Daily open/high/low/close/volume per stock | 0001 |
 | `index_daily` | Daily ASPI and S&P SL20 values | 0001 |
-| `indicators_daily` | Computed indicators per stock per day | 0001 |
+| `indicators_daily` | Computed indicators per stock per day (incl. the 200-day average) | 0001, 0017 |
 | `news_articles` / `article_stock_links` / `article_summaries` | Collected news, which stock it is about, AI summary | 0001 |
 | `stock_analysis` | Daily signal, scores, confidence and explanation per stock | 0001 |
 | `market_brief` | Daily market summary and mood | 0001 |
@@ -670,7 +691,7 @@ rules, settings) are visible only to you.
 | `stock_ratios` | TradingView ratios per stock (one row each, overwritten daily) | 0005 |
 | `transactions` | Your trades (opening, buy, sell, dividend, split) with reason, target, stop, cost basis and source (app / telegram / import) | 0006, 0007, 0013, 0014, 0016 |
 | `user_settings` | Your T-bill rate, wealth goal, target % in shares, inflation rate | 0006, 0012, 0014 |
-| `user_rules` | Your rules | 0007 |
+| `user_rules` | Your rules (limits, price / P/E / yield alerts, trailing stop, RSI, moving-average crosses) | 0007 |
 | `corporate_events` | Dividends, AGMs, rights/scrip issues | 0007 |
 | `market_daily` | Market-wide foreign purchases/sales and market P/E, P/BV, yield | 0007 |
 | `director_dealings` | Director share purchases/sales per CSE announcement (who, own account or related party, shares, value, trades) | 0008 |
@@ -725,7 +746,7 @@ lib/
   notify/                  Telegram digest, Saturday weekly report, plain-language explanations
   llm/ jobs/ db/           OpenRouter client and prompts, job runner and deadline, Supabase clients and queries
   portfolio/ dates.ts      CSV parser, symbol lookup, Sri Lanka time helpers
-supabase/migrations/       Database schema (0001-0016)
+supabase/migrations/       Database schema (0001-0017)
 scripts/call-job.sh        Calls a job until remaining = 0 (used by GitHub Actions)
 .github/workflows/         Scheduler
 tests/                     Unit tests
@@ -771,9 +792,12 @@ connected from the deployed site (Telegram cannot reach `localhost`).
 | Ideas page is empty | Needs ratios (TradingView job), a few weeks of prices for the sector moves, and turnover data. "No stock has enough good signs" is also a real answer |
 | *What happened next* says too few cases | It needs saved events with 1-3 months of prices after them; it fills in over the first months |
 | Weights on Accuracy still the defaults | They only start to move after 60 scored signals |
-| A page errors after updating | Run `0014_ideas_wealth.sql` (trades also need it: they save where they came from), `0015_whales.sql` (Whales, Big holders) and `0016_quality_actions_backtest.sql` (quality, splits, backtest) |
+| A page errors after updating | Run `0014_ideas_wealth.sql` (trades also need it: they save where they came from), `0015_whales.sql` (Whales, Big holders), `0016_quality_actions_backtest.sql` (quality, splits, backtest) and `0017_speed_health_rules.sql` (faster pages, SMA200, trailing stops) |
 | Quality card says "not enough figures" | The report was read before balance sheets were asked for. Your stocks' newest reports are re-read by the fundamentals job (3 per run); other stocks fill in as new reports come out |
 | Backtest says only a few stocks have history | Run Admin → **Price history, all stocks (backtest)** until `remaining: 0` |
+| Market breadth card is empty | Same: it needs every stock's price history (Admin → **Price history, all stocks**) |
+| SMA200 or a 200-day rule shows nothing | Needs `0017_speed_health_rules.sql` and about 200 trading days of prices for that stock |
+| Evening digest says a job never finished | It was cut off at Vercel's 60-second limit; it usually catches up on the next run. If it repeats every day, check its log on Admin |
 | Whales / Big holders empty | Run Admin → **Top-20 shareholders (Whales)** until `remaining: 0`. Scanned (image-only) reports have no text to read; some companies only print the list in the annual report |
 | An investor you follow shows nothing | Add the ways filings write the name: initials (`W.D.D. Perera`), with the company names they hold through. A single common surname is ignored on purpose |
 | "Did following the AI pay?" is short | It replays the signals saved so far; give it a few months |
@@ -789,7 +813,7 @@ connected from the deployed site (Telegram cannot reach `localhost`).
 | A news source shows **stale** on `/admin` | Its feed URL changed or blocks requests. Update or remove it in `lib/sources/rss.ts` |
 | No Telegram message | Check `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` in Vercel, and that you pressed **Start** in the bot |
 | `401` from a job route | `CRON_SECRET` differs between GitHub and Vercel |
-| Pages feel slow | Vercel runs in the US (`sfo1`) by default. If Supabase is in Asia, set a matching region in `vercel.json` (`"regions": ["sin1"]`) |
+| Pages feel slow | Vercel runs in the US by default. Set the region next to your Supabase project in `vercel.json`: `"regions": ["bom1"]` for Mumbai (ap-south-1), `["sin1"]` for Singapore (ap-southeast-1). Also run `0017_speed_health_rules.sql` (indexes) |
 
 ---
 

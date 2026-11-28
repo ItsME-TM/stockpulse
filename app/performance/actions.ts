@@ -11,6 +11,7 @@ import { TradeInput } from '@/lib/performance/holdings';
 import { recordTrade as saveTrade, removeTrade } from '@/lib/performance/record';
 import { parseTradesCsv, planImport } from '@/lib/portfolio/trades-csv';
 import { getServiceClient } from '@/lib/db/server';
+import { typicalFees } from '@/lib/telegram/trades';
 
 const PAGE = '/performance';
 const TRADE_KINDS = ['buy', 'sell', 'dividend'];
@@ -21,11 +22,20 @@ async function requireUser() {
   return { client, user };
 }
 
-function backWith(message: string): never {
+function backWith(message: string, path: string = PAGE): never {
   revalidatePath(PAGE);
   revalidatePath('/portfolio');
   revalidatePath('/risk');
-  redirect(`${PAGE}?message=${encodeURIComponent(message)}`);
+  if (path !== PAGE) revalidatePath(path);
+  redirect(`${path}?message=${encodeURIComponent(message)}`);
+}
+
+// Forms outside the Performance page (the stock page's trade form) send you back where you were.
+// Only paths inside this app are accepted, never another site.
+function returnPath(formData: FormData): string {
+  const path = String(formData.get('return_to') ?? '');
+  const isInternal = path.startsWith('/') && !path.startsWith('//') && !path.includes('?') && !path.includes('#');
+  return isInternal ? path : PAGE;
 }
 
 function positiveNumber(formData: FormData, field: string): number | null {
@@ -68,13 +78,17 @@ function readTrade(formData: FormData): TradeInput & { kind: 'buy' | 'sell' } {
 }
 
 // A buy, sell or dividend. Buys and sells also update the holding, so the Portfolio and Risk pages stay right.
+// fees_auto=1 (the stock page form): blank fees mean the usual brokerage + levies, as the Telegram bot does.
 export async function recordTrade(formData: FormData) {
   const { client, user } = await requireUser();
+  const backTo = returnPath(formData);
   const kind = String(formData.get('kind') ?? '');
-  if (!TRADE_KINDS.includes(kind)) backWith('Pick buy, sell or dividend.');
+  if (!TRADE_KINDS.includes(kind)) backWith('Pick buy, sell or dividend.', backTo);
   const stock = await resolveStock(String(formData.get('symbol') ?? ''));
-  if (!stock) backWith('Unknown symbol.');
+  if (!stock) backWith('Unknown symbol.', backTo);
   const trade = readTrade(formData);
+  const feesLeftBlank = String(formData.get('fees') ?? '').trim() === '';
+  if (feesLeftBlank && formData.get('fees_auto') === '1') trade.fees = typicalFees(trade.quantity, trade.price);
   const result = await saveTrade(client, {
     userId: user.id,
     stockId: stock.id,
@@ -90,7 +104,7 @@ export async function recordTrade(formData: FormData) {
     stopPrice: positiveNumber(formData, 'stop_price'),
     source: 'app',
   });
-  backWith(result.message);
+  backWith(result.message, backTo);
 }
 
 // Delete a wrongly entered trade and undo its effect on the holding.

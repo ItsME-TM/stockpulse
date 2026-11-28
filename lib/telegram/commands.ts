@@ -26,8 +26,9 @@ export const COMMANDS: BotCommand[] = [
   { name: 'calendar', description: 'Coming dividends (XD and payment dates) and AGMs for your stocks' },
   { name: 'aitest', description: 'Did following the AI signals beat the market? (paper portfolio, last year)' },
   { name: 'market', description: "Today's market brief, mood and the ASPI" },
-  { name: 'value', description: 'Is the market cheap? Market P/E vs its history, and what shares earn vs T-bills' },
+  { name: 'value', args: '[SYMBOL]', description: 'Is the market cheap vs its history and T-bills? With a symbol: is that share worth more than a T-bill?', example: '/value JKH' },
   { name: 'sectors', description: 'Which sectors are rising or falling over 1 week, 1 month and 3 months' },
+  { name: 'breadth', description: 'How many stocks rose vs fell, how many are above their 50/200-day averages, new highs vs lows' },
   { name: 'world', description: 'Oil, LP gas, gold, the dollar and other world prices that are moving' },
   { name: 'ideas', description: 'Stocks where several good signs line up this week (a list to research)' },
   { name: 'evidence', description: 'What happened next on the CSE after director buying, results and unusual activity' },
@@ -41,6 +42,7 @@ export const COMMANDS: BotCommand[] = [
   { name: 'whale', args: 'NAME', description: 'One investor you follow: every holding on file and the change vs the list before', example: '/whale Perera' },
   { name: 'directors', description: 'Director share purchases and sales: your stocks and the biggest in the market (30 days)' },
   { name: 'activity', description: 'Unusual trading in your stocks over the last 3 days' },
+  { name: 'health', description: 'Is the app working? Failed jobs, stale prices, AI calls left today' },
   { name: 'help', description: 'Show this list of commands' },
 ];
 

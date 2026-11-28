@@ -329,7 +329,8 @@ main a.underline:hover {
     animation: backdrop-in 200ms ease-out both;
   }
   .sheet-panel {
-    @apply absolute inset-x-0 bottom-0 mx-auto max-h-[85dvh] max-w-2xl space-y-4 overflow-y-auto rounded-t-3xl border-t px-4 pt-2;
+    /* fixed, not absolute: pinned to the bottom of the screen itself, whatever size the browser gives the <dialog>. */
+    @apply fixed inset-x-0 bottom-0 mx-auto max-h-[85dvh] max-w-2xl space-y-4 overflow-y-auto rounded-t-3xl border-t px-4 pt-2;
     background: var(--card);
     border-color: var(--line);
     box-shadow: 0 -20px 50px -20px rgb(0 0 0 / 0.8);

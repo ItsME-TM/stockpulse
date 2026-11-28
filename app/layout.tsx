@@ -45,9 +45,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           Skip to content
         </a>
         <header className="site-header">
-          {/* Desktop: logo and Sign out on the first row, every tab on its own row below (15 tabs don't fit next to the logo). */}
-          <div className="page-width flex flex-wrap items-center gap-x-5">
-            <Link href="/" className="flex h-14 shrink-0 items-center gap-2.5 font-semibold tracking-tight">
+          {/* Phones: the logo. Desktop (signed in): no logo, just every tab and Sign out on one row (tabs wrap on narrow screens). */}
+          <div className="page-width flex items-center gap-x-5">
+            <Link href="/" className={`flex h-14 shrink-0 items-center gap-2.5 font-semibold tracking-tight ${user ? 'lg:hidden' : ''}`}>
               <span className="brand-mark" aria-hidden="true">
                 <svg viewBox="0 0 100 100" className="h-4 w-4">
                   <polyline points="16,68 36,48 52,60 82,28" fill="none" stroke="#ffffff" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" />
@@ -57,9 +57,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 StockPulse <span className="muted font-medium">LK</span>
               </span>
             </Link>
-            {user && <NavLinks className="order-last hidden w-full min-w-0 flex-wrap pb-2 lg:flex" />}
+            {user && <NavLinks className="hidden min-h-14 min-w-0 flex-1 flex-wrap py-2 lg:flex" />}
             {user && (
-              <form action={signOut} className="ml-auto hidden lg:block">
+              <form action={signOut} className="ml-auto hidden shrink-0 lg:block">
                 <SubmitButton pendingLabel="Signing out..." className="!px-3 !py-1 text-xs">
                   Sign out
                 </SubmitButton>

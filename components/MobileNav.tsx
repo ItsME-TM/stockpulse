@@ -31,8 +31,6 @@ export default function MobileNav({ footer }: { footer?: React.ReactNode }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const pathnameRef = useRef(pathname);
-  pathnameRef.current = pathname; // read when the sheet closes: same page -> back to where you were
   const current = activeLink(pathname);
   const tabLinks = ALL_NAV_LINKS.filter((link) => link.inTabBar);
   const moreActive = current !== null && !current.inTabBar;
@@ -41,14 +39,13 @@ export default function MobileNav({ footer }: { footer?: React.ReactNode }) {
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || !sheetOpen) return;
-    const openedOn = pathnameRef.current;
-    const unlockScroll = lockScroll(document.body.style, window, document.documentElement.style);
+    const unlockScroll = lockScroll(document.documentElement.style);
     if (!dialog.open) dialog.showModal();
     // showModal focuses the first button; focus the panel instead, without letting the browser scroll anything.
     panelRef.current?.focus({ preventScroll: true });
     return () => {
       if (dialog.open) dialog.close();
-      unlockScroll(pathnameRef.current === openedOn);
+      unlockScroll();
     };
   }, [sheetOpen]);
 

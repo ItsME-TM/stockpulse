@@ -38,6 +38,8 @@ import { formatBreadth } from '@/lib/market/breadth';
 import { loadHealth } from '@/lib/health/load';
 import { formatHealth } from '@/lib/health/health';
 import { formatStockValue, stockValue } from '@/lib/fundamentals/value';
+import { loadConnectionInputs } from '@/lib/connections/load';
+import { connectionsFor, formatConnections } from '@/lib/connections/connections';
 import { parseTradeCommand } from './trades';
 import { recordTrade, removeTrade } from '@/lib/performance/record';
 import { resolveStock } from '@/lib/portfolio/stocks';
@@ -146,6 +148,15 @@ async function stockValueReply(ctx: Context, query: string): Promise<string> {
   }
   const value = stockValue({ price: row.price, epsTtm: row.epsTtm, navPerShare: row.navPerShare, dividendYieldPct: row.dividendYieldPct, tbillPct });
   return formatStockValue(row.symbol, value);
+}
+
+// /links HAYL: how this company is tied to others (group, boards, owners, peers, prices).
+async function linksReply(args: string[]): Promise<string> {
+  if (args.length === 0) return 'Which stock? For example: /links HAYL';
+  const inputs = await loadConnectionInputs();
+  const row = findStockRow(await loadScreenerRows(), args[0]);
+  if (!row) return `I could not find ${args[0]}. Use the CSE symbol, for example /links HAYL.`;
+  return formatConnections(row.symbol, connectionsFor(row.id, inputs));
 }
 
 async function riskReply(ctx: Context): Promise<string> {
@@ -453,6 +464,8 @@ async function replyText(command: ParsedCommand, ctx: Context): Promise<string> 
       return qualityReply(ctx, command.args);
     case 'groups':
       return groupsReply(ctx);
+    case 'links':
+      return linksReply(command.args);
     case 'directors':
       return directorsReply(ctx);
     case 'whales':

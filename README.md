@@ -67,6 +67,10 @@ you can also ask the Telegram bot.
   in the Risk page warnings for your holdings, and `/quality`.
 - **Business groups**, built from the top-20 shareholder lists (a listed company holding 20% or more of another): how much of your
   money is in one group (John Keells, Hayleys ...), because group companies tend to move together. Risk page, stock page, `/groups`.
+- **Connections** (a Sri Lankan take on Bloomberg's relationship map): how a company is tied to other listed companies: same
+  business group, the same names on both boards (CSE company profiles), the same big owner in both top-20 lists, sector peers
+  of a similar size, and stocks whose prices moved together over the last year. A map plus list on every stock page, *Hidden
+  links between your holdings* on Risk, news at tied companies in the evening digest, and `/links HAYL`. Facts only.
 - **Splits, bonus, scrip and rights issues**: record one from its announcement and your holding, chart and signals stay right
   (older prices are adjusted); a **rights issue calculator** (take up / sell the rights / do nothing, in rupees); warnings when a
   price jump looks like an unrecorded split.
@@ -167,6 +171,8 @@ you can also ask the Telegram bot.
 | See who owns most of a company, and how freely its shares trade | **Stock page** → *Big holders* |
 | Check a company for red flags | **Stock page** → *Quality and red flags*, or `/quality JKH`; your holdings' flags are on **Risk** |
 | See how much of my money is in one business group | **Risk** → *By business group*, or `/groups` |
+| See how a company is tied to others (group, boards, owners, peers, prices) | **Stock page** → *Connections*, or `/links HAYL` |
+| Find holdings that are really one bet | **Risk** → *Hidden links between your holdings* |
 | Record a split / bonus / rights issue, or work out a rights issue | **Stock page** → *Splits, bonus and rights issues* |
 | Test whether a strategy would have worked | **Backtest** (`/backtest`) |
 | See whether director buying, results etc. really led to gains | **Ideas** → *What happened next*, or `/evidence` |
@@ -231,6 +237,7 @@ no effect on the daily AI budget). `/help` (or `/start`) lists them all; they al
 | `/whale NAME` | One investor you follow: every holding on file and the change vs the list before |
 | `/quality [SYMBOL]` | Red flags, F-score and Altman Z from the latest report; without a symbol, one line per stock you hold |
 | `/groups` | How much of your money is in one business group (from the top-20 lists) |
+| `/links SYMBOL` | Connections: same group, shared directors, shared big owners, sector peers, stocks that move together (`/links HAYL`) |
 | `/aitest` | Did following the AI signals beat the market? (paper portfolio, last year) |
 | `/ideas` | Stocks where several good signs line up this week |
 | `/evidence` | What happened next on the CSE after director buying, results and unusual activity |
@@ -296,7 +303,7 @@ You need free accounts on **Supabase**, **OpenRouter**, **Vercel**, **GitHub** a
    `0005_stock_ratios.sql` → `0006_performance.sql` → `0007_rules_events_flows.sql` → `0008_director_dealings.sql` →
    `0009_results_alerts.sql` → `0010_intraday_alerts.sql` → `0011_target_weights.sql` → `0012_wealth_goal.sql` →
    `0013_cost_basis.sql` → `0014_ideas_wealth.sql` → `0015_whales.sql` → `0016_quality_actions_backtest.sql` →
-   `0017_speed_health_rules.sql`.
+   `0017_speed_health_rules.sql` → `0018_connections.sql`.
 3. Go to **Authentication → Users → Add user**, enter your email and a password, tick **Auto confirm**.
    This is a single-user app: this is your only login.
 4. Go to **Project Settings → API** and copy the **URL**, the **anon** key and the **service_role** key.
@@ -409,6 +416,8 @@ Do these once, in order, on `/admin` (or with the GitHub **Run workflow** button
     Then on **Whales**, add the investors you want to follow with every way the filings write their names.
 11. **Price history, all stocks (backtest)**, repeated until `remaining: 0` (one year of prices for every stock, ~25 presses).
     It also feeds **Market breadth** on the Market page.
+12. **Sync sectors**, repeated until `remaining: 0`: reads every company's board for **Connections** (needs `0018_connections.sql`;
+    after that the daily run refreshes each board every 30 days).
 
 **Read reports** (quarterly PDFs, by AI) only matters for the few stocks TradingView does not cover; it runs on its own daily.
 
@@ -448,7 +457,7 @@ Defined in `.github/workflows/scheduler.yml`. Times are Sri Lanka time (UTC+5:30
 | 15:30 | Scrape news → Link news → Summarize (today's news) | |
 | 16:00 | Analyze stocks: Buy / Hold / Sell for each holding | |
 | 16:45 | Market brief (post-close) → Evaluate past signals → Read reports (your stocks' new reports every day) → Top-20 shareholder lists (Whales) | |
-| **17:00** | **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results + app health problems (if any) | 📩 Evening digest |
+| **17:00** | **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results + news at companies tied to your holdings + app health problems (if any) | 📩 Evening digest |
 
 The CSE trades 09:30 to 14:30, so the morning digest arrives before the open and the evening one after the close.
 
@@ -519,11 +528,11 @@ curl -H "x-cron-secret: $CRON_SECRET" "https://your-app.vercel.app/api/jobs/mark
 | `/wealth` | Net worth, shares vs safer money with a target, holdings outside shares (add/remove), maturing soon |
 | `/compare` | Two stocks side by side: key numbers, AI signal, returns, both prices on one chart (`/compare?a=JKH&b=HAYL`) |
 | `/portfolio` | Holdings (with Buy / Sell buttons), add/remove, CSV import and download, watchlist, **Coming up** (XD / payment dates with your dividend, AGMs), **Dividend income** plan |
-| `/risk` | Summary, warnings, **Before you buy** (pre-trade check + position size), **Your rules**, **Rebalance to your targets**, concentration bars, how easily you can sell, **stress tests** |
+| `/risk` | Summary, warnings, **Before you buy** (pre-trade check + position size), **Your rules**, **Rebalance to your targets**, concentration bars, **Hidden links between your holdings**, how easily you can sell, **stress tests** |
 | `/performance` | Your return vs ASPI vs T-bill (cards, chart, table), **after inflation and in US dollars**, money summary, record a trade, T-bill and inflation rates, **import trade history**, **Profit: banked vs on paper** (calendar and Sri Lankan tax years) + CSV downloads, **Wealth goal**, **decision journal**, trade history |
 | `/backtest` | **Backtest**: pick a rule, how many stocks and how often to rebalance; return vs the ASPI after fees, worst fall, dividends, chart, what it bought each time, and what a backtest can't tell you |
 | `/accuracy` | **Did following the AI pay?** (paper portfolio vs ASPI), **How the signals tune themselves**, and how past signals performed after 1, 5 and 20 trading days |
-| `/stocks/[symbol]` | **Record a trade**, price chart with past signals, compare box, today's analysis and why (in plain words), **Key numbers** vs sector (with source report and correction form), **Worth more than a T-bill?**, **Latest results**, economy exposure, unusual activity, **Quality and red flags**, **Splits, bonus and rights issues** (record, apply to your holding, rights calculator), **Director dealings**, **Big holders** (top-20 list, concentration, free float, investors you follow, business group), signal history, news |
+| `/stocks/[symbol]` | **Record a trade**, price chart with past signals, compare box, today's analysis and why (in plain words), **Key numbers** vs sector (with source report and correction form), **Worth more than a T-bill?**, **Latest results**, economy exposure, unusual activity, **Quality and red flags**, **Splits, bonus and rights issues** (record, apply to your holding, rights calculator), **Director dealings**, **Big holders** (top-20 list, concentration, free float, investors you follow, business group), **Connections** (map + list), signal history, news |
 | `/admin` | **App health**, LLM usage today, Run now buttons, Connect Telegram bot, source health, job runs, economy events (add/remove), news-matching aliases |
 | `/login` | Sign in (the user you created in Supabase) |
 
@@ -671,7 +680,7 @@ rules, settings) are visible only to you.
 
 | Table | Holds | Migration |
 |---|---|---|
-| `stocks` | CSE stock list (symbol, name, sector, board, market cap, news aliases) | 0001, 0002, 0004 |
+| `stocks` | CSE stock list (symbol, name, sector, board, market cap, news aliases, business summary, profile refresh date) | 0001, 0002, 0004, 0016, 0018 |
 | `holdings` | Your holdings (quantity, average cost, target %) | 0001, 0011 |
 | `watchlist` | Stocks you watch but don't hold | 0001 |
 | `price_daily` | Daily open/high/low/close/volume per stock | 0001 |
@@ -703,6 +712,7 @@ rules, settings) are visible only to you.
 | `holder_moves` | What changed between two lists of a company: new, increased, cut, left the top 20 | 0015 |
 | `share_actions` | Splits, consolidations, bonus, scrip and rights issues per stock (ratio, ex-date, rights price), entered from announcements | 0016 |
 | `share_action_applied` | Which of those you applied to your holding (so none is applied twice) | 0016 |
+| `company_directors` | Each company's board from its CSE profile (name, role, matching key: initials + surname) for Connections | 0018 |
 | `alerts_sent` | Live alerts already sent today (so each goes out once); jobs only | 0010 |
 
 ---
@@ -746,7 +756,7 @@ lib/
   notify/                  Telegram digest, Saturday weekly report, plain-language explanations
   llm/ jobs/ db/           OpenRouter client and prompts, job runner and deadline, Supabase clients and queries
   portfolio/ dates.ts      CSV parser, symbol lookup, Sri Lanka time helpers
-supabase/migrations/       Database schema (0001-0017)
+supabase/migrations/       Database schema (0001-0018)
 scripts/call-job.sh        Calls a job until remaining = 0 (used by GitHub Actions)
 .github/workflows/         Scheduler
 tests/                     Unit tests
@@ -792,9 +802,10 @@ connected from the deployed site (Telegram cannot reach `localhost`).
 | Ideas page is empty | Needs ratios (TradingView job), a few weeks of prices for the sector moves, and turnover data. "No stock has enough good signs" is also a real answer |
 | *What happened next* says too few cases | It needs saved events with 1-3 months of prices after them; it fills in over the first months |
 | Weights on Accuracy still the defaults | They only start to move after 60 scored signals |
-| A page errors after updating | Run `0014_ideas_wealth.sql` (trades also need it: they save where they came from), `0015_whales.sql` (Whales, Big holders), `0016_quality_actions_backtest.sql` (quality, splits, backtest) and `0017_speed_health_rules.sql` (faster pages, SMA200, trailing stops) |
+| A page errors after updating | Run `0014_ideas_wealth.sql` (trades also need it: they save where they came from), `0015_whales.sql` (Whales, Big holders), `0016_quality_actions_backtest.sql` (quality, splits, backtest) and `0017_speed_health_rules.sql` (faster pages, SMA200, trailing stops) and `0018_connections.sql` (company boards for Connections) |
 | Quality card says "not enough figures" | The report was read before balance sheets were asked for. Your stocks' newest reports are re-read by the fundamentals job (3 per run); other stocks fill in as new reports come out |
 | Backtest says only a few stocks have history | Run Admin → **Price history, all stocks (backtest)** until `remaining: 0` |
+| Connections shows no shared directors | Run Admin → **Sync sectors** until `remaining: 0` (after `0018_connections.sql`). A shared director is a name match (initials + surname); common surnames need three initials, so some real links are left out on purpose |
 | Market breadth card is empty | Same: it needs every stock's price history (Admin → **Price history, all stocks**) |
 | SMA200 or a 200-day rule shows nothing | Needs `0017_speed_health_rules.sql` and about 200 trading days of prices for that stock |
 | Evening digest says a job never finished | It was cut off at Vercel's 60-second limit; it usually catches up on the next run. If it repeats every day, check its log on Admin |

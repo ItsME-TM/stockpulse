@@ -20,6 +20,9 @@ import { countSnapshotLists, loadOwnership } from '@/lib/whales/load';
 import { summariseOwnership } from '@/lib/whales/concentration';
 import { loadQuality } from '@/lib/quality/load';
 import { loadGroupsCached } from '@/lib/groups/load';
+import { loadConnectionInputs } from '@/lib/connections/load';
+import { holdingLinks } from '@/lib/connections/connections';
+import { HoldingLinksCard } from '@/components/risk/HoldingLinksCard';
 import { loadShareActions } from '@/lib/actions/load';
 import { possibleSplits } from '@/lib/actions/actions';
 import { loadCloses } from '@/lib/performance/load';
@@ -382,11 +385,11 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
   const params = await searchParams;
   const { client } = await getCurrentUser();
   // These don't depend on your holdings, so they start right away and run while the portfolio is checked.
-  const independentLoad = Promise.all([loadGroupsCached(), countSnapshotLists(client), loadTargets(client)]);
+  const independentLoad = Promise.all([loadGroupsCached(), countSnapshotLists(client), loadTargets(client), loadConnectionInputs()]);
   const rows = await loadScreenerRows();
   const { checks, risk } = await loadRuleChecks(client, undefined, rows);
   // Plus: stocks whose top-20 list shows very concentrated ownership, and red flags in their latest reports.
-  const [{ view, error }, ownershipNotes, qualityNotes, splitNotes, [groupData, listsOnFile, targets]] = await Promise.all([
+  const [{ view, error }, ownershipNotes, qualityNotes, splitNotes, [groupData, listsOnFile, targets, connectionInputs]] = await Promise.all([
     preTradeView(client, params, rows, risk.positions, checks.map((check) => check.rule)),
     ownershipWarnings(client, risk.positions),
     qualityWarnings(client, risk.positions),
@@ -460,6 +463,13 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
       <RebalancePanel plan={rebalance(risk, targets)} />
       <Concentration risk={risk} />
       <GroupExposureCard exposures={exposures} listsOnFile={listsOnFile > 0} />
+      <HoldingLinksCard
+        pairs={holdingLinks(
+          risk.positions.map((position) => ({ stockId: position.stockId, symbol: position.symbol, weightPct: position.weightPct })),
+          connectionInputs,
+        )}
+        holdingCount={risk.positions.length}
+      />
       <Liquidity risk={risk} />
 
       <section id="stress" className="space-y-3 scroll-mt-4">

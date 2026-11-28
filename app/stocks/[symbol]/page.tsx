@@ -35,6 +35,9 @@ import { followedHolderKeys } from '@/lib/whales/match';
 import { TradeForm } from '@/components/TradeForm';
 import { ValueCard } from '@/components/ValueCard';
 import { stockValue } from '@/lib/fundamentals/value';
+import { ConnectionsCard } from '@/components/ConnectionsCard';
+import { connectionsFor } from '@/lib/connections/connections';
+import { loadConnectionInputs } from '@/lib/connections/load';
 
 export const dynamic = 'force-dynamic';
 
@@ -105,6 +108,8 @@ export default async function StockDetailPage({
     loadGroupsCached(),
   ]);
   const settingsLoad = client.from('user_settings').select('tbill_rate_pct').maybeSingle(); // your T-bill rate, for the value card
+  // Connections (cached, shared) and what the company does (a separate read: the column only exists after migration 0018).
+  const connectionsLoad = Promise.all([loadConnectionInputs(), client.from('stocks').select('business_summary').eq('id', stock.id).maybeSingle()]);
   const shareActionsLoad = Promise.all([
     loadShareActions(client, [stock.id]),
     client.from('share_action_applied').select('action_id'),
@@ -144,6 +149,8 @@ export default async function StockDetailPage({
   const [screenerSources, { data: reportRows }, { data: statsRow }, dealings, latestResults] = await keyNumbersLoad;
   const dealingSummary = summariseByStock(dealings)[0] ?? null;
   const { data: settings } = await settingsLoad;
+  const [connectionInputs, { data: profile }] = await connectionsLoad;
+  const connections = connectionsFor(stock.id, connectionInputs);
 
   // Big holders: the newest top-20 list, and which of those holders you follow on the Whales tab.
   const [ownershipByStock, whales, qualityByStock, groupData] = await holdersLoad;
@@ -396,6 +403,8 @@ export default async function StockDetailPage({
       <DirectorDealingsCard dealings={dealings} summary={dealingSummary} days={DEALINGS_DAYS} />
 
       <BigHoldersCard ownership={ownership} summary={ownershipSummary} followedKeys={followedKeys} groupLine={groupLine} />
+
+      <ConnectionsCard symbol={stock.symbol} name={stock.name} groups={connections} businessSummary={profile?.business_summary ?? null} />
 
       <section className="card">
         <h2 className="mb-2 font-semibold">Signal history</h2>

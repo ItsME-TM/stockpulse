@@ -49,6 +49,7 @@ export interface DigestInput {
   whaleMoves?: string[]; // investors you follow: new top-20 list changes and director dealings (lib/whales/alerts)
   healthProblems?: string[]; // jobs failing, stale prices ... (lib/health); only sent when something is wrong
   breadth?: string | null; // one line: how many stocks rose vs fell, above their averages (lib/market/breadth)
+  connected?: string[]; // news at companies tied to your holdings (lib/connections)
 }
 
 const MOOD_ICONS: Record<string, string> = { bullish: '🟢', neutral: '⚪', bearish: '🔴' };
@@ -190,6 +191,10 @@ export function buildDigestBlocks(input: DigestInput): string[] {
 
   const dealings = directorDealingsBlock(input.directorDealings);
   if (dealings) blocks.push(dealings);
+
+  if (input.connected && input.connected.length > 0) {
+    blocks.push(['🔗 Companies tied to your holdings', ...input.connected.map((text) => `• ${text}`)].join('\n'));
+  }
 
   if (input.whaleMoves && input.whaleMoves.length > 0) {
     blocks.push(['🐋 Investors you follow', ...input.whaleMoves.map((text) => `• ${text}`), WHALES_NOTE].join('\n'));

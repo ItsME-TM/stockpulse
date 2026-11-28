@@ -2,6 +2,7 @@
 // Everything that touches them lives in this file, so when CSE changes something we fix it here only.
 import { politeFetch } from '@/lib/scraping/fetcher';
 import { todaySLT } from '@/lib/dates';
+import { CseDirector, parseDirector } from '@/lib/connections/directors';
 
 const CSE_BASE_URL = 'https://www.cse.lk/api/';
 const CSE_HEADERS = {
@@ -207,13 +208,40 @@ export async function fetchCompanySummary(symbol: string): Promise<CseCompanySum
 export interface CseCompanyBasics {
   sector: string | null; // GICS industry group as the CSE website shows it ("Banks", "Energy" ...)
   board: string | null; // "Main Board", "Diri Savi Board" ...
+  businessSummary: string | null; // "Nature of Business" text
+  directors: CseDirector[]; // the board, with a key for matching people across companies
+}
+
+const MAX_SUMMARY_CHARS = 2000;
+
+// Pure parser for companyProfile (kept separate for tests). Chairman / CEO come in topPosts, everyone else in
+// infoCompanyDirector; one person is listed once.
+export function companyProfileFromReply(json: unknown): CseCompanyBasics {
+  const reply = (json ?? {}) as Json;
+  const info = firstArray(reply.reqComSumInfo)[0];
+  const summary = firstArray(reply.infoCompanyBusinessSummary)
+    .map((row) => textOrNull(row.body))
+    .filter((text): text is string => text !== null)
+    .join(' ');
+  const directors = new Map<string, CseDirector>();
+  const entries = [...firstArray(reply.topPosts), ...firstArray(reply.infoCompanyDirector)];
+  for (const entry of entries) {
+    const id = toNumber(entry.directorId);
+    const designation = textOrNull(entry.designationOther);
+    const director = parseDirector(id, String(entry.firstName ?? ''), String(entry.lastName ?? ''), designation);
+    if (director && !directors.has(director.key)) directors.set(director.key, director);
+  }
+  return {
+    sector: info ? textOrNull(pick(info, ['sector'])) : null,
+    board: info ? textOrNull(pick(info, ['boardType'])) : null,
+    businessSummary: summary ? summary.slice(0, MAX_SUMMARY_CHARS) : null,
+    directors: Array.from(directors.values()),
+  };
 }
 
 // One call per stock.
 export async function fetchCompanyBasics(symbol: string): Promise<CseCompanyBasics> {
-  const json = (await csePost('companyProfile', { symbol })) as Json;
-  const info = firstArray(json.reqComSumInfo)[0];
-  return { sector: info ? textOrNull(pick(info, ['sector'])) : null, board: info ? textOrNull(pick(info, ['boardType'])) : null };
+  return companyProfileFromReply(await csePost('companyProfile', { symbol }));
 }
 
 function textOrNull(value: unknown): string | null {

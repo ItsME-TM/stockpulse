@@ -353,6 +353,58 @@ main a.underline:hover {
     background: rgb(91 157 255 / 0.16);
   }
 
+  /* Connections map (stock page): text in ink / muted tokens, lines and boxes in the line tokens, accent only on focus. */
+  .conn-line {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 1.5;
+  }
+  .conn-center {
+    fill: var(--card-raised);
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+  .conn-box {
+    fill: var(--card-raised);
+    stroke: var(--line);
+  }
+  .conn-pill {
+    fill: var(--field);
+    stroke: var(--line-soft);
+    transition: stroke 150ms ease-out;
+  }
+  .conn-title {
+    fill: var(--ink);
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .conn-heading {
+    fill: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .conn-text {
+    fill: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .conn-muted {
+    fill: var(--muted);
+    font-size: 11px;
+  }
+  .conn-link:focus-visible {
+    outline: none;
+  }
+  .conn-link:focus-visible .conn-pill {
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+  @media (hover: hover) {
+    .conn-link:hover .conn-pill {
+      stroke: var(--accent);
+    }
+  }
+
   /* One content width for header, page and footer: roomy on big screens, 16px gutters on phones. */
   .page-width {
     @apply mx-auto w-full max-w-7xl px-4 sm:px-6;

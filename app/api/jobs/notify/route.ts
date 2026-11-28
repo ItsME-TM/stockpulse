@@ -27,6 +27,9 @@ import { loadUnalertedMoves, markMovesAlerted } from '@/lib/whales/store';
 import { loadHealth } from '@/lib/health/load';
 import { loadBreadth } from '@/lib/market/breadth-load';
 import { breadthLine } from '@/lib/market/breadth';
+import { loadConnectionInputs } from '@/lib/connections/load';
+import { connectedEventLines, StockEvent } from '@/lib/connections/connections';
+import { loadScreenerRows } from '@/lib/risk/load';
 
 const ANALYSIS_LOOKBACK_DAYS = 10;
 const MORNING_LOOKBACK_DAYS = 4; // Monday morning still shows Friday's scan
@@ -182,6 +185,31 @@ async function loadHealthProblems(): Promise<string[]> {
   }
 }
 
+const KNOCK_ON_MOVE_PCT = 5; // a move this big at a company tied to one you hold is worth a line
+
+// Evening: director dealings and big price moves today at companies tied (group / boards / owners) to your holdings.
+// Never fails the digest.
+async function loadConnectedLines(heldIds: Set<number>, since: string): Promise<string[]> {
+  if (heldIds.size === 0) return [];
+  try {
+    const [inputs, rows, dealings] = await Promise.all([loadConnectionInputs(), loadScreenerRows(), loadDealings(getServiceClient(), { since })]);
+    const events: StockEvent[] = [];
+    for (const row of rows) {
+      if (row.changePct === null || Math.abs(row.changePct) < KNOCK_ON_MOVE_PCT) continue;
+      const direction = row.changePct > 0 ? 'up' : 'down';
+      events.push({ stockId: row.id, text: `${direction} ${Math.abs(row.changePct).toFixed(1)}% today.` });
+    }
+    for (const dealing of dealings) {
+      const sentence = dealingSentence(dealing);
+      events.push({ stockId: dealing.stockId, text: sentence.slice(sentence.indexOf(': ') + 2) });
+    }
+    return connectedEventLines(Array.from(heldIds), events, inputs);
+  } catch (error) {
+    console.error('digest connected companies', error);
+    return [];
+  }
+}
+
 // Morning: one line on how many stocks rose vs fell yesterday. Never fails the digest (e.g. before the full price backfill).
 async function loadBreadthLine(): Promise<string | null> {
   try {
@@ -226,7 +254,7 @@ const handler = createJobRoute('notify', async (request) => {
   const { data: trackedStocks } = trackedIds.size > 0 ? await db.from('stocks').select('id, symbol, sector').in('id', Array.from(trackedIds)) : { data: [] };
   const lookbackDays = isMorning ? MORNING_LOOKBACK_DAYS : EVENING_LOOKBACK_DAYS;
 
-  const [explanations, macroEvents, activity, personal, directorDealings, newResults, whaleDigest, healthProblems, breadth] = await Promise.all([
+  const [explanations, macroEvents, activity, personal, directorDealings, newResults, whaleDigest, healthProblems, breadth, connected] = await Promise.all([
     isMorning ? Promise.resolve({ holdings: [], watchlist: [] }) : loadExplanations(heldIds, watchedIds, today),
     loadMacroEvents(lookbackDays, (trackedStocks ?? []) as TrackedStockInfo[], heldIds),
     loadActivity(addDays(today, -lookbackDays), trackedIds),
@@ -236,6 +264,7 @@ const handler = createJobRoute('notify', async (request) => {
     loadWhaleDigest(addDays(today, -lookbackDays), today),
     isMorning ? Promise.resolve([]) : loadHealthProblems(),
     isMorning ? loadBreadthLine() : Promise.resolve(null),
+    isMorning ? Promise.resolve([]) : loadConnectedLines(heldIds, addDays(today, -lookbackDays)),
   ]);
 
   const blocks = buildDigestBlocks({
@@ -254,6 +283,7 @@ const handler = createJobRoute('notify', async (request) => {
     whaleMoves: whaleDigest.lines,
     healthProblems,
     breadth,
+    connected,
   });
   const messages = packMessages(blocks);
 

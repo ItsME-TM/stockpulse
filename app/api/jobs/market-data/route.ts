@@ -1,6 +1,7 @@
 // Job: daily closing prices, indices and market totals from CSE -> price_daily, index_daily, market_daily.
 import { createJobRoute } from '@/lib/jobs/runner';
-import { clearCache, MARKET_DATA_TAG } from '@/lib/db/cache';
+import { clearCache, HOLDERS_TAG, MARKET_DATA_TAG } from '@/lib/db/cache';
+import { CseDirector } from '@/lib/connections/directors';
 import { getServiceClient } from '@/lib/db/server';
 import { getTrackedStockIds } from '@/lib/db/tracked';
 import { refreshIndicators } from '@/lib/indicators/store';
@@ -17,11 +18,12 @@ const BACKFILL_ALL_STOCKS_PER_CALL = 12; // ?backfill=all: one CSE call + one up
 const TIME_FOR_ONE_HISTORY_MS = 6_000;
 const BACKFILL_PERIOD_ONE_YEAR = 5;
 const SECTORS_PER_CALL = 25; // one CSE call each, about 1s apart, so this stays well inside 60s
+const PROFILE_REFRESH_DAYS = 30; // boards change slowly; each stock's profile is read again after this
 
 // ?backfill=1 : sync the stock master list, then load 1 year of history for tracked stocks
 //               (a few stocks per call; returns remaining so the scheduler calls it again).
 // ?backfill=all: 1 year of history for every active stock (for the backtester), tracked stocks first.
-// ?sectors=1  : fill stocks.sector and stocks.board from the CSE company profile (tracked stocks first).
+// ?sectors=1  : sector, board, business summary and directors from the CSE company profile (tracked first; 30-day refresh).
 // default     : store today's end-of-day prices, market caps and index levels, then recompute indicators.
 const handler = createJobRoute(
   'market-data',
@@ -214,30 +216,71 @@ async function runBackfill(trackedIds: number[]) {
   return { processed: batch.length, remaining: Math.max(0, needing.length - batch.length), note: `${securities.length} securities synced` };
 }
 
+// Stocks whose profile is due: no sector/board yet, or the board (directors) not read for PROFILE_REFRESH_DAYS.
+// Before migration 0018 (no profile_checked_on column) only missing sectors are filled, as before.
+async function stocksNeedingProfile(): Promise<{ stocks: { id: number; symbol: string }[]; hasProfileColumns: boolean }> {
+  const db = getServiceClient();
+  const due = addDays(todaySLT(), -PROFILE_REFRESH_DAYS);
+  const { data, error } = await db
+    .from('stocks')
+    .select('id, symbol')
+    .or(`sector.is.null,board.is.null,profile_checked_on.is.null,profile_checked_on.lt.${due}`)
+    .eq('is_active', true);
+  if (!error) return { stocks: data ?? [], hasProfileColumns: true };
+  const { data: missing } = await db.from('stocks').select('id, symbol').or('sector.is.null,board.is.null').eq('is_active', true);
+  return { stocks: missing ?? [], hasProfileColumns: false };
+}
+
+// The board as CSE lists it now: the old list is replaced. Returns false when the table is missing (before 0018).
+async function saveDirectors(stockId: number, directors: CseDirector[]): Promise<boolean> {
+  const db = getServiceClient();
+  const { error: deleteError } = await db.from('company_directors').delete().eq('stock_id', stockId);
+  if (deleteError) return false;
+  if (directors.length === 0) return true;
+  const rows = directors.map((director) => ({
+    stock_id: stockId,
+    director_key: director.key,
+    name: director.name,
+    role: director.role,
+    cse_director_id: director.cseId,
+    updated_on: todaySLT(),
+  }));
+  const { error } = await db.from('company_directors').insert(rows);
+  return !error;
+}
+
+// ?sectors=1: sector, board, what the company does and its directors, from the CSE company profile.
+// Tracked stocks first; every stock's board is read again every PROFILE_REFRESH_DAYS days (for the Connections map).
 async function runSectorSync(trackedIds: number[]) {
   const db = getServiceClient();
-  const { data: missing } = await db.from('stocks').select('id, symbol').or('sector.is.null,board.is.null').eq('is_active', true);
+  const { stocks, hasProfileColumns } = await stocksNeedingProfile();
   const tracked = new Set(trackedIds);
-  const ordered = [...(missing ?? [])].sort((a, b) => Number(tracked.has(b.id)) - Number(tracked.has(a.id)));
+  const ordered = [...stocks].sort((a, b) => Number(tracked.has(b.id)) - Number(tracked.has(a.id)));
 
   const batch = ordered.slice(0, SECTORS_PER_CALL);
   let filled = 0;
+  let boards = 0;
   for (const stock of batch) {
     let basics;
     try {
       basics = await fetchCompanyBasics(stock.symbol);
     } catch {
-      continue; // CSE failed: leave it empty so a later run tries again
+      continue; // CSE failed: leave it so a later run tries again
     }
     // "Unknown" stops a stock with no sector/board on CSE from being retried forever.
-    const { error } = await db
-      .from('stocks')
-      .update({ sector: basics.sector ?? 'Unknown', board: basics.board ?? 'Unknown' })
-      .eq('id', stock.id);
+    const update: Record<string, string | null> = { sector: basics.sector ?? 'Unknown', board: basics.board ?? 'Unknown' };
+    if (hasProfileColumns) {
+      update.business_summary = basics.businessSummary;
+      update.profile_checked_on = todaySLT();
+    }
+    const { error } = await db.from('stocks').update(update).eq('id', stock.id);
     throwIfWriteFailed(error, 'Saving sector');
     if (basics.sector) filled += 1;
+    if (hasProfileColumns && (await saveDirectors(stock.id, basics.directors))) boards += 1;
   }
-  return { processed: batch.length, remaining: Math.max(0, ordered.length - batch.length), note: `${filled} sectors found` };
+  if (boards > 0) clearCache(HOLDERS_TAG); // the Connections map reads the boards
+  const boardsNote = hasProfileColumns ? `; ${boards} boards saved` : '; run migration 0018 to save boards';
+  return { processed: batch.length, remaining: Math.max(0, ordered.length - batch.length), note: `${filled} sectors found${boardsNote}` };
 }
 
 export { handler as GET, handler as POST };

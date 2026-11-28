@@ -37,6 +37,7 @@ export const COMMANDS: BotCommand[] = [
   { name: 'income', description: 'Dividend income for the next 12 months, yield on what you paid, how steadily each pays' },
   { name: 'results', description: 'Latest quarterly results of your stocks vs the same period last year' },
   { name: 'groups', description: 'How much of your money is in one business group (JKH, Hayleys ...), from the top-20 lists' },
+  { name: 'links', args: 'SYMBOL', description: 'Connections: same group, shared directors, shared big owners, sector peers, stocks that move together', example: '/links HAYL' },
   { name: 'quality', args: '[SYMBOL]', description: 'Red flags and quality scores (F-score, Altman Z) from the latest report', example: '/quality JKH' },
   { name: 'whales', description: 'Investors you follow: where the top-20 shareholder lists show them, and their latest moves' },
   { name: 'whale', args: 'NAME', description: 'One investor you follow: every holding on file and the change vs the list before', example: '/whale Perera' },

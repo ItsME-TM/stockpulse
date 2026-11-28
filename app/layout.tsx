@@ -45,7 +45,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           Skip to content
         </a>
         <header className="site-header">
-          {/* 1280px and wider: logo, every tab and Sign out on one row. 1024-1279px: the tabs get their own row below. */}
+          {/* Desktop: logo and Sign out on the first row, every tab on its own row below (15 tabs don't fit next to the logo). */}
           <div className="page-width flex flex-wrap items-center gap-x-5">
             <Link href="/" className="flex h-14 shrink-0 items-center gap-2.5 font-semibold tracking-tight">
               <span className="brand-mark" aria-hidden="true">
@@ -57,7 +57,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 StockPulse <span className="muted font-medium">LK</span>
               </span>
             </Link>
-            {user && <NavLinks className="order-last hidden w-full flex-wrap pb-2 lg:flex xl:order-none xl:w-auto xl:pb-0" />}
+            {user && <NavLinks className="order-last hidden w-full min-w-0 flex-wrap pb-2 lg:flex" />}
             {user && (
               <form action={signOut} className="ml-auto hidden lg:block">
                 <SubmitButton pendingLabel="Signing out..." className="!px-3 !py-1 text-xs">

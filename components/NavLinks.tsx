@@ -42,7 +42,7 @@ export default function NavLinks({ className = '' }: { className?: string }) {
       setIndicator({ left: box.left - navBox.left, top: box.top - navBox.top, width: box.width, height: box.height });
     }
     placeIndicator();
-    // The header changes from two rows to one at 1280px, and the font may arrive after the first paint.
+    // The tab row can wrap onto a second line on narrow screens, and the font may arrive after the first paint.
     const observer = new ResizeObserver(placeIndicator);
     if (navRef.current) observer.observe(navRef.current);
     return () => observer.disconnect();

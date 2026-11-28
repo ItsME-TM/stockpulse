@@ -11,14 +11,16 @@ interface StyleLike {
 
 interface ScrollTarget {
   scrollY: number;
-  scrollTo(options: { top: number; behavior: 'instant' }): void;
+  scrollTo(x: number, y: number): void;
 }
 
 const LOCK_STYLES = ['position', 'top', 'width', 'overflow'] as const;
 
 // Returns the function that undoes the lock. restore = true puts the page back where it was;
 // false (you opened another page from the sheet) leaves the new page at its top.
-export function lockScroll(bodyStyle: StyleLike, view: ScrollTarget): (restore: boolean) => void {
+// rootStyle is <html>'s style: its smooth scrolling is switched off for the jump back, then put back. (The
+// scrollTo({ behavior: 'instant' }) form is rejected by older Safari, which left the page at the top.)
+export function lockScroll(bodyStyle: StyleLike, view: ScrollTarget, rootStyle: { scrollBehavior: string }): (restore: boolean) => void {
   const scrollY = view.scrollY;
   const before = { position: bodyStyle.position, top: bodyStyle.top, width: bodyStyle.width, overflow: bodyStyle.overflow };
 
@@ -29,7 +31,9 @@ export function lockScroll(bodyStyle: StyleLike, view: ScrollTarget): (restore: 
 
   return (restore: boolean) => {
     for (const name of LOCK_STYLES) bodyStyle[name] = before[name];
-    // 'instant', so the page's smooth scrolling doesn't animate the jump back
-    view.scrollTo({ top: restore ? scrollY : 0, behavior: 'instant' });
+    const smoothBefore = rootStyle.scrollBehavior;
+    rootStyle.scrollBehavior = 'auto';
+    view.scrollTo(0, restore ? scrollY : 0);
+    rootStyle.scrollBehavior = smoothBefore;
   };
 }

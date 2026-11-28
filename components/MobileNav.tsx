@@ -29,6 +29,7 @@ function TabIcon({ path }: { path: string }) {
 export default function MobileNav({ footer }: { footer?: React.ReactNode }) {
   const pathname = usePathname();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname; // read when the sheet closes: same page -> back to where you were
@@ -41,8 +42,10 @@ export default function MobileNav({ footer }: { footer?: React.ReactNode }) {
     const dialog = dialogRef.current;
     if (!dialog || !sheetOpen) return;
     const openedOn = pathnameRef.current;
-    const unlockScroll = lockScroll(document.body.style, window);
+    const unlockScroll = lockScroll(document.body.style, window, document.documentElement.style);
     if (!dialog.open) dialog.showModal();
+    // showModal focuses the first button; focus the panel instead, without letting the browser scroll anything.
+    panelRef.current?.focus({ preventScroll: true });
     return () => {
       if (dialog.open) dialog.close();
       unlockScroll(pathnameRef.current === openedOn);
@@ -85,7 +88,7 @@ export default function MobileNav({ footer }: { footer?: React.ReactNode }) {
       </nav>
 
       <dialog ref={dialogRef} className="sheet lg:hidden" aria-label="All pages" onClose={() => setSheetOpen(false)} onClick={onDialogClick}>
-        <div className="sheet-panel">
+        <div ref={panelRef} className="sheet-panel outline-none" tabIndex={-1}>
           <div className="sheet-handle" aria-hidden="true" />
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">All pages</h2>

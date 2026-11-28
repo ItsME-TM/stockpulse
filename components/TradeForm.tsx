@@ -29,7 +29,7 @@ export function TradeForm({ symbol, returnTo, lastClose, heldQuantity, today, si
   const shortSymbol = symbol.split('.')[0];
   const feePercent = formatNumber(TYPICAL_FEE_RATE * 100, FEE_PERCENT_DIGITS);
   return (
-    <details id="trade" className="card scroll-mt-20" open={open}>
+    <details id="trade" className="card" open={open}>
       <summary className="cursor-pointer font-semibold">
         Record a trade{heldQuantity !== null ? ` (you hold ${formatNumber(heldQuantity, 0)})` : ''}
       </summary>

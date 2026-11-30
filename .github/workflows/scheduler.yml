@@ -2,20 +2,17 @@ name: StockPulse scheduler
 
 # Times are UTC. Sri Lanka time (SLT) is UTC+5:30. Trading days only (Mon-Fri);
 # the job routes also skip CSE holidays themselves (market_holidays table).
-# GitHub cron can start a few minutes late, which is fine for these jobs.
+# GitHub starts scheduled runs late (sometimes hours) and can drop them, worst on :00/:15/:30/:45.
+# So: odd minutes, a little early, and each part of the day is ONE run that calls its jobs in order
+# (fewer triggers to lose, and the digest can never arrive before the data it reports on).
+# Late runs are handled by the routes: the pre-open brief skips after the open, the morning digest after 12:00 SLT.
 on:
   schedule:
-    - cron: '0 2 * * 1-5'    # 07:30 SLT  world prices + dividends/AGMs/director dealings + news pipeline (overnight news)
-    - cron: '45 2 * * 1-5'   # 08:15 SLT  pre-open market brief
-    - cron: '0 3 * * 1-5'    # 08:30 SLT  morning digest
-    - cron: '*/15 4-8 * * 1-5' # 09:30-14:15 SLT every 15 min: live price alerts (one CSE call, Telegram only when something triggers)
-    - cron: '0 9 * * 1-5'    # 14:30 SLT  last live check at the close
-    - cron: '45 9 * * 1-5'   # 15:15 SLT  end-of-day prices + unusual activity scan + screener stats and ratios
-    - cron: '0 10 * * 1-5'   # 15:30 SLT  news pipeline (same-day news)
-    - cron: '30 10 * * 1-5'  # 16:00 SLT  stock analysis
-    - cron: '15 11 * * 1-5'  # 16:45 SLT  post-close brief + evaluate + read quarterly reports + top-20 shareholder lists
-    - cron: '30 11 * * 1-5'  # 17:00 SLT  evening digest
-    - cron: '30 4 * * 6'     # Sat 10:00 SLT evidence + weekly report + cleanup + read quarterly reports (spare weekend LLM budget) + top-20 lists
+    - cron: '53 1 * * 1-5'   # 07:23 SLT  morning: world prices, dividends/AGMs, overnight news -> pre-open brief -> morning digest
+    - cron: '7,22,37,52 4-8 * * 1-5' # 09:37-14:22 SLT every 15 min: live price alerts (one CSE call, Telegram only when something triggers)
+    - cron: '33 9 * * 1-5'   # 15:03 SLT  last live check after the close
+    - cron: '43 9 * * 1-5'   # 15:13 SLT  evening: EOD prices, activity, news, analysis, post-close brief, evaluate -> evening digest -> reports
+    - cron: '23 4 * * 6'     # Sat 09:53 SLT evidence + weekly report + cleanup + read quarterly reports (spare weekend LLM budget) + top-20 lists
   # Manual "Run workflow" button in the Actions tab, with a dropdown.
   workflow_dispatch:
     inputs:
@@ -52,7 +49,7 @@ on:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90 # the evening run now holds what used to be four separate runs
     env:
       APP_URL: ${{ secrets.APP_URL }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
@@ -101,44 +98,51 @@ jobs:
           SCHEDULE: ${{ github.event.schedule }}
         run: |
           chmod +x scripts/call-job.sh
+          echo "Started at $(TZ=Asia/Colombo date '+%H:%M') SLT for schedule '$SCHEDULE'"
+          # One failing job must not stop the rest of the chain (e.g. summarize failing should
+          # still send the digest), but the run is still marked failed so the Telegram alert fires.
+          failed=0
+          run_job() {
+            scripts/call-job.sh "$@" || failed=1
+          }
           case "$SCHEDULE" in
-            "0 2 * * 1-5")
+            "53 1 * * 1-5")
               # World markets closed overnight, so their prices are fresh before the morning brief.
               # Events before the morning digest, so it can remind about XD dates this week.
-              scripts/call-job.sh commodities
-              scripts/call-job.sh events
-              scripts/call-job.sh scrape-news
-              scripts/call-job.sh link-news
-              scripts/call-job.sh summarize ;;
-            "0 10 * * 1-5")
-              scripts/call-job.sh scrape-news
-              scripts/call-job.sh link-news
-              scripts/call-job.sh summarize ;;
-            "45 2 * * 1-5")  scripts/call-job.sh market-brief "mode=pre" ;;
-            "*/15 4-8 * * 1-5" | "0 9 * * 1-5") scripts/call-job.sh intraday ;;
-            "0 3 * * 1-5")   scripts/call-job.sh notify "mode=morning" ;;
-            "45 9 * * 1-5")
-              scripts/call-job.sh market-data
-              scripts/call-job.sh scan-activity
-              scripts/call-job.sh market-data "sectors=1"
-              scripts/call-job.sh ratios
-              scripts/call-job.sh fundamentals "stats=1" ;;
-            "30 10 * * 1-5") scripts/call-job.sh analyze-stocks ;;
-            "15 11 * * 1-5")
-              scripts/call-job.sh market-brief
-              scripts/call-job.sh evaluate
-              scripts/call-job.sh fundamentals
-              scripts/call-job.sh shareholders
-              scripts/call-job.sh market-data "backfill=all&force=1" ;;  # weekend run needs force; new listings' history for the backtester (quick once done)
-            "30 11 * * 1-5") scripts/call-job.sh notify ;;
-            "30 4 * * 6")
-              scripts/call-job.sh evidence
-              scripts/call-job.sh notify "mode=weekly"
-              scripts/call-job.sh cleanup
-              scripts/call-job.sh fundamentals
-              scripts/call-job.sh shareholders ;;
+              run_job commodities
+              run_job events
+              run_job scrape-news
+              run_job link-news
+              run_job summarize
+              run_job market-brief "mode=pre"
+              run_job notify "mode=morning" ;;
+            "7,22,37,52 4-8 * * 1-5" | "33 9 * * 1-5") run_job intraday ;;
+            "43 9 * * 1-5")
+              run_job market-data
+              run_job scan-activity
+              run_job market-data "sectors=1"
+              run_job ratios
+              run_job fundamentals "stats=1"   # the digest's screener numbers use ratios + stats
+              run_job scrape-news
+              run_job link-news
+              run_job summarize
+              run_job analyze-stocks
+              run_job market-brief
+              run_job evaluate
+              run_job notify
+              # Slow PDF/report reading after the digest, so it never holds it up.
+              run_job fundamentals
+              run_job shareholders
+              run_job market-data "backfill=all&force=1" ;;  # weekend run needs force; new listings' history for the backtester (quick once done)
+            "23 4 * * 6")
+              run_job evidence
+              run_job notify "mode=weekly"
+              run_job cleanup
+              run_job fundamentals
+              run_job shareholders ;;
             *) echo "No job mapped to schedule: $SCHEDULE"; exit 1 ;;
           esac
+          exit "$failed"
 
       # Optional: needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID repository secrets; skipped quietly without them.
       - name: Telegram alert on failure

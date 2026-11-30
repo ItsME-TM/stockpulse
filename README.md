@@ -449,15 +449,9 @@ Defined in `.github/workflows/scheduler.yml`. Times are Sri Lanka time (UTC+5:30
 
 | Time (SLT) | What runs | Message |
 |---|---|---|
-| 07:30 | World prices → Dividends, AGMs & director dealings → Scrape news → Link news → Summarize (overnight news) | |
-| 08:15 | Market brief, pre-open ("what to expect today") | |
-| **08:30** | **Notify (morning)**: brief, economy events, activity, new results, director dealings, dividends/AGMs this week | 📩 Morning digest |
-| 09:30-14:30 | **Live check every 15 minutes**: price alerts, journal stops/targets, trailing stops, moves of 5%+ in your stocks (one CSE request each) | 📩 Only when something triggers |
-| 15:15 | Market data (prices, indices, foreign flow) → Scan activity → Sync sectors → TradingView ratios → Stock stats | |
-| 15:30 | Scrape news → Link news → Summarize (today's news) | |
-| 16:00 | Analyze stocks: Buy / Hold / Sell for each holding | |
-| 16:45 | Market brief (post-close) → Evaluate past signals → Read reports (your stocks' new reports every day) → Top-20 shareholder lists (Whales) | |
-| **17:00** | **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results + news at companies tied to your holdings + app health problems (if any) | 📩 Evening digest |
+| **07:23** | **Morning run**, one job after another: World prices → Dividends, AGMs & director dealings → Scrape news → Link news → Summarize (overnight news) → Market brief, pre-open ("what to expect today") → **Notify (morning)**: brief, economy events, activity, new results, director dealings, dividends/AGMs this week | 📩 Morning digest (about 08:00 when GitHub is on time) |
+| 09:37-14:22 (+ 15:03) | **Live check every 15 minutes**: price alerts, journal stops/targets, trailing stops, moves of 5%+ in your stocks (one CSE request each) | 📩 Only when something triggers |
+| **15:13** | **Evening run**, one job after another: Market data (prices, indices, foreign flow) → Scan activity → Sync sectors → TradingView ratios → Stock stats → Scrape / link / summarize today's news → Analyze stocks (Buy / Hold / Sell) → Market brief (post-close) → Evaluate past signals → **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results + news at companies tied to your holdings + app health problems (if any) → then Read reports, Top-20 shareholder lists (Whales), new listings' history | 📩 Evening digest (usually 16:00-17:00) |
 
 The CSE trades 09:30 to 14:30, so the morning digest arrives before the open and the evening one after the close.
 
@@ -465,13 +459,16 @@ The CSE trades 09:30 to 14:30, so the morning digest arrives before the open and
 
 | When | What |
 |---|---|
-| Saturday 10:00 | **Evidence** (what happened next) → **Weekly report** (now with ideas, market value and net worth) + Cleanup (clears article text older than 90 days) + Read reports + Top-20 shareholder lists + price history for new listings | 📩 Weekly report |
+| Saturday 09:53 | **Evidence** (what happened next) → **Weekly report** (now with ideas, market value and net worth) + Cleanup (clears article text older than 90 days) + Read reports + Top-20 shareholder lists + price history for new listings | 📩 Weekly report |
 | Sunday | Nothing |
 | CSE holidays | Skipped automatically, if listed in `market_holidays` |
 | Any failure | 📩 Telegram alert with a link to the GitHub log (needs the Telegram GitHub secrets) |
 | Any time | The bot answers your commands |
 
-GitHub often starts scheduled runs **5 to 20 minutes late**. Expect the evening digest between about 17:00 and 17:30.
+GitHub starts scheduled runs late, sometimes by hours, and sometimes drops them. Busy times are on the hour and quarter-hour,
+so the schedule uses odd minutes and puts each part of the day into one run (fewer triggers to lose, and the jobs always run in order).
+Late runs: the pre-open brief skips itself after 10:00 SLT and the morning digest after 12:00 SLT, so you never get a "morning" message
+in the evening. If a run never comes, use **Run workflow** (below); manual runs ignore these cut-offs.
 Scheduled workflows only run from the default branch, and GitHub pauses them after 60 days without repo activity
 (re-enable in the Actions tab).
 
@@ -837,6 +834,6 @@ Everything runs on free plans.
 | OpenRouter | ~50 free-model requests/day, ~1,000/day after a one-time $10 credit purchase; ~20/minute | About 50 to 100 calls on a normal day for ~20 holdings, plus up to 60 report reads. App cap: 600/day (report reading stops at 450 to leave room) |
 | Supabase | 500 MB database | Article text is cleared after 90 days; ratios and stats overwrite one row per stock. Whole-market data is cached for 10 minutes (cleared by the jobs), so page visits read far less |
 | Vercel (Hobby, personal use) | 60s per function | Jobs are time-boxed; each bot command is one short call (1-2 s), only when you send it |
-| GitHub Actions | Unlimited for public repos; 2,000 minutes/month for private ones | About 25 short runs per trading day (21 of them the 15-minute live check, ~1 minute each): roughly 550 minutes/month. Fine for a public repo; for a private one it fits, but drop the live check to every 30 minutes (`*/30` in the scheduler) if you run other workflows |
+| GitHub Actions | Unlimited for public repos; 2,000 minutes/month for private ones | About 23 runs per trading day (21 of them the 15-minute live check, ~1 minute each, plus one morning and one longer evening run): roughly 550 minutes/month. Fine for a public repo; for a private one it fits, but drop the live check to every 30 minutes (`7,37` instead of `7,22,37,52` in the scheduler, in both the cron line and its case entry) if you run other workflows |
 | Telegram | Free | 2 digests per trading day, a Saturday report, live alerts when triggered, your commands |
 | TradingView / CSE / Yahoo | Unofficial endpoints, no key | One TradingView request a day; CSE about 1 request per second, plus one request per live check |

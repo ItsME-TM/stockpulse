@@ -2,7 +2,7 @@
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
-import { addDays, todaySLT } from '@/lib/dates';
+import { addDays, minutesOfDaySLT, todaySLT } from '@/lib/dates';
 import { askJson } from '@/lib/llm/openrouter';
 import { Deadline } from '@/lib/jobs/deadline';
 import { BRIEF_SYSTEM } from '@/lib/llm/prompts/prompts';
@@ -45,12 +45,19 @@ async function loadBreadth(): Promise<{ advancers: number; decliners: number; un
   return { advancers, decliners, unchanged };
 }
 
+// GitHub can start the morning run hours late; a "what to expect today" brief after 10:00 SLT is stale.
+const PRE_OPEN_CUTOFF_MINUTES = 10 * 60;
+
 // ?mode=pre : "what to expect today" before the open. Default: post-close brief.
 const handler = createJobRoute('market-brief', async (request) => {
   const deadline = new Deadline();
   const db = getServiceClient();
   const today = todaySLT();
   const mode = request.nextUrl.searchParams.get('mode') === 'pre' ? 'pre-open' : 'post-close';
+  const force = request.nextUrl.searchParams.get('force') === '1';
+  if (mode === 'pre-open' && !force && minutesOfDaySLT() > PRE_OPEN_CUTOFF_MINUTES) {
+    return { processed: 0, note: 'pre-open brief skipped: the market is already open' };
+  }
 
   const { data: indexRows } = await db
     .from('index_daily')

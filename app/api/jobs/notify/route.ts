@@ -1,7 +1,7 @@
 // Job: sends the morning / evening Telegram digest and the Saturday weekly report.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
-import { addDays, todaySLT } from '@/lib/dates';
+import { addDays, minutesOfDaySLT, todaySLT } from '@/lib/dates';
 import { sendTelegramMessages, telegramConfigured } from '@/lib/notify/telegram';
 import { AnalysisForExplain, Explanation, explainAnalysis } from '@/lib/notify/explain';
 import { buildDigestBlocks, DigestMacroEvent, packMessages } from '@/lib/notify/digest';
@@ -232,6 +232,9 @@ async function runWeekly(today: string) {
   return { processed: messages.length, note: `weekly report: ${messages.length} message(s)` };
 }
 
+// GitHub can start the morning run hours late; after noon the evening digest is the useful one.
+const MORNING_DIGEST_CUTOFF_MINUTES = 12 * 60;
+
 // ?mode=morning : brief, economy events and unusual activity (before the 09:00 pre-open).
 // ?mode=weekly  : the Saturday weekly report.
 // Default (evening): the same as morning plus every holding explained in plain words.
@@ -241,6 +244,10 @@ const handler = createJobRoute('notify', async (request) => {
   const mode = request.nextUrl.searchParams.get('mode');
   if (mode === 'weekly') return runWeekly(today);
   const isMorning = mode === 'morning';
+  const force = request.nextUrl.searchParams.get('force') === '1';
+  if (isMorning && !force && minutesOfDaySLT() > MORNING_DIGEST_CUTOFF_MINUTES) {
+    return { processed: 0, note: 'morning digest skipped: started after 12:00 SLT' };
+  }
 
   const [{ data: brief }, { data: holdings }, { data: watchlist }] = await Promise.all([
     db.from('market_brief').select('headline, summary, mood').eq('brief_date', today).maybeSingle(),

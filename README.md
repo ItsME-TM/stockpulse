@@ -443,15 +443,18 @@ SAMP.N0000,150,145.6127
 
 ## Daily schedule
 
-Defined in `.github/workflows/scheduler.yml`. Times are Sri Lanka time (UTC+5:30); the file stores them in UTC.
+The runs are started by **cron-job.org** (times set in Asia/Colombo time), which calls the GitHub API
+(`POST /repos/<owner>/<repo>/dispatches` with `{"event_type": "morning" | "intraday" | "evening" | "saturday"}`).
+`.github/workflows/scheduler.yml` maps each of these to its list of jobs. GitHub's own `schedule:` trigger is not used:
+it started this repo's runs 8-10 hours late or not at all.
 
 ### Monday to Friday
 
 | Time (SLT) | What runs | Message |
 |---|---|---|
-| **07:23** | **Morning run**, one job after another: World prices → Dividends, AGMs & director dealings → Scrape news → Link news → Summarize (overnight news) → Market brief, pre-open ("what to expect today") → **Notify (morning)**: brief, economy events, activity, new results, director dealings, dividends/AGMs this week | 📩 Morning digest (about 08:00 when GitHub is on time) |
-| 09:37-14:22 (+ 15:03) | **Live check every 15 minutes**: price alerts, journal stops/targets, trailing stops, moves of 5%+ in your stocks (one CSE request each) | 📩 Only when something triggers |
-| **15:13** | **Evening run**, one job after another: Market data (prices, indices, foreign flow) → Scan activity → Sync sectors → TradingView ratios → Stock stats → Scrape / link / summarize today's news → Analyze stocks (Buy / Hold / Sell) → Market brief (post-close) → Evaluate past signals → **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results + news at companies tied to your holdings + app health problems (if any) → then Read reports, Top-20 shareholder lists (Whales), new listings' history | 📩 Evening digest (usually 16:00-17:00) |
+| **07:30** | **Morning run**, one job after another: World prices → Dividends, AGMs & director dealings → Scrape news → Link news → Summarize (overnight news) → Market brief, pre-open ("what to expect today") → **Notify (morning)**: brief, economy events, activity, new results, director dealings, dividends/AGMs this week | 📩 Morning digest (about 07:45) |
+| 09:35-14:35 | **Live check every 15 minutes**: price alerts, journal stops/targets, trailing stops, moves of 5%+ in your stocks (one CSE request each) | 📩 Only when something triggers |
+| **15:15** | **Evening run**, one job after another: Market data (prices, indices, foreign flow) → Scan activity → Sync sectors → TradingView ratios → Stock stats → Scrape / link / summarize today's news → Analyze stocks (Buy / Hold / Sell) → Market brief (post-close) → Evaluate past signals → **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results + news at companies tied to your holdings + app health problems (if any) → then Read reports, Top-20 shareholder lists (Whales), new listings' history | 📩 Evening digest (usually 15:45-16:30) |
 
 The CSE trades 09:30 to 14:30, so the morning digest arrives before the open and the evening one after the close.
 
@@ -459,18 +462,17 @@ The CSE trades 09:30 to 14:30, so the morning digest arrives before the open and
 
 | When | What |
 |---|---|
-| Saturday 09:53 | **Evidence** (what happened next) → **Weekly report** (now with ideas, market value and net worth) + Cleanup (clears article text older than 90 days) + Read reports + Top-20 shareholder lists + price history for new listings | 📩 Weekly report |
+| Saturday 10:00 | **Evidence** (what happened next) → **Weekly report** (now with ideas, market value and net worth) + Cleanup (clears article text older than 90 days) + Read reports + Top-20 shareholder lists + price history for new listings | 📩 Weekly report |
 | Sunday | Nothing |
 | CSE holidays | Skipped automatically, if listed in `market_holidays` |
 | Any failure | 📩 Telegram alert with a link to the GitHub log (needs the Telegram GitHub secrets) |
 | Any time | The bot answers your commands |
 
-GitHub starts scheduled runs late, sometimes by hours, and sometimes drops them. Busy times are on the hour and quarter-hour,
-so the schedule uses odd minutes and puts each part of the day into one run (fewer triggers to lose, and the jobs always run in order).
-Late runs: the pre-open brief skips itself after 10:00 SLT and the morning digest after 12:00 SLT, so you never get a "morning" message
-in the evening. If a run never comes, use **Run workflow** (below); manual runs ignore these cut-offs.
-Scheduled workflows only run from the default branch, and GitHub pauses them after 60 days without repo activity
-(re-enable in the Actions tab).
+Late runs: the pre-open brief skips itself after 10:00 SLT and the morning digest after 12:00 SLT, so you never get a
+"morning" message in the evening. If a run never comes, use **Run workflow** (below); manual runs ignore these cut-offs.
+cron-job.org runs (repository_dispatch) do not add `force=1`, so CSE holidays are still skipped.
+repository_dispatch runs use the workflow on the default branch. The GitHub token on cron-job.org needs **Contents: Read and write**
+on this repository; when it expires the runs stop, so note its expiry date.
 
 ---
 

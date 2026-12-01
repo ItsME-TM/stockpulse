@@ -1,18 +1,21 @@
 name: StockPulse scheduler
 
-# Times are UTC. Sri Lanka time (SLT) is UTC+5:30. Trading days only (Mon-Fri);
-# the job routes also skip CSE holidays themselves (market_holidays table).
-# GitHub starts scheduled runs late (sometimes hours) and can drop them, worst on :00/:15/:30/:45.
-# So: odd minutes, a little early, and each part of the day is ONE run that calls its jobs in order
-# (fewer triggers to lose, and the digest can never arrive before the data it reports on).
-# Late runs are handled by the routes: the pre-open brief skips after the open, the morning digest after 12:00 SLT.
+# WHO STARTS THE RUNS: cron-job.org (Asia/Colombo time, exact to the minute) calls the GitHub API
+#   POST https://api.github.com/repos/ItsME-TM/stockpulse/dispatches  {"event_type": "<slot>"}
+# GitHub's own `schedule:` trigger is not used: it started this repo's runs 8-10 hours late or not at all.
+#
+# Slots (Sri Lanka time, set on cron-job.org):
+#   morning   07:30 Mon-Fri   world prices, dividends/AGMs, overnight news -> pre-open brief -> morning digest (~07:45)
+#   intraday  09:35-14:35 every 15 min, Mon-Fri   live price alerts (Telegram only when something triggers;
+#             the route itself only works 09:30-14:40, so a call outside that returns in a second)
+#   evening   15:15 Mon-Fri   EOD prices, activity, news, analysis, post-close brief, evaluate -> evening digest -> reports
+#   saturday  10:00 Sat       evidence + weekly report + cleanup + read quarterly reports + top-20 lists
+#
+# These runs do NOT add force=1, so the routes still skip CSE holidays (market_holidays), and a late morning run
+# skips the pre-open brief after 10:00 and the morning digest after 12:00 SLT.
 on:
-  schedule:
-    - cron: '53 1 * * 1-5'   # 07:23 SLT  morning: world prices, dividends/AGMs, overnight news -> pre-open brief -> morning digest
-    - cron: '7,22,37,52 4-8 * * 1-5' # 09:37-14:22 SLT every 15 min: live price alerts (one CSE call, Telegram only when something triggers)
-    - cron: '33 9 * * 1-5'   # 15:03 SLT  last live check after the close
-    - cron: '43 9 * * 1-5'   # 15:13 SLT  evening: EOD prices, activity, news, analysis, post-close brief, evaluate -> evening digest -> reports
-    - cron: '23 4 * * 6'     # Sat 09:53 SLT evidence + weekly report + cleanup + read quarterly reports (spare weekend LLM budget) + top-20 lists
+  repository_dispatch:
+    types: [morning, intraday, evening, saturday]
   # Manual "Run workflow" button in the Actions tab, with a dropdown.
   workflow_dispatch:
     inputs:
@@ -49,7 +52,7 @@ on:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 90 # the evening run now holds what used to be four separate runs
+    timeout-minutes: 90 # the evening slot holds what used to be four separate runs
     env:
       APP_URL: ${{ secrets.APP_URL }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
@@ -92,21 +95,21 @@ jobs:
             *)        scripts/call-job.sh "$CHOICE" ;;
           esac
 
-      - name: Run jobs for this schedule
-        if: github.event_name == 'schedule'
+      - name: Run jobs for this slot
+        if: github.event_name == 'repository_dispatch'
         env:
-          SCHEDULE: ${{ github.event.schedule }}
+          SLOT: ${{ github.event.action }}
         run: |
           chmod +x scripts/call-job.sh
-          echo "Started at $(TZ=Asia/Colombo date '+%H:%M') SLT for schedule '$SCHEDULE'"
+          echo "Started at $(TZ=Asia/Colombo date '+%H:%M') SLT for slot '$SLOT'"
           # One failing job must not stop the rest of the chain (e.g. summarize failing should
           # still send the digest), but the run is still marked failed so the Telegram alert fires.
           failed=0
           run_job() {
             scripts/call-job.sh "$@" || failed=1
           }
-          case "$SCHEDULE" in
-            "53 1 * * 1-5")
+          case "$SLOT" in
+            morning)
               # World markets closed overnight, so their prices are fresh before the morning brief.
               # Events before the morning digest, so it can remind about XD dates this week.
               run_job commodities
@@ -116,8 +119,8 @@ jobs:
               run_job summarize
               run_job market-brief "mode=pre"
               run_job notify "mode=morning" ;;
-            "7,22,37,52 4-8 * * 1-5" | "33 9 * * 1-5") run_job intraday ;;
-            "43 9 * * 1-5")
+            intraday) run_job intraday ;;
+            evening)
               run_job market-data
               run_job scan-activity
               run_job market-data "sectors=1"
@@ -134,13 +137,13 @@ jobs:
               run_job fundamentals
               run_job shareholders
               run_job market-data "backfill=all&force=1" ;;  # weekend run needs force; new listings' history for the backtester (quick once done)
-            "23 4 * * 6")
+            saturday)
               run_job evidence
               run_job notify "mode=weekly"
               run_job cleanup
               run_job fundamentals
               run_job shareholders ;;
-            *) echo "No job mapped to schedule: $SCHEDULE"; exit 1 ;;
+            *) echo "No jobs mapped to slot: $SLOT"; exit 1 ;;
           esac
           exit "$failed"
 
@@ -151,7 +154,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          WHAT: ${{ github.event.inputs.job || github.event.schedule }}
+          WHAT: ${{ github.event.inputs.job || github.event.action }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
             echo "Telegram secrets not set; skipping alert"

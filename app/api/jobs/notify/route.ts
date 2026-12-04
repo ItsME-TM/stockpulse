@@ -30,6 +30,8 @@ import { breadthLine } from '@/lib/market/breadth';
 import { loadConnectionInputs } from '@/lib/connections/load';
 import { connectedEventLines, StockEvent } from '@/lib/connections/connections';
 import { loadScreenerRows } from '@/lib/risk/load';
+import { loadWhaleFootprints } from '@/lib/whales/footprints-load';
+import { footprintLine } from '@/lib/whales/footprints';
 
 const ANALYSIS_LOOKBACK_DAYS = 10;
 const MORNING_LOOKBACK_DAYS = 4; // Monday morning still shows Friday's scan
@@ -175,6 +177,19 @@ async function loadWhaleDigest(since: string, today: string): Promise<WhaleDiges
   }
 }
 
+// Evening: unusual trading today in stocks the investors you follow hold, or are tied to. Never fails the digest.
+async function loadFootprintLines(): Promise<string[]> {
+  try {
+    const db = getServiceClient();
+    const owner = await resolveOwner(db);
+    if (!owner) return [];
+    return (await loadWhaleFootprints(db, owner)).map(footprintLine);
+  } catch (error) {
+    console.error('digest whale footprints', error);
+    return [];
+  }
+}
+
 // Evening: anything wrong with the data (failed jobs, stale prices ...). Never fails the digest.
 async function loadHealthProblems(): Promise<string[]> {
   try {
@@ -261,7 +276,7 @@ const handler = createJobRoute('notify', async (request) => {
   const { data: trackedStocks } = trackedIds.size > 0 ? await db.from('stocks').select('id, symbol, sector').in('id', Array.from(trackedIds)) : { data: [] };
   const lookbackDays = isMorning ? MORNING_LOOKBACK_DAYS : EVENING_LOOKBACK_DAYS;
 
-  const [explanations, macroEvents, activity, personal, directorDealings, newResults, whaleDigest, healthProblems, breadth, connected] = await Promise.all([
+  const [explanations, macroEvents, activity, personal, directorDealings, newResults, whaleDigest, healthProblems, breadth, connected, footprints] = await Promise.all([
     isMorning ? Promise.resolve({ holdings: [], watchlist: [] }) : loadExplanations(heldIds, watchedIds, today),
     loadMacroEvents(lookbackDays, (trackedStocks ?? []) as TrackedStockInfo[], heldIds),
     loadActivity(addDays(today, -lookbackDays), trackedIds),
@@ -272,6 +287,7 @@ const handler = createJobRoute('notify', async (request) => {
     isMorning ? Promise.resolve([]) : loadHealthProblems(),
     isMorning ? loadBreadthLine() : Promise.resolve(null),
     isMorning ? Promise.resolve([]) : loadConnectedLines(heldIds, addDays(today, -lookbackDays)),
+    isMorning ? Promise.resolve([]) : loadFootprintLines(),
   ]);
 
   const blocks = buildDigestBlocks({
@@ -288,6 +304,7 @@ const handler = createJobRoute('notify', async (request) => {
     directorDealings,
     newResults: newResults.map((row) => resultsText(row.figures)),
     whaleMoves: whaleDigest.lines,
+    footprints,
     healthProblems,
     breadth,
     connected,

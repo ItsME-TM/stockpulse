@@ -1,6 +1,7 @@
 // Builds the Telegram morning brief / evening digest as plain-language text blocks, then packs them into
 // messages under Telegram's size limit. No database access here, so it is easy to test.
 import { WHALES_NOTE } from '@/lib/whales/alerts';
+import { FOOTPRINT_NOTE } from '@/lib/whales/footprints';
 import { Explanation, scoreSentence } from './explain';
 import { NORMAL_THRESHOLD } from '@/lib/scoring/scores';
 import { RESULTS_NOTE } from '@/lib/fundamentals/results';
@@ -47,6 +48,7 @@ export interface DigestInput {
   newResults?: string[]; // one text per newly read quarterly report of your stocks (lib/fundamentals/results)
   maturities?: string[]; // FDs / T-bills / bonds maturing within a week (lib/wealth)
   whaleMoves?: string[]; // investors you follow: new top-20 list changes and director dealings (lib/whales/alerts)
+  footprints?: string[]; // unusual trading in stocks investors you follow hold, or are tied to (lib/whales/footprints)
   healthProblems?: string[]; // jobs failing, stale prices ... (lib/health); only sent when something is wrong
   breadth?: string | null; // one line: how many stocks rose vs fell, above their averages (lib/market/breadth)
   connected?: string[]; // news at companies tied to your holdings (lib/connections)
@@ -198,6 +200,10 @@ export function buildDigestBlocks(input: DigestInput): string[] {
 
   if (input.whaleMoves && input.whaleMoves.length > 0) {
     blocks.push(['🐋 Investors you follow', ...input.whaleMoves.map((text) => `• ${text}`), WHALES_NOTE].join('\n'));
+  }
+
+  if (input.footprints && input.footprints.length > 0) {
+    blocks.push(['🐾 Whale footprints: unusual trading near investors you follow', ...input.footprints.map((text) => `• ${text}`), FOOTPRINT_NOTE].join('\n'));
   }
 
   if (input.maturities && input.maturities.length > 0) {

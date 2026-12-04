@@ -15,6 +15,9 @@ export interface RiskResult {
   reasons: string[];
 }
 
+// Saved in activity_signals.details.risk_reasons; the whale footprint reads it back.
+export const NO_NEWS_REASON = 'no official announcement or news explains it';
+
 const SMALL_CAP_LKR = 2_000_000_000; // Rs 2 bn
 const MID_CAP_LKR = 10_000_000_000; // Rs 10 bn
 const LOW_LIQUIDITY_LKR = 2_000_000; // Rs 2 mn a day
@@ -55,7 +58,7 @@ export function assessManipulationRisk(input: RiskInput): RiskResult {
 
   if (!input.hasNewsOrDisclosure) {
     points += 2;
-    reasons.push('no official announcement or news explains it');
+    reasons.push(NO_NEWS_REASON);
   }
 
   if (points >= HIGH_RISK_POINTS) return { level: 'high', reasons };

@@ -1,14 +1,19 @@
-// Job (every 15 min while the market is open): live prices from CSE, Telegram alert when a stop, target, trailing stop or big move triggers.
+// Job (every 15 min while the market is open): live prices from CSE, Telegram alert when a stop, target, trailing stop or big move
+// triggers, plus today's important CSE disclosures (your stocks, take-overs, investors you follow).
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { addDays, minutesOfDaySLT, todaySLT } from '@/lib/dates';
-import { fetchTradeSummary } from '@/lib/sources/cse';
+import { fetchAnnouncements, fetchTradeSummary } from '@/lib/sources/cse';
 import { resolveOwner } from '@/lib/db/owner';
 import { loadRules } from '@/lib/rules/load';
 import { loadHoldingPeaks } from '@/lib/rules/technical-load';
 import { sendTelegramMessages, telegramConfigured } from '@/lib/notify/telegram';
-import { alertMessage, currentPlans, findIntradayAlerts, HeldStock, isTradingTime, LivePrice } from '@/lib/alerts/intraday';
+import { alertMessage, currentPlans, findIntradayAlerts, HeldStock, IntradayAlert, isTradingTime, LivePrice } from '@/lib/alerts/intraday';
+import { disclosureAlerts } from '@/lib/alerts/disclosures';
+import { NamedStock } from '@/lib/activity/disclosures';
+import { getTrackedStockIds } from '@/lib/db/tracked';
+import { loadWhaleHoldings, loadWhales } from '@/lib/whales/load';
 
 export const maxDuration = 60;
 
@@ -20,11 +25,15 @@ function numberOrNull(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+async function loadActiveStocks(): Promise<NamedStock[]> {
+  const { data } = await getServiceClient().from('stocks').select('id, symbol, name').eq('is_active', true);
+  return (data ?? []).map((row) => ({ id: Number(row.id), symbol: row.symbol, name: row.name }));
+}
+
 // Live prices keyed by our stock id (CSE's own ids differ, so match on the symbol).
-async function loadLivePrices(): Promise<Map<number, LivePrice>> {
-  const db = getServiceClient();
-  const [trades, { data: stocks }] = await Promise.all([fetchTradeSummary(), db.from('stocks').select('id, symbol').eq('is_active', true)]);
-  const idBySymbol = new Map<string, number>((stocks ?? []).map((stock) => [stock.symbol as string, stock.id as number]));
+async function loadLivePrices(stocks: NamedStock[]): Promise<Map<number, LivePrice>> {
+  const trades = await fetchTradeSummary();
+  const idBySymbol = new Map<string, number>(stocks.map((stock) => [stock.symbol, stock.id]));
   const live = new Map<number, LivePrice>();
   for (const trade of trades) {
     const stockId = idBySymbol.get(trade.symbol);
@@ -59,6 +68,26 @@ async function loadOwnerPlans(owner: string) {
   return { rules, held, planned, peaks };
 }
 
+// Today's CSE announcements worth an alert now. Never fails the job: price alerts still go out.
+async function loadDisclosureAlerts(owner: string, stocks: NamedStock[], today: string): Promise<IntradayAlert[]> {
+  try {
+    const db = getServiceClient();
+    const [announcements, trackedIds, whales] = await Promise.all([fetchAnnouncements(), getTrackedStockIds(), loadWhales(db, owner)]);
+    const whaleStockIds = new Map<number, string>();
+    if (whales.length > 0) {
+      for (const whale of await loadWhaleHoldings(db, whales)) {
+        for (const holding of whale.holdings) {
+          if (holding.inLatestList) whaleStockIds.set(holding.stockId, whale.name);
+        }
+      }
+    }
+    return disclosureAlerts({ announcements, stocks, trackedIds: new Set(trackedIds), whaleStockIds, whales, today });
+  } catch (error) {
+    console.error('intraday disclosures', error);
+    return [];
+  }
+}
+
 // Every 15 minutes during the CSE session: price alerts, journal stops/targets and big moves in your stocks,
 // on live prices. One CSE call per run; each alert is sent once a day. ?force=1 runs outside trading hours too.
 const handler = createJobRoute(
@@ -73,20 +102,23 @@ const handler = createJobRoute(
     if (!owner) return { processed: 0, note: 'no owner (set TELEGRAM_USER_ID)' };
 
     const today = todaySLT();
-    const [live, plans, { data: sent }] = await Promise.all([
-      loadLivePrices(),
+    const stocks = await loadActiveStocks();
+    const [live, plans, disclosures, { data: sent }] = await Promise.all([
+      loadLivePrices(stocks),
       loadOwnerPlans(owner),
+      loadDisclosureAlerts(owner, stocks, today),
       db.from('alerts_sent').select('alert_key').eq('sent_on', today),
     ]);
     const alreadySent = new Set((sent ?? []).map((row) => row.alert_key as string));
-    const fresh = findIntradayAlerts({ ...plans, live }).filter((alert) => !alreadySent.has(alert.key));
-    if (fresh.length === 0) return { processed: 0, note: `${live.size} live prices checked; nothing new` };
+    const fresh = [...findIntradayAlerts({ ...plans, live }), ...disclosures].filter((alert) => !alreadySent.has(alert.key));
+    if (fresh.length === 0) return { processed: 0, note: `${live.size} live prices and ${disclosures.length} disclosure(s) checked; nothing new` };
 
     await sendTelegramMessages([alertMessage(fresh)]);
     const { error } = await db.from('alerts_sent').upsert(fresh.map((alert) => ({ alert_key: alert.key, sent_on: today, message: alert.message })));
     throwIfWriteFailed(error, 'Saving sent alerts');
     await db.from('alerts_sent').delete().lt('sent_on', addDays(today, -KEEP_SENT_DAYS));
-    return { processed: fresh.length, note: `${fresh.length} alert(s) sent` };
+    const disclosureCount = fresh.filter((alert) => alert.key.startsWith('disclosure:')).length;
+    return { processed: fresh.length, note: `${fresh.length} alert(s) sent, ${disclosureCount} of them disclosures` };
   },
   { tradingDayOnly: true },
 );

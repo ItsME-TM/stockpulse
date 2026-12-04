@@ -2,7 +2,7 @@
 import { getServiceClient } from '@/lib/db/server';
 import { DigestActivity } from './digest';
 
-const ACTIVITY_LABELS: Record<string, string> = {
+export const ACTIVITY_LABELS: Record<string, string> = {
   volume_spike: 'Volume spike',
   accumulation: 'Steady buying pattern',
   large_trades: 'Unusually large trades',

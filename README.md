@@ -50,6 +50,9 @@ you can also ask the Telegram bot.
   mapped to the sectors and companies they help or hurt. They feed the signals and are explained on every stock page.
 - **Unusual activity scanner**: volume spikes, steady buying, large trades, breakouts and company disclosures across the whole
   market, with a pump-and-dump risk rating.
+- **Whale footprints**: unusual trading in a stock an investor you follow holds (top-20 lists), or in a company tied to one of
+  theirs (same group, shared directors, shared big owner), noting when no news explains it. Evening digest and Activity page.
+  The CSE does not show who bought: clues to research, not proof.
 - **World prices**: oil, LP gas, coal, gold, wheat, sugar, cotton and the US dollar, in local terms, and what the moves mean
   for your stocks.
 - **Foreign investor flow**: daily foreign buying minus selling for the whole market, plus the market P/E, P/BV and dividend yield.
@@ -118,7 +121,9 @@ you can also ask the Telegram bot.
   portfolio").
 - **Rebalancing**: set a target % per holding; it tells you what to sell and buy to get back to it, with fees and the cash needed.
 - **Live alerts during trading**: every 15 minutes from 09:30 to 14:30, your price alerts, the stop and target prices from your
-  journal, and moves of 5% or more in your stocks, each sent once a day.
+  journal, and moves of 5% or more in your stocks, each sent once a day. Also **today's important CSE disclosures** straight away:
+  anything about your stocks, take-over offers and "CSE asked about unusual trading" anywhere, anything naming an investor you
+  follow, and 5% stake changes or director dealings in stocks they hold (each announcement once).
 - **Record trades where you look**: an *I bought / I sold* form on every stock page (usual fees filled in when left blank) and
   Buy / Sell buttons on each Portfolio row; holdings, performance and the journal update together.
 - **Performance**: your return against the ASPI and T-bills, measured the way funds do it.
@@ -453,8 +458,8 @@ it started this repo's runs 8-10 hours late or not at all.
 | Time (SLT) | What runs | Message |
 |---|---|---|
 | **07:30** | **Morning run**, one job after another: World prices → Dividends, AGMs & director dealings → Scrape news → Link news → Summarize (overnight news) → Market brief, pre-open ("what to expect today") → **Notify (morning)**: brief, economy events, activity, new results, director dealings, dividends/AGMs this week | 📩 Morning digest (about 07:45) |
-| 09:35-14:35 | **Live check every 15 minutes**: price alerts, journal stops/targets, trailing stops, moves of 5%+ in your stocks (one CSE request each) | 📩 Only when something triggers |
-| **15:15** | **Evening run**, one job after another: Market data (prices, indices, foreign flow) → Scan activity → Sync sectors → TradingView ratios → Stock stats → Scrape / link / summarize today's news → Analyze stocks (Buy / Hold / Sell) → Market brief (post-close) → Evaluate past signals → **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results + news at companies tied to your holdings + app health problems (if any) → then Read reports, Top-20 shareholder lists (Whales), new listings' history | 📩 Evening digest (usually 15:45-16:30) |
+| 09:35-14:35 | **Live check every 15 minutes**: price alerts, journal stops/targets, trailing stops, moves of 5%+ in your stocks, today's important CSE disclosures (three CSE requests each) | 📩 Only when something triggers |
+| **15:15** | **Evening run**, one job after another: Market data (prices, indices, foreign flow) → Scan activity → Sync sectors → TradingView ratios → Stock stats → Scrape / link / summarize today's news → Analyze stocks (Buy / Hold / Sell) → Market brief (post-close) → Evaluate past signals → **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results + news at companies tied to your holdings + whale footprints + app health problems (if any) → then Read reports, Top-20 shareholder lists (Whales), new listings' history | 📩 Evening digest (usually 15:45-16:30) |
 
 The CSE trades 09:30 to 14:30, so the morning digest arrives before the open and the evening one after the close.
 
@@ -521,7 +526,7 @@ curl -H "x-cron-secret: $CRON_SECRET" "https://your-app.vercel.app/api/jobs/mark
 | `/world` | World prices (energy, metals, food, the dollar) in US dollars and local terms, which sectors they help or hurt, and what they mean for each of your stocks |
 | `/screener` | Every CSE stock with key numbers; search, sector/board/size filters, max P/E, max P/BV, min ROE, min dividend yield, profitable only, only my portfolio, show all securities; presets; glossary |
 | `/news` | All collected news with summaries; filter by stock, sentiment, impact, source and number of days |
-| `/activity` | **Director dealings** (30 days), unusual trading and company disclosures, for your stocks or the whole market, with pump-and-dump risk |
+| `/activity` | **Whale footprints**, **Director dealings** (30 days), unusual trading and company disclosures, for your stocks or the whole market, with pump-and-dump risk |
 | `/whales` | **Whales**: investors you follow (add with their name variants), their holdings in the top-20 lists, change vs the list before, value now, latest moves feed, *Did following them pay off?* |
 | `/ideas` | **Ideas worth researching** (cards with reasons, cautions, evidence, pre-trade and compare links) and **What happened next** evidence table |
 | `/wealth` | Net worth, shares vs safer money with a target, holdings outside shares (add/remove), maturing soon |

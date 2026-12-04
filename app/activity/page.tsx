@@ -6,6 +6,8 @@ import { addDays, todaySLT } from '@/lib/dates';
 import { loadDealings } from '@/lib/directors/load';
 import { isMeaningful, summariseByStock } from '@/lib/directors/dealings';
 import { MarketDealingsCard } from '@/components/DirectorDealingsCard';
+import { loadWhaleFootprints } from '@/lib/whales/footprints-load';
+import { Footprint, FOOTPRINT_NOTE } from '@/lib/whales/footprints';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Unusual activity' };
@@ -47,6 +49,43 @@ interface ActivityRow {
   stocks: { symbol: string; name: string; sector: string | null } | { symbol: string; name: string; sector: string | null }[] | null;
 }
 
+// Never breaks the page: footprints need the Whales and Connections data, which may still be filling in.
+async function loadFootprintsSafely(client: Parameters<typeof loadWhaleFootprints>[0]): Promise<Footprint[]> {
+  try {
+    return await loadWhaleFootprints(client);
+  } catch (error) {
+    console.error('activity whale footprints', error);
+    return [];
+  }
+}
+
+function FootprintsCard({ footprints }: { footprints: Footprint[] }) {
+  if (footprints.length === 0) return null;
+  return (
+    <section className="card space-y-3">
+      <div>
+        <h2 className="font-semibold">🐾 Whale footprints</h2>
+        <p className="mt-1 text-xs muted">
+          Unusual trading on the latest scan day in stocks the investors you follow hold, or in companies tied to theirs (same group, shared
+          directors, shared big owner). {FOOTPRINT_NOTE}
+        </p>
+      </div>
+      <ul className="space-y-2 text-sm">
+        {footprints.map((footprint) => (
+          <li key={footprint.stockId}>
+            <Link href={`/stocks/${encodeURIComponent(footprint.symbol)}`} className="font-semibold">
+              {footprint.symbol.split('.')[0]}
+            </Link>
+            <span className="ml-2 text-xs muted">{footprint.labels.join(' + ')}</span>
+            {footprint.noNews && <span className="ml-2 rounded px-2 py-0.5 text-xs font-medium tone-warn">no news explains it</span>}
+            <p className="text-xs muted">{footprint.ties.join(' · ')}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function filterLink(scope: string, kind: string) {
   return `/activity?scope=${scope}&kind=${kind}`;
 }
@@ -57,7 +96,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const kind = KINDS.some((option) => option.key === params.kind) ? (params.kind as string) : 'all';
   const { client } = await getCurrentUser();
 
-  const [{ data: signals }, { data: holdings }, { data: watchlist }, dealings] = await Promise.all([
+  const [{ data: signals }, { data: holdings }, { data: watchlist }, dealings, footprints] = await Promise.all([
     client
       .from('activity_signals')
       .select('stock_id, trade_date, signal_type, severity, risk_level, details, stocks(symbol, name, sector)')
@@ -68,6 +107,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     client.from('holdings').select('stock_id'),
     client.from('watchlist').select('stock_id'),
     loadDealings(client, { since: addDays(todaySLT(), -DEALINGS_DAYS) }),
+    loadFootprintsSafely(client),
   ]);
   const trackedIds = new Set<number>([...(holdings ?? []), ...(watchlist ?? [])].map((row) => row.stock_id));
 
@@ -113,6 +153,8 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
           </Link>
         ))}
       </div>
+
+      {kind !== 'disclosure' && <FootprintsCard footprints={footprints} />}
 
       {showDealings && <MarketDealingsCard summaries={dealingSummaries} days={DEALINGS_DAYS} trackedIds={trackedIds} />}
 

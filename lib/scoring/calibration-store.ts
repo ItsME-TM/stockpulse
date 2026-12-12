@@ -2,7 +2,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { buildCalibration, Calibration, CalibrationSample, DEFAULT_NUDGE, DEFAULT_WEIGHTS, NudgeCalibration } from './calibration';
-import { excessReturn, gradeSignal, withAllParts } from './scores';
+import { excessReturn, gradeSignal, holdBandPct, withAllParts } from './scores';
 
 const CALIBRATION_ID = 1;
 const PAGE_SIZE = 1000;
@@ -22,7 +22,7 @@ async function loadSamples(db: SupabaseClient): Promise<CalibrationSample[]> {
     const { data } = await db
       .from('prediction_outcomes')
       .select(
-        'analysis_id, ret_5d, aspi_ret_5d, stock_analysis!inner(signal, confidence, model, quant_score, final_score, technical:inputs_snapshot->computed_scores->technical_score, news:inputs_snapshot->computed_scores->news_score, mood:inputs_snapshot->computed_scores->market_mood, facts:inputs_snapshot->computed_scores->facts_score, raw_confidence:inputs_snapshot->computed_scores->raw_confidence, llm_adjustment:inputs_snapshot->computed_scores->llm_adjustment)',
+        'analysis_id, ret_5d, aspi_ret_5d, stock_analysis!inner(signal, confidence, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close, model, quant_score, final_score, technical:inputs_snapshot->computed_scores->technical_score, news:inputs_snapshot->computed_scores->news_score, mood:inputs_snapshot->computed_scores->market_mood, facts:inputs_snapshot->computed_scores->facts_score, raw_confidence:inputs_snapshot->computed_scores->raw_confidence, llm_adjustment:inputs_snapshot->computed_scores->llm_adjustment)',
       )
       .not('ret_5d', 'is', null)
       .order('analysis_id')
@@ -33,10 +33,11 @@ async function loadSamples(db: SupabaseClient): Promise<CalibrationSample[]> {
       const aspi5 = numberOrNull(row.aspi_ret_5d);
       const quant = numberOrNull(analysis?.quant_score);
       const final = numberOrNull(analysis?.final_score);
+      const holdBand = holdBandPct(numberOrNull(analysis?.atr), numberOrNull(analysis?.close), 5);
       samples.push({
         // Calibrate the raw confidence (before any earlier adjustment), so adjustments do not stack up.
         confidence: numberOrNull(analysis?.raw_confidence) ?? numberOrNull(analysis?.confidence),
-        hit5d: analysis?.signal ? gradeSignal(analysis.signal, ret5, aspi5) : null,
+        hit5d: analysis?.signal ? gradeSignal(analysis.signal, ret5, aspi5, holdBand) : null,
         return5dPct: excessReturn(ret5, aspi5),
         technical: numberOrNull(analysis?.technical),
         news: numberOrNull(analysis?.news),
@@ -46,6 +47,7 @@ async function loadSamples(db: SupabaseClient): Promise<CalibrationSample[]> {
         // The nudge the LLM asked for; older rows only have final - formula (they were applied at full size).
         llmAdjustment: numberOrNull(analysis?.llm_adjustment) ?? (quant !== null && final !== null ? final - quant : null),
         model: analysis?.model ?? null,
+        holdBand,
       });
     }
     if ((data ?? []).length < PAGE_SIZE) break;

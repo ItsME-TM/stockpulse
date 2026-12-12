@@ -33,9 +33,10 @@ describe('newsScore', () => {
 });
 
 describe('quant and final score', () => {
-  it('uses the 45/35/20 mix', () => {
-    expect(quantScore(100, 1, 1)).toBe(100);
-    expect(quantScore(40, 0, 0)).toBeCloseTo(18);
+  it('uses the 40/30/15/15 mix', () => {
+    expect(quantScore(100, 1, 1, undefined, 1)).toBe(100);
+    expect(quantScore(100, 1, 1)).toBeCloseTo(85); // no company facts
+    expect(quantScore(40, 0, 0)).toBeCloseTo(16);
   });
 
   it('bounds the LLM adjustment to +-15 and the total to +-100', () => {

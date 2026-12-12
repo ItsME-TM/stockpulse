@@ -1,13 +1,11 @@
 // Turns a stored stock_analysis row into plain sentences: what the signal is, how the score was built,
 // what the confidence % means, and why. Used by the Telegram digest and the stock page.
-import {
-  MARKET_WEIGHT,
-  NEWS_WEIGHT,
-  NORMAL_THRESHOLD,
-  STRONG_THRESHOLD,
-  TECHNICAL_WEIGHT,
-  THIN_COVERAGE_ARTICLES,
-} from '@/lib/scoring/scores';
+import { NORMAL_THRESHOLD, STRONG_THRESHOLD, THIN_COVERAGE_ARTICLES } from '@/lib/scoring/scores';
+
+// Analyses saved before the self-calibration stored its weights used these fixed ones.
+const OLD_TECHNICAL_WEIGHT = 0.45;
+const OLD_NEWS_WEIGHT = 0.35;
+const OLD_MARKET_WEIGHT = 0.2;
 
 export interface AnalysisForExplain {
   symbol: string;
@@ -120,22 +118,25 @@ export function confidenceDescription(confidence: number | null, articlesIn14Day
   return line;
 }
 
-// The score is technical (chart) + news + market mood, then a small AI correction. Same maths as lib/scoring/scores.ts.
+// The score is technical (chart) + news + market mood + company facts, then a small AI correction. Same maths as lib/scoring/scores.ts.
 export function scoreParts(snapshot: any, finalScore: number, quantScore: number): ScorePart[] {
   const scores = snapshot?.computed_scores ?? {};
   const technical = toNumber(scores.technical_score) ?? 0;
   const news = toNumber(scores.news_score) ?? 0;
   const mood = toNumber(scores.market_mood) ?? 0;
-  // The weights used that day (tuned by the self-calibration); older analyses used the defaults.
+  const facts = toNumber(scores.facts_score);
+  // The weights used that day (tuned by the self-calibration); older analyses used the old three-part defaults.
   const weights = scores.weights ?? {};
-  const technicalWeight = toNumber(weights.technical) ?? TECHNICAL_WEIGHT;
-  const newsWeight = toNumber(weights.news) ?? NEWS_WEIGHT;
-  const marketWeight = toNumber(weights.market) ?? MARKET_WEIGHT;
+  const technicalWeight = toNumber(weights.technical) ?? OLD_TECHNICAL_WEIGHT;
+  const newsWeight = toNumber(weights.news) ?? OLD_NEWS_WEIGHT;
+  const marketWeight = toNumber(weights.market) ?? OLD_MARKET_WEIGHT;
+  const factsWeight = toNumber(weights.facts) ?? 0;
   const parts: ScorePart[] = [
     { label: 'chart trend', points: Math.round(technicalWeight * technical) },
     { label: 'company news', points: Math.round(newsWeight * news * 100) },
     { label: 'market mood', points: Math.round(marketWeight * mood * 100) },
   ];
+  if (facts !== null && factsWeight > 0) parts.push({ label: 'company facts', points: Math.round(factsWeight * facts * 100) });
   const aiAdjustment = Math.round(finalScore - quantScore);
   if (aiAdjustment !== 0) parts.push({ label: 'AI review', points: aiAdjustment });
   return parts;

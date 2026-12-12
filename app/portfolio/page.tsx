@@ -11,6 +11,8 @@ import { DividendIncomeCard } from '@/components/DividendIncomeCard';
 import { loadIncomePlan } from '@/lib/events/income-load';
 import { AllocationChart } from '@/components/AllocationChart';
 import { buildAllocation } from '@/lib/portfolio/allocation';
+import { receivedByMonth, receivedSince } from '@/lib/events/received';
+import { todaySLT } from '@/lib/dates';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Portfolio' };
@@ -19,12 +21,14 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const { error, imported, saved } = await searchParams;
   const { client } = await getCurrentUser();
 
-  const [{ data: holdings }, { data: watchlist }, calendar, incomePlan] = await Promise.all([
+  const [{ data: holdings }, { data: watchlist }, calendar, incomePlan, { data: dividendRows }] = await Promise.all([
     client.from('holdings').select('id, stock_id, quantity, avg_cost, bought_on, target_pct, stocks(symbol, name, sector)'),
     client.from('watchlist').select('stock_id, stocks(symbol, name)'),
     loadCalendar(client),
     loadIncomePlan(client),
+    client.from('transactions').select('trade_date, amount').eq('kind', 'dividend').gte('trade_date', receivedSince(todaySLT())),
   ]);
+  const received = receivedByMonth((dividendRows ?? []).map((row) => ({ trade_date: row.trade_date, amount: row.amount === null ? null : Number(row.amount) })), todaySLT());
   const closes = await getLastCloses(client, (holdings ?? []).map((holding) => holding.stock_id));
 
   let totalValue = 0;
@@ -115,7 +119,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
       <AllocationChart allocation={allocation} />
 
       <ComingUpCard calendar={calendar} />
-      {(holdings ?? []).length > 0 && <DividendIncomeCard plan={incomePlan} />}
+      {(holdings ?? []).length > 0 && <DividendIncomeCard plan={incomePlan} received={received} />}
 
       <section className="grid gap-4 md:grid-cols-2">
         <form action={addHolding} className="card space-y-2">

@@ -33,6 +33,19 @@ export interface MarketBreadth {
   turnoverVsAveragePct: number | null;
   aspiChangePct: number | null;
   verdict: string;
+  history: BreadthDay[]; // the last HISTORY_DAYS trading days, oldest first, for the chart
+}
+
+export const HISTORY_DAYS = 120;
+const HISTORY_AVERAGE_DAYS = 50;
+
+export interface BreadthDay {
+  date: string;
+  rising: number;
+  falling: number;
+  advanceDecline: number; // running total of (rising - falling) over the shown days
+  above50Pct: number | null; // share of stocks above their 50-day average
+  aspi: number | null;
 }
 
 export interface BreadthInput {
@@ -155,7 +168,54 @@ export function marketBreadth(input: BreadthInput): MarketBreadth | null {
     turnoverVsAveragePct: turnover.vsAveragePct,
     aspiChangePct,
     verdict: verdictFor(rising, falling, aspiChangePct, above200),
+    history: breadthHistory(input.stocks, input.aspi),
   };
+}
+
+// Day by day: how many stocks rose and fell, the running advance-decline line, and the share above the 50-day average.
+// One pass over each stock with a rolling sum, so 300 stocks x 400 days stays quick.
+export function breadthHistory(stocks: StockSeries[], aspi: [string, number][], days = HISTORY_DAYS): BreadthDay[] {
+  const byDate = new Map<string, { rising: number; falling: number; above: number; counted: number }>();
+  const entry = (date: string) => {
+    let found = byDate.get(date);
+    if (!found) {
+      found = { rising: 0, falling: 0, above: 0, counted: 0 };
+      byDate.set(date, found);
+    }
+    return found;
+  };
+  for (const stock of stocks) {
+    let rollingSum = 0;
+    stock.points.forEach(([date, close, volume], index) => {
+      rollingSum += close;
+      if (index >= HISTORY_AVERAGE_DAYS) rollingSum -= stock.points[index - HISTORY_AVERAGE_DAYS][1];
+      const day = entry(date);
+      if (index > 0 && volume > 0) {
+        const previous = stock.points[index - 1][1];
+        if (close > previous) day.rising += 1;
+        else if (close < previous) day.falling += 1;
+      }
+      if (index >= HISTORY_AVERAGE_DAYS - 1) {
+        day.counted += 1;
+        if (close > rollingSum / HISTORY_AVERAGE_DAYS) day.above += 1;
+      }
+    });
+  }
+  const aspiByDate = new Map(aspi);
+  const dates = Array.from(byDate.keys()).sort().slice(-days);
+  let running = 0;
+  return dates.map((date) => {
+    const day = byDate.get(date)!;
+    running += day.rising - day.falling;
+    return {
+      date,
+      rising: day.rising,
+      falling: day.falling,
+      advanceDecline: running,
+      above50Pct: percent(day.above, day.counted),
+      aspi: aspiByDate.get(date) ?? null,
+    };
+  });
 }
 
 function signedPct(value: number): string {

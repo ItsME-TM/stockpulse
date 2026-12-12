@@ -10,6 +10,10 @@ import { NewsItem } from '@/components/NewsItem';
 import { TechnicalChart } from '@/components/TechnicalChart';
 import { AccuracyChart } from '@/components/AccuracyChart';
 import { technicalSeries } from '@/lib/indicators/series';
+import { QuarterlyResultsChart } from '@/components/QuarterlyResultsChart';
+import { quarterlyResults } from '@/lib/fundamentals/quarters';
+import { HolderHistoryChart } from '@/components/HolderHistoryChart';
+import { holderHistory } from '@/lib/whales/history';
 import { groupBy, OutcomeRow } from '@/lib/scoring/accuracy';
 import { SignalBadge } from '@/components/SignalBadge';
 import { explainAnalysis, scoreSentence } from '@/lib/notify/explain';
@@ -107,6 +111,17 @@ export default async function StockDetailPage({
     loadDealings(client, { since: addDays(todaySLT(), -DEALINGS_DAYS), stockIds: [stock.id] }),
     loadLatestResults(client, [stock.id]),
   ]);
+  // Charts: the last three years of reports (single quarters are worked out from them) and every top-20 list.
+  const historyLoad = Promise.all([
+    client
+      .from('financial_reports')
+      .select('period_end, months, revenue_cumulative, revenue_cumulative_prior, profit_cumulative, profit_cumulative_prior')
+      .eq('stock_id', stock.id)
+      .in('status', ['ok', 'manual'])
+      .order('period_end', { ascending: false })
+      .limit(16),
+    client.from('shareholder_snapshots').select('as_of, holder_key, holder_name, pct').eq('stock_id', stock.id).lte('rank', 20).order('as_of'),
+  ]);
   const holdersLoad = Promise.all([
     loadOwnership(client, [stock.id]),
     loadWhales(client),
@@ -153,6 +168,9 @@ export default async function StockDetailPage({
 
   // Key numbers: this stock's screener row, sector medians, and the report the numbers came from.
   const [screenerSources, { data: reportRows }, { data: statsRow }, dealings, latestResults] = await keyNumbersLoad;
+  const [{ data: quarterReports }, { data: snapshotRows }] = await historyLoad;
+  const quarters = quarterlyResults((quarterReports ?? []).reverse());
+  const holdersOverTime = holderHistory(snapshotRows ?? []);
   const dealingSummary = summariseByStock(dealings)[0] ?? null;
   const { data: settings } = await settingsLoad;
   const [connectionInputs, { data: profile }] = await connectionsLoad;
@@ -433,6 +451,8 @@ export default async function StockDetailPage({
 
       {latestResults[0] && <ResultsCard results={latestResults[0]} />}
 
+      <QuarterlyResultsChart quarters={quarters} />
+
       {quality && <QualityCard report={quality} />}
 
       <ShareActionsCard
@@ -451,6 +471,8 @@ export default async function StockDetailPage({
       <DirectorDealingsCard dealings={dealings} summary={dealingSummary} days={DEALINGS_DAYS} />
 
       <BigHoldersCard ownership={ownership} summary={ownershipSummary} followedKeys={followedKeys} groupLine={groupLine} />
+
+      <HolderHistoryChart history={holdersOverTime} />
 
       <ConnectionsCard symbol={stock.symbol} name={stock.name} groups={connections} businessSummary={profile?.business_summary ?? null} />
 

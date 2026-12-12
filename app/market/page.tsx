@@ -18,7 +18,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Market' };
 
 const BRIEF_HISTORY_DAYS = 14;
-const FLOW_DAYS_SHOWN = 20;
+const FLOW_DAYS_SHOWN = 90;
 const MOVERS_COUNT = 8;
 
 interface Mover {
@@ -68,6 +68,11 @@ export default async function MarketPage() {
     loadMarketValuation(client),
     loadBreadth(),
   ]);
+  // ASPI over the same days as the foreign flow chart, for context under it.
+  const oldestFlowDay = (marketDays ?? []).at(-1)?.trade_date ?? null;
+  const { data: aspiRows } = oldestFlowDay
+    ? await client.from('index_daily').select('trade_date, value').eq('index_code', 'ASPI').gte('trade_date', oldestFlowDay).order('trade_date')
+    : { data: [] as { trade_date: string; value: number }[] };
 
   // Which sectors recent economy events help or hurt (strongest first, neutral ones hidden).
   const sectorExposures = Object.values(SECTOR)
@@ -129,7 +134,7 @@ export default async function MarketPage() {
 
       <MarketValueCard valuation={valuation} />
 
-      <ForeignFlowCard days={(marketDays ?? []) as MarketDayRow[]} />
+      <ForeignFlowCard days={(marketDays ?? []) as MarketDayRow[]} aspi={(aspiRows ?? []).map((row) => [row.trade_date, Number(row.value)] as [string, number])} />
 
       <SectorHeatmap moves={sectorHeat.moves} asOf={sectorHeat.asOf} />
 

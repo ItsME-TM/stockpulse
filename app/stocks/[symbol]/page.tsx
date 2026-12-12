@@ -14,7 +14,7 @@ import { QuarterlyResultsChart } from '@/components/QuarterlyResultsChart';
 import { quarterlyResults } from '@/lib/fundamentals/quarters';
 import { HolderHistoryChart } from '@/components/HolderHistoryChart';
 import { holderHistory } from '@/lib/whales/history';
-import { groupBy, OutcomeRow } from '@/lib/scoring/accuracy';
+import { gradeVsMarket, groupBy, OutcomeRow } from '@/lib/scoring/accuracy';
 import { SignalBadge } from '@/components/SignalBadge';
 import { explainAnalysis, scoreSentence } from '@/lib/notify/explain';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
@@ -230,9 +230,7 @@ export default async function StockDetailPage({
     : null;
   const exposure = stockExposure(stock.symbol, stock.sector, macroEvents);
 
-  const scored = (outcomes ?? []).filter((row) => row.hit_5d !== null);
-  const hits = scored.filter((row) => row.hit_5d).length;
-  // This stock's past signals, grouped by signal, for the accuracy chart.
+  // This stock's past signals, graded against the ASPI, grouped by signal for the accuracy chart.
   const outcomeRows: OutcomeRow[] = (outcomes ?? []).map((row: any) => {
     const analysis = Array.isArray(row.stock_analysis) ? row.stock_analysis[0] : row.stock_analysis;
     return {
@@ -246,7 +244,9 @@ export default async function StockDetailPage({
       hit_5d: row.hit_5d,
       hit_20d: row.hit_20d,
     };
-  });
+  }).map(gradeVsMarket);
+  const scored = outcomeRows.filter((row) => row.hit_5d !== null);
+  const hits = scored.filter((row) => row.hit_5d).length;
   const accuracyBySignal = groupBy(
     outcomeRows.filter((row) => row.hit_5d !== null || row.hit_20d !== null),
     (row) => row.signal,
@@ -479,7 +479,7 @@ export default async function StockDetailPage({
       <section className="card">
         <h2 className="mb-2 font-semibold">Signal history</h2>
         <p className="mb-2 text-xs muted">
-          Accuracy for this stock: {scored.length > 0 ? `${hits}/${scored.length} signals right after 5 days` : 'not enough scored signals yet'}
+          Accuracy for this stock: {scored.length > 0 ? `${hits}/${scored.length} signals right after 5 days (vs the ASPI)` : 'not enough scored signals yet'}
         </p>
         <div className="table-scroll">
           <table className="w-full">

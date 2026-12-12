@@ -1,0 +1,254 @@
+'use client';
+
+// Stock page chart: price with SMA20 / SMA50 and Bollinger bands, signal dots, volume bars and RSI(14) underneath.
+// Three panels on one date axis, each with its own scale (never two scales on one panel), and one crosshair across all three.
+import { useState } from 'react';
+import type { TechnicalPoint } from '@/lib/indicators/series';
+import { useElementWidth } from './useElementWidth';
+
+interface SignalMarker {
+  date: string;
+  signal: string;
+}
+
+// Categorical slots 1-3 of the dataviz palette, checked on the dark card (#111724): lightness band, colour-blind
+// separation and contrast all pass. The averages are also dashed, so they differ from the price by more than colour.
+const PRICE_COLOR = '#338ced';
+const SMA20_COLOR = '#e76624';
+const SMA50_COLOR = '#00a888';
+const BAND_FILL = 'rgb(143 153 170 / 0.12)'; // --muted, faint: the band is context, not a series
+const VOLUME_COLOR = '#4a5568';
+const RSI_COLOR = '#9887ef';
+const MARKER_COLORS: Record<string, string> = {
+  STRONG_BUY: '#2f6fe6',
+  BUY: '#5b9dff',
+  HOLD: '#6b7689',
+  SELL: '#f59e4b',
+  STRONG_SELL: '#c2530f',
+};
+const SIGNAL_LABELS: Record<string, string> = {
+  STRONG_BUY: 'Strong buy',
+  BUY: 'Buy',
+  HOLD: 'Hold',
+  SELL: 'Sell',
+  STRONG_SELL: 'Strong sell',
+};
+
+const DEFAULT_WIDTH = 640;
+const NARROW_WIDTH = 480;
+const PAD_LEFT = 8;
+const PAD_RIGHT = 48; // room for the axis numbers on the right
+const PANEL_GAP = 10;
+
+function fmt(value: number | null, digits = 2): string {
+  if (value === null) return '-';
+  return value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+function fmtVolume(value: number | null): string {
+  if (value === null) return '-';
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(0)}k`;
+  return String(Math.round(value));
+}
+
+function polyline(values: (number | null)[], xFor: (index: number) => number, yFor: (value: number) => number): string {
+  return values
+    .map((value, index) => (value === null ? null : `${xFor(index).toFixed(1)},${yFor(value).toFixed(1)}`))
+    .filter(Boolean)
+    .join(' ');
+}
+
+export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoint[]; markers?: SignalMarker[] }) {
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const { ref: frameRef, width } = useElementWidth<HTMLDivElement>(DEFAULT_WIDTH);
+  if (points.length < 2) return <p className="text-sm muted">Not enough price history yet.</p>;
+
+  const narrow = width < NARROW_WIDTH;
+  const priceHeight = narrow ? 180 : 220;
+  const volumeHeight = narrow ? 40 : 52;
+  const rsiHeight = narrow ? 56 : 72;
+  const priceTop = 6;
+  const volumeTop = priceTop + priceHeight + PANEL_GAP;
+  const rsiTop = volumeTop + volumeHeight + PANEL_GAP;
+  const height = rsiTop + rsiHeight + 4;
+
+  const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
+  const step = plotWidth / (points.length - 1);
+  const xFor = (index: number) => PAD_LEFT + index * step;
+
+  // Price panel: scale covers the price, both averages and the bands, so nothing runs off the top.
+  const priceValues = points.flatMap((point) => [point.close, point.sma20, point.sma50, point.bbUpper, point.bbLower]).filter((value): value is number => value !== null);
+  const priceLow = Math.min(...priceValues);
+  const priceHigh = Math.max(...priceValues);
+  const priceRange = priceHigh - priceLow || 1;
+  const yPrice = (value: number) => priceTop + priceHeight - ((value - priceLow) / priceRange) * priceHeight;
+
+  const volumes = points.map((point) => point.volume ?? 0);
+  const volumeMax = Math.max(...volumes) || 1;
+  const yVolume = (value: number) => volumeTop + volumeHeight - (value / volumeMax) * volumeHeight;
+  const barWidth = Math.max(1, Math.min(8, step - 2)); // 2px gap between bars where there is room
+
+  const yRsi = (value: number) => rsiTop + rsiHeight - (value / 100) * rsiHeight;
+  const hasRsi = points.some((point) => point.rsi14 !== null);
+
+  // Band: upper edge left to right, lower edge back, closed.
+  const bandIndexes = points.map((point, index) => (point.bbUpper !== null && point.bbLower !== null ? index : -1)).filter((index) => index >= 0);
+  const bandPath =
+    bandIndexes.length > 1
+      ? [
+          ...bandIndexes.map((index) => `${xFor(index).toFixed(1)},${yPrice(points[index].bbUpper as number).toFixed(1)}`),
+          ...[...bandIndexes].reverse().map((index) => `${xFor(index).toFixed(1)},${yPrice(points[index].bbLower as number).toFixed(1)}`),
+        ].join(' ')
+      : null;
+
+  const indexByDate = new Map(points.map((point, index) => [point.date, index]));
+  const priceTicks = [priceLow, priceLow + priceRange / 2, priceHigh];
+
+  function onMove(event: React.PointerEvent<SVGRectElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const ratio = (event.clientX - box.left) / box.width;
+    setHoverIndex(Math.max(0, Math.min(points.length - 1, Math.round(ratio * (points.length - 1)))));
+  }
+
+  const hovered = hoverIndex === null ? null : points[hoverIndex];
+  const hoveredSignal = hovered ? markers.find((marker) => marker.date === hovered.date) : undefined;
+  const last = points[points.length - 1];
+  const legend = [
+    { label: 'Price', color: PRICE_COLOR, dash: undefined },
+    { label: 'SMA20', color: SMA20_COLOR, dash: '5 3' },
+    { label: 'SMA50', color: SMA50_COLOR, dash: '2 3' },
+  ];
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" aria-label="Legend">
+        {legend.map((item) => (
+          <span key={item.label} className="flex items-center gap-1.5">
+            <svg width="18" height="6" aria-hidden="true">
+              <line x1="0" y1="3" x2="18" y2="3" stroke={item.color} strokeWidth="2" strokeDasharray={item.dash} />
+            </svg>
+            {item.label}
+          </span>
+        ))}
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block h-2.5 w-4 rounded-sm" style={{ background: 'rgb(143 153 170 / 0.25)' }} aria-hidden="true" />
+          Bollinger bands
+        </span>
+        {markers.length > 0 && (
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: MARKER_COLORS.BUY }} aria-hidden="true" />
+            Signal days
+          </span>
+        )}
+      </div>
+      <div ref={frameRef} className="relative">
+        <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block" role="img" aria-label="Price with moving averages, Bollinger bands, volume and RSI">
+          {/* Price panel */}
+          {priceTicks.map((value) => (
+            <g key={value}>
+              <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={yPrice(value)} y2={yPrice(value)} stroke="var(--line)" strokeWidth="1" />
+              <text x={width - PAD_RIGHT + 6} y={yPrice(value) + 3} fontSize="10" fill="var(--muted)">
+                {fmt(value)}
+              </text>
+            </g>
+          ))}
+          {bandPath && <polygon points={bandPath} fill={BAND_FILL} />}
+          <polyline points={polyline(points.map((point) => point.sma50), xFor, yPrice)} fill="none" stroke={SMA50_COLOR} strokeWidth="1.5" strokeDasharray="2 3" />
+          <polyline points={polyline(points.map((point) => point.sma20), xFor, yPrice)} fill="none" stroke={SMA20_COLOR} strokeWidth="1.5" strokeDasharray="5 3" />
+          <polyline className="chart-line" pathLength={1} points={polyline(points.map((point) => point.close), xFor, yPrice)} fill="none" stroke={PRICE_COLOR} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          {markers.map((marker) => {
+            const index = indexByDate.get(marker.date);
+            if (index === undefined) return null;
+            return (
+              <circle key={marker.date} className="chart-marker" cx={xFor(index)} cy={yPrice(points[index].close)} r={4.5} fill={MARKER_COLORS[marker.signal] ?? '#6b7689'} stroke="var(--card)" strokeWidth={2}>
+                <title>{`${marker.date}: ${SIGNAL_LABELS[marker.signal] ?? marker.signal}`}</title>
+              </circle>
+            );
+          })}
+
+          {/* Volume panel */}
+          <text x={width - PAD_RIGHT + 6} y={volumeTop + 9} fontSize="10" fill="var(--muted)">
+            Vol
+          </text>
+          {points.map((point, index) =>
+            point.volume ? (
+              <rect
+                key={point.date}
+                x={xFor(index) - barWidth / 2}
+                y={yVolume(point.volume)}
+                width={barWidth}
+                height={Math.max(1, volumeTop + volumeHeight - yVolume(point.volume))}
+                rx={Math.min(2, barWidth / 2)}
+                fill={hoverIndex === index ? 'var(--muted)' : VOLUME_COLOR}
+              />
+            ) : null,
+          )}
+          <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={volumeTop + volumeHeight} y2={volumeTop + volumeHeight} stroke="var(--line)" strokeWidth="1" />
+
+          {/* RSI panel: 70 = overbought, 30 = oversold */}
+          {hasRsi && (
+            <g>
+              <rect x={PAD_LEFT} y={yRsi(70)} width={plotWidth} height={yRsi(30) - yRsi(70)} fill="rgb(143 153 170 / 0.06)" />
+              {[30, 70].map((level) => (
+                <g key={level}>
+                  <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={yRsi(level)} y2={yRsi(level)} stroke="var(--line)" strokeWidth="1" strokeDasharray="3 3" />
+                  <text x={width - PAD_RIGHT + 6} y={yRsi(level) + 3} fontSize="10" fill="var(--muted)">
+                    {level}
+                  </text>
+                </g>
+              ))}
+              <text x={width - PAD_RIGHT + 6} y={rsiTop + 9} fontSize="10" fill="var(--muted)">
+                RSI
+              </text>
+              <polyline points={polyline(points.map((point) => point.rsi14), xFor, yRsi)} fill="none" stroke={RSI_COLOR} strokeWidth="1.5" strokeLinejoin="round" />
+            </g>
+          )}
+
+          {/* Crosshair across all panels */}
+          {hovered && hoverIndex !== null && (
+            <g>
+              <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={priceTop} y2={height - 4} stroke="var(--muted)" strokeWidth="1" />
+              <circle cx={xFor(hoverIndex)} cy={yPrice(hovered.close)} r="4" fill={PRICE_COLOR} stroke="var(--card)" strokeWidth="2" />
+              {hovered.rsi14 !== null && <circle cx={xFor(hoverIndex)} cy={yRsi(hovered.rsi14)} r="3.5" fill={RSI_COLOR} stroke="var(--card)" strokeWidth="2" />}
+            </g>
+          )}
+          <rect
+            x={PAD_LEFT}
+            y={0}
+            width={plotWidth}
+            height={height}
+            fill="transparent"
+            style={{ touchAction: 'pan-y' }}
+            onPointerDown={onMove}
+            onPointerMove={onMove}
+            onPointerLeave={() => setHoverIndex(null)}
+          />
+        </svg>
+        {hovered && (
+          <div
+            className="card pointer-events-none absolute top-2 space-y-0.5 p-2 text-xs shadow-md"
+            // Keep the box on the side away from the pointer so it never covers what you are reading.
+            style={hoverIndex !== null && xFor(hoverIndex) < width / 2 ? { right: PAD_RIGHT + 4 } : { left: 8 }}
+          >
+            <div className="font-semibold">{hovered.date}</div>
+            <div>Close: {fmt(hovered.close)}</div>
+            <div>SMA20: {fmt(hovered.sma20)} · SMA50: {fmt(hovered.sma50)}</div>
+            <div>
+              Bands: {fmt(hovered.bbLower)} – {fmt(hovered.bbUpper)}
+            </div>
+            <div>Volume: {fmtVolume(hovered.volume)}</div>
+            <div>RSI: {fmt(hovered.rsi14, 1)}</div>
+            {hoveredSignal && <div className="font-medium">Signal: {SIGNAL_LABELS[hoveredSignal.signal] ?? hoveredSignal.signal}</div>}
+          </div>
+        )}
+      </div>
+      <p className="text-xs muted">
+        Last close {fmt(last.close)}
+        {last.rsi14 !== null && ` · RSI ${fmt(last.rsi14, 1)}${last.rsi14 >= 70 ? ' (overbought zone)' : last.rsi14 <= 30 ? ' (oversold zone)' : ''}`}
+        {last.sma20 !== null && last.sma50 !== null && ` · SMA20 is ${last.sma20 >= last.sma50 ? 'above' : 'below'} SMA50`}. Shaded band = Bollinger bands (20 days, 2 standard
+        deviations); RSI above 70 is stretched, below 30 is washed out.
+      </p>
+    </div>
+  );
+}

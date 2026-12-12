@@ -1,4 +1,4 @@
-// Portfolio page (/portfolio): holdings with P&L, add/import holdings, watchlist and the dividend income plan.
+// Portfolio page (/portfolio): holdings with P&L, where your money is (by sector and vs targets), add/import holdings, watchlist and the dividend income plan.
 import Link from 'next/link';
 import FlashMessage from '@/components/FlashMessage';
 import SubmitButton from '@/components/SubmitButton';
@@ -9,6 +9,8 @@ import { loadCalendar } from '@/lib/events/load';
 import { ComingUpCard } from '@/components/ComingUpCard';
 import { DividendIncomeCard } from '@/components/DividendIncomeCard';
 import { loadIncomePlan } from '@/lib/events/income-load';
+import { AllocationChart } from '@/components/AllocationChart';
+import { buildAllocation } from '@/lib/portfolio/allocation';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Portfolio' };
@@ -18,7 +20,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const { client } = await getCurrentUser();
 
   const [{ data: holdings }, { data: watchlist }, calendar, incomePlan] = await Promise.all([
-    client.from('holdings').select('id, stock_id, quantity, avg_cost, bought_on, stocks(symbol, name)'),
+    client.from('holdings').select('id, stock_id, quantity, avg_cost, bought_on, target_pct, stocks(symbol, name, sector)'),
     client.from('watchlist').select('stock_id, stocks(symbol, name)'),
     loadCalendar(client),
     loadIncomePlan(client),
@@ -38,6 +40,14 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
     }
     return { holding, stock, close, value, pnlPercent: value !== null ? ((value - cost) / cost) * 100 : null };
   });
+  const allocation = buildAllocation(
+    rows.map(({ holding, stock, value }) => ({
+      symbol: stock?.symbol ?? '?',
+      sector: stock?.sector ?? null,
+      value: value ?? 0,
+      targetPct: holding.target_pct === null || holding.target_pct === undefined ? null : Number(holding.target_pct),
+    })),
+  );
 
   return (
     <div className="space-y-6">
@@ -101,6 +111,8 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
         </div>
         {rows.length === 0 && <p className="text-sm muted">No holdings yet.</p>}
       </section>
+
+      <AllocationChart allocation={allocation} />
 
       <ComingUpCard calendar={calendar} />
       {(holdings ?? []).length > 0 && <DividendIncomeCard plan={incomePlan} />}

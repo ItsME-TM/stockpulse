@@ -4,6 +4,8 @@ import { percentChange } from '@/lib/indicators/compute';
 import { loadPriceRows } from '@/lib/indicators/store';
 import { NewsItemInput, newsScore, technicalScore } from './scores';
 import { MacroEventRow, stockExposure } from '@/lib/macro/exposure';
+import { FlowSummary } from '@/lib/market/flows';
+import { FactsInput, factsScore, marketTilt } from './facts-score';
 
 // Plan section 8.1: tiered, time-decayed news window.
 const RECENT_DAYS = 3;
@@ -39,6 +41,7 @@ export interface StockInputs {
   prompt: Record<string, unknown>; // exactly what the LLM sees (also stored as inputs_snapshot)
   technical: number;
   news: number;
+  facts: number; // company facts, -1..+1
   coverage: number;
   articlesIn14Days: number;
   articleIds: string[];
@@ -90,6 +93,8 @@ export async function buildStockInputs(
   marketMood: number,
   aspiReturn20d: number | null,
   macroEvents: MacroEventRow[] = [],
+  factsInput: FactsInput | null = null,
+  flows: FlowSummary | null = null,
 ): Promise<StockInputs> {
   const db = getServiceClient();
   const priceRows = await loadPriceRows(stock.id, 120);
@@ -162,6 +167,8 @@ export async function buildStockInputs(
   });
 
   const exposure = stockExposure(stock.symbol, stock.sector ?? null, macroEvents);
+  const facts = factsInput ? factsScore(factsInput) : { score: 0, signs: [] };
+  const market = marketTilt(marketMood, flows);
 
   const prompt = {
     symbol: stock.symbol,
@@ -182,8 +189,12 @@ export async function buildStockInputs(
       technical_score: Math.round(technical),
       news_score: Math.round(news.score * 100) / 100,
       news_coverage: Math.round(news.coverage * 100) / 100,
-      market_mood: marketMood,
+      market_mood: market, // the market brief's mood, tilted by a steady run of foreign buying or selling
+      brief_mood: marketMood,
+      foreign_flow: flows ? flows.direction : null,
+      facts_score: facts.score,
     },
+    company_facts: facts.signs.map((sign) => `${sign.points > 0 ? '+' : sign.points < 0 ? '-' : '0'} ${sign.text}`),
     news_last_3_days: recent.map(slimArticle),
     news_days_4_to_14: mid.map((article) => ({ ...slimArticle(article), key_points: undefined })),
     high_impact_older: long.map((article) => ({ ...slimArticle(article), key_points: undefined })),
@@ -207,6 +218,7 @@ export async function buildStockInputs(
     prompt,
     technical,
     news: news.score,
+    facts: facts.score,
     coverage: news.coverage,
     articlesIn14Days,
     articleIds: used.map((article) => article.id),

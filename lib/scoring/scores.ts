@@ -1,4 +1,4 @@
-// Deterministic scoring (plan section 8). The LLM only adjusts the result by a bounded amount.
+// Deterministic scoring (plan section 8): chart, news, market mood and company facts. The LLM only adjusts the result by a bounded amount.
 
 export type Signal = 'STRONG_BUY' | 'BUY' | 'HOLD' | 'SELL' | 'STRONG_SELL';
 
@@ -9,15 +9,33 @@ export const MAX_SCALED_ADJUSTMENT = MAX_LLM_ADJUSTMENT * MAX_NUDGE_SCALE;
 const IMPACT_WEIGHTS: Record<string, number> = { low: 0.5, medium: 1, high: 2 };
 
 // Exported so the plain-language explanations (lib/notify/explain.ts) show the same maths.
-export const TECHNICAL_WEIGHT = 0.45;
-export const NEWS_WEIGHT = 0.35;
-export const MARKET_WEIGHT = 0.2;
+export const TECHNICAL_WEIGHT = 0.4;
+export const NEWS_WEIGHT = 0.3;
+export const MARKET_WEIGHT = 0.15;
+export const FACTS_WEIGHT = 0.15; // company facts: value, growth, quality, insiders, big holders, unusual activity
 
 // The weights can be tuned by the self-calibration (lib/scoring/calibration.ts); these are the defaults.
 export interface ScoreWeights {
   technical: number;
   news: number;
   market: number;
+  facts: number;
+}
+
+export const DEFAULT_SCORE_WEIGHTS: ScoreWeights = { technical: TECHNICAL_WEIGHT, news: NEWS_WEIGHT, market: MARKET_WEIGHT, facts: FACTS_WEIGHT };
+
+// Weights saved before the company-facts part existed: give it its default share and scale the rest to fit.
+export function withAllParts(weights: Partial<ScoreWeights> | null | undefined): ScoreWeights {
+  if (!weights || weights.technical === undefined || weights.news === undefined || weights.market === undefined) return DEFAULT_SCORE_WEIGHTS;
+  if (typeof weights.facts === 'number') return weights as ScoreWeights;
+  const rest = 1 - FACTS_WEIGHT;
+  const total = weights.technical + weights.news + weights.market || 1;
+  return {
+    technical: (weights.technical / total) * rest,
+    news: (weights.news / total) * rest,
+    market: (weights.market / total) * rest,
+    facts: FACTS_WEIGHT,
+  };
 }
 
 export const STRONG_THRESHOLD = 50;
@@ -91,13 +109,9 @@ export function technicalScore(input: TechnicalInput): number {
   return clamp(trend + momentum + volume + relativeStrength, -100, 100);
 }
 
-export function quantScore(
-  technical: number,
-  news: number,
-  marketMood: number,
-  weights: ScoreWeights = { technical: TECHNICAL_WEIGHT, news: NEWS_WEIGHT, market: MARKET_WEIGHT },
-): number {
-  const total = weights.technical * technical + weights.news * (news * 100) + weights.market * (marketMood * 100);
+// facts: the company-facts score, -1..+1 (lib/scoring/facts-score.ts).
+export function quantScore(technical: number, news: number, marketMood: number, weights: ScoreWeights = DEFAULT_SCORE_WEIGHTS, facts = 0): number {
+  const total = weights.technical * technical + weights.news * (news * 100) + weights.market * (marketMood * 100) + (weights.facts ?? 0) * (facts * 100);
   return clamp(total, -100, 100);
 }
 

@@ -27,13 +27,15 @@ describe('learned weights', () => {
     expect(weights.news).toBeGreaterThan(DEFAULT_WEIGHTS.news);
     expect(weights.news).toBeLessThanOrEqual(0.6);
     expect(Math.min(weights.technical, weights.market)).toBeGreaterThanOrEqual(0.1 - 1e-9);
-    expect(weights.technical + weights.news + weights.market).toBeCloseTo(1, 9);
+    expect(weights.technical + weights.news + weights.market + weights.facts).toBeCloseTo(1, 9);
+    expect(weights.facts).toBeCloseTo(DEFAULT_WEIGHTS.facts, 1); // not recorded on these signals: stays near its default
   });
 
   it('uses the weights in the score and in the explanation', () => {
-    const weights = { technical: 0.3, news: 0.5, market: 0.2 };
+    const weights = { technical: 0.3, news: 0.5, market: 0.2, facts: 0 };
     expect(quantScore(50, 0.4, 0, weights)).toBeCloseTo(0.3 * 50 + 0.5 * 40, 9);
-    expect(quantScore(50, 0.4, 0)).toBeCloseTo(0.45 * 50 + 0.35 * 40, 9); // defaults unchanged
+    expect(quantScore(50, 0.4, 0)).toBeCloseTo(0.4 * 50 + 0.3 * 40, 9); // defaults
+    expect(quantScore(0, 0, 0, undefined, 0.5)).toBeCloseTo(0.15 * 50, 9); // company facts
     const parts = scoreParts({ computed_scores: { technical_score: 50, news_score: 0.4, market_mood: 0, weights } }, 35, 35);
     expect(parts.map((part) => part.points)).toEqual([15, 20, 0]);
   });

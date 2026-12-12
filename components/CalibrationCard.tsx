@@ -9,7 +9,8 @@ function percent(value: number): string {
 const PARTS: { key: keyof Calibration['weights']; label: string }[] = [
   { key: 'technical', label: 'Chart trend' },
   { key: 'news', label: 'Company news' },
-  { key: 'market', label: 'Market mood' },
+  { key: 'market', label: 'Market mood (+ foreign flow)' },
+  { key: 'facts', label: 'Company facts' },
 ];
 
 // How the app tunes its own signals from what actually happened after past ones.
@@ -20,7 +21,7 @@ export function CalibrationCard({ calibration, updatedAt }: { calibration: Calib
         <h2 className="font-semibold">How the signals tune themselves</h2>
         <p className="text-sm muted">
           After each evaluation the app checks which score parts have tracked the next 5 days best and gives them a bit more weight (at most
-          half learned, each part kept between 10% and 60%). It also checks whether confidence matched reality and adjusts new signals.
+          half learned, each part kept between 10% and 60%; company facts value, profit growth, quality, director and big-holder moves and unusual trading). It also checks whether confidence matched reality and adjusts new signals.
           Needs {MIN_SAMPLES} scored signals before it changes anything.
         </p>
       </div>

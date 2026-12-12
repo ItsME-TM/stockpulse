@@ -2,7 +2,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { buildCalibration, Calibration, CalibrationSample, DEFAULT_NUDGE, DEFAULT_WEIGHTS, NudgeCalibration } from './calibration';
-import { excessReturn, gradeSignal } from './scores';
+import { excessReturn, gradeSignal, withAllParts } from './scores';
 
 const CALIBRATION_ID = 1;
 const PAGE_SIZE = 1000;
@@ -22,7 +22,7 @@ async function loadSamples(db: SupabaseClient): Promise<CalibrationSample[]> {
     const { data } = await db
       .from('prediction_outcomes')
       .select(
-        'analysis_id, ret_5d, aspi_ret_5d, stock_analysis!inner(signal, confidence, model, quant_score, final_score, technical:inputs_snapshot->computed_scores->technical_score, news:inputs_snapshot->computed_scores->news_score, mood:inputs_snapshot->computed_scores->market_mood, raw_confidence:inputs_snapshot->computed_scores->raw_confidence, llm_adjustment:inputs_snapshot->computed_scores->llm_adjustment)',
+        'analysis_id, ret_5d, aspi_ret_5d, stock_analysis!inner(signal, confidence, model, quant_score, final_score, technical:inputs_snapshot->computed_scores->technical_score, news:inputs_snapshot->computed_scores->news_score, mood:inputs_snapshot->computed_scores->market_mood, facts:inputs_snapshot->computed_scores->facts_score, raw_confidence:inputs_snapshot->computed_scores->raw_confidence, llm_adjustment:inputs_snapshot->computed_scores->llm_adjustment)',
       )
       .not('ret_5d', 'is', null)
       .order('analysis_id')
@@ -41,6 +41,7 @@ async function loadSamples(db: SupabaseClient): Promise<CalibrationSample[]> {
         technical: numberOrNull(analysis?.technical),
         news: numberOrNull(analysis?.news),
         mood: numberOrNull(analysis?.mood),
+        facts: numberOrNull(analysis?.facts),
         quant,
         // The nudge the LLM asked for; older rows only have final - formula (they were applied at full size).
         llmAdjustment: numberOrNull(analysis?.llm_adjustment) ?? (quant !== null && final !== null ? final - quant : null),
@@ -75,7 +76,7 @@ export async function loadCalibration(client: SupabaseClient): Promise<Calibrati
   const { data, error } = await client.from('scoring_calibration').select('*').eq('id', CALIBRATION_ID).maybeSingle();
   if (error || !data) return { weights: DEFAULT_WEIGHTS, confidenceMap: [], nudge: DEFAULT_NUDGE, samples: 0, notes: [], updatedAt: null };
   return {
-    weights: data.weights ?? DEFAULT_WEIGHTS,
+    weights: withAllParts(data.weights ?? DEFAULT_WEIGHTS),
     confidenceMap: data.confidence_map ?? [],
     nudge: { ...DEFAULT_NUDGE, ...((data.nudge ?? {}) as Partial<NudgeCalibration>) },
     samples: Number(data.samples ?? 0),

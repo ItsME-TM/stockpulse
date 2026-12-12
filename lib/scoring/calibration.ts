@@ -1,6 +1,6 @@
 // Self-calibration: learn from how past signals actually turned out. Pure.
 //
-// 1. Weights: the score is technical x w1 + news x w2 + market mood x w3. Parts that have tracked the 5-day return
+// 1. Weights: the score is technical x w1 + news x w2 + market mood x w3 + company facts x w4. Parts that have tracked the 5-day return
 //    better get a bit more weight. Learned weights are blended with the defaults (never more than half learned) and
 //    kept between 10% and 60%, so a lucky month cannot take over.
 // 2. Confidence: if signals saying "70% sure" were right 50% of the time, later ones are shown closer to 50%.
@@ -8,11 +8,11 @@
 //    (or grows to 1.5x) its size; if it is noise it shrinks toward 0. Measured per OpenRouter model, and the models
 //    whose nudge helped most are tried first next time.
 // "Right" everywhere means against the market: the 5-day return minus the ASPI's 5-day return.
-import { isHit, MARKET_WEIGHT, MAX_NUDGE_SCALE, NEWS_WEIGHT, ScoreWeights, signalFromScore, TECHNICAL_WEIGHT } from './scores';
+import { DEFAULT_SCORE_WEIGHTS, isHit, MAX_NUDGE_SCALE, ScoreWeights, signalFromScore } from './scores';
 
 export type { ScoreWeights };
 
-export const DEFAULT_WEIGHTS: ScoreWeights = { technical: TECHNICAL_WEIGHT, news: NEWS_WEIGHT, market: MARKET_WEIGHT };
+export const DEFAULT_WEIGHTS: ScoreWeights = DEFAULT_SCORE_WEIGHTS;
 
 export interface CalibrationSample {
   confidence: number | null;
@@ -21,6 +21,7 @@ export interface CalibrationSample {
   technical: number | null; // -100..100
   news: number | null; // -1..1
   mood: number | null; // -1..1
+  facts?: number | null; // -1..1, company facts (newer signals only)
   // For the AI nudge (missing on old rows -> the sample is skipped there).
   quant?: number | null; // the formula score before the AI nudge
   llmAdjustment?: number | null; // the nudge the LLM asked for, before any scaling
@@ -107,42 +108,58 @@ function correlation(xs: number[], ys: number[]): number {
   return covariance / Math.sqrt(varianceX * varianceY);
 }
 
+const PARTS = ['technical', 'news', 'market', 'facts'] as const;
+type Part = (typeof PARTS)[number];
+
+function mapParts(build: (part: Part) => number): ScoreWeights {
+  return { technical: build('technical'), news: build('news'), market: build('market'), facts: build('facts') };
+}
+
 function normalise(weights: ScoreWeights): ScoreWeights {
-  const total = weights.technical + weights.news + weights.market;
-  return { technical: weights.technical / total, news: weights.news / total, market: weights.market / total };
+  const total = PARTS.reduce((sum, part) => sum + weights[part], 0);
+  return mapParts((part) => weights[part] / total);
 }
 
 function bounded(weights: ScoreWeights): ScoreWeights {
   // Clamp then renormalise twice: one pass can push another weight past a bound.
   let current = normalise(weights);
   for (let pass = 0; pass < 2; pass += 1) {
-    current = normalise({
-      technical: Math.min(MAX_WEIGHT, Math.max(MIN_WEIGHT, current.technical)),
-      news: Math.min(MAX_WEIGHT, Math.max(MIN_WEIGHT, current.news)),
-      market: Math.min(MAX_WEIGHT, Math.max(MIN_WEIGHT, current.market)),
-    });
+    current = normalise(mapParts((part) => Math.min(MAX_WEIGHT, Math.max(MIN_WEIGHT, current[part]))));
   }
   return current;
 }
 
+function partValue(sample: CalibrationSample, part: Part): number | null {
+  if (part === 'market') return sample.mood;
+  if (part === 'facts') return sample.facts ?? null;
+  return sample[part];
+}
+
+// Each part is learned from the signals that recorded it (company facts only exist on newer ones). A part with fewer
+// than MIN_SAMPLES keeps its default weight; the parts that can be measured share the rest by how well they tracked returns.
 export function learnWeights(samples: CalibrationSample[]): ScoreWeights {
-  const usable = samples.filter((sample) => sample.return5dPct !== null && sample.technical !== null && sample.news !== null && sample.mood !== null);
-  if (usable.length < MIN_SAMPLES) return DEFAULT_WEIGHTS;
-  const returns = usable.map((sample) => sample.return5dPct as number);
-  const strength = {
-    technical: Math.max(0, correlation(usable.map((sample) => sample.technical as number), returns)),
-    news: Math.max(0, correlation(usable.map((sample) => sample.news as number), returns)),
-    market: Math.max(0, correlation(usable.map((sample) => sample.mood as number), returns)),
-  };
-  const total = strength.technical + strength.news + strength.market;
-  if (total === 0) return DEFAULT_WEIGHTS; // nothing has predicted anything yet
-  const learned = normalise(strength);
-  const share = Math.min(MAX_LEARNED_SHARE, usable.length / (usable.length + 2 * SHRINK_SAMPLES));
-  return bounded({
-    technical: DEFAULT_WEIGHTS.technical * (1 - share) + learned.technical * share,
-    news: DEFAULT_WEIGHTS.news * (1 - share) + learned.news * share,
-    market: DEFAULT_WEIGHTS.market * (1 - share) + learned.market * share,
-  });
+  const withReturn = samples.filter((sample) => sample.return5dPct !== null);
+  const strength = new Map<Part, { value: number; cases: number }>();
+  for (const part of PARTS) {
+    const rows = withReturn.filter((sample) => partValue(sample, part) !== null);
+    if (rows.length < MIN_SAMPLES) continue;
+    const value = Math.max(0, correlation(rows.map((sample) => partValue(sample, part) as number), rows.map((sample) => sample.return5dPct as number)));
+    strength.set(part, { value, cases: rows.length });
+  }
+  if (strength.size === 0) return DEFAULT_WEIGHTS;
+  const totalStrength = Array.from(strength.values()).reduce((sum, entry) => sum + entry.value, 0);
+  if (totalStrength === 0) return DEFAULT_WEIGHTS; // nothing has predicted anything yet
+  const measuredDefaultShare = Array.from(strength.keys()).reduce((sum, part) => sum + DEFAULT_WEIGHTS[part], 0);
+  const cases = Math.max(...Array.from(strength.values()).map((entry) => entry.cases));
+  const share = Math.min(MAX_LEARNED_SHARE, cases / (cases + 2 * SHRINK_SAMPLES));
+  return bounded(
+    mapParts((part) => {
+      const entry = strength.get(part);
+      if (!entry) return DEFAULT_WEIGHTS[part];
+      const learned = (entry.value / totalStrength) * measuredDefaultShare;
+      return DEFAULT_WEIGHTS[part] * (1 - share) + learned * share;
+    }),
+  );
 }
 
 export function confidenceBuckets(samples: CalibrationSample[]): ConfidenceBucket[] {
@@ -262,7 +279,9 @@ export function buildCalibration(samples: CalibrationSample[]): Calibration {
   if (samples.length < MIN_SAMPLES) {
     notes.push(`Only ${samples.length} scored signals so far: the default weights are used until there are ${MIN_SAMPLES}.`);
   } else {
-    notes.push(`Weights now: chart ${percent(weights.technical)}, news ${percent(weights.news)}, market mood ${percent(weights.market)} (defaults ${percent(DEFAULT_WEIGHTS.technical)} / ${percent(DEFAULT_WEIGHTS.news)} / ${percent(DEFAULT_WEIGHTS.market)}).`);
+    notes.push(
+      `Weights now: chart ${percent(weights.technical)}, news ${percent(weights.news)}, market mood ${percent(weights.market)}, company facts ${percent(weights.facts)} (defaults ${percent(DEFAULT_WEIGHTS.technical)} / ${percent(DEFAULT_WEIGHTS.news)} / ${percent(DEFAULT_WEIGHTS.market)} / ${percent(DEFAULT_WEIGHTS.facts)}).`,
+    );
   }
   for (const bucket of confidenceMap) {
     if (bucket.cases < MIN_BUCKET_CASES) continue;

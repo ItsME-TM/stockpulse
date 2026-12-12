@@ -568,9 +568,14 @@ The signal always comes from a **number**, never straight from the AI.
    counts less (5-day half-life).
 3. **Market mood** from the daily brief, and **economy exposure**: recent economy events (rates, rupee, taxes, world prices,
    foreign flow...) that help or hurt the stock's sector or the company itself.
-4. **Quant score** = 45% technical + 35% news + 20% market mood.
-5. The AI analyst reads the inputs and may **adjust** the score by at most **±15**, and writes the explanation.
-6. **Signal** from the final score:
+4. **Company facts** (−100 to +100): value vs the sector (P/E, P/BV), profit growth, quality (Piotroski F-score, Altman Z),
+   director buying or selling (90 days), a top-20 holder raising or cutting their stake (120 days), and unusual trading
+   (accumulation and breakouts add, a possible pump-and-dump takes away). Market mood is tilted by a steady 10-day run of
+   foreign buying or selling (CSE only publishes that for the whole market).
+5. **Quant score** = 40% technical + 30% news + 15% market mood + 15% company facts (starting weights; the self-calibration
+   moves them toward the parts that predicted returns beyond the ASPI).
+6. The AI analyst reads the inputs and may **adjust** the score by at most **±15** (scaled by how well its past nudges worked), and writes the explanation.
+7. **Signal** from the final score:
 
 | Final score | Signal |
 |---|---|

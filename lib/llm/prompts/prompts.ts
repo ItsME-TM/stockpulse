@@ -26,6 +26,8 @@ Reply with a JSON object: {"results": [ ... ]} with one element per stock:
  "support": number|null, "resistance": number|null}
 If the stock is not held, action_for_holder should say so briefly. Keep each text field under 400 characters.
 "macro_exposure" lists recent Sri Lankan macro events that help (+) or hurt (-) this stock's sector; weigh them in score_adjustment.
+"company_facts" lists facts already counted in the score (value, profit growth, business quality, director dealings, big-holder moves,
+unusual trading); do not count them again in score_adjustment, but mention the important ones in bull_points / bear_points.
 Write every text field in plain, simple English for an ordinary investor, not an expert: short sentences, no unexplained jargon
 (say "the 20-day average price" rather than "SMA20", "interest rate" rather than "OPR"). action_for_holder and action_for_new_buyer
 must say clearly what to do and why in one or two sentences.`;

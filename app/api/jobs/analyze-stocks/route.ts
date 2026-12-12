@@ -1,4 +1,4 @@
-// Job: scores each tracked stock (technical + news + mood, learned weights) and asks the LLM for a signal and reasons -> stock_analysis.
+// Job: scores each tracked stock (technical + news + mood + company facts, learned weights) and asks the LLM for a signal and reasons -> stock_analysis.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { clearCache, ANALYSIS_TAG } from '@/lib/db/cache';
 import { getServiceClient } from '@/lib/db/server';
@@ -14,6 +14,7 @@ import { buildStockInputs, StockInputs } from '@/lib/scoring/stock-inputs';
 import { percentChange } from '@/lib/indicators/compute';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { loadCalibration } from '@/lib/scoring/calibration-store';
+import { loadFactsContext } from '@/lib/scoring/facts-load';
 import { calibrateConfidence, Calibration, QUANT_ONLY_MODEL, scaleForModel } from '@/lib/scoring/calibration';
 
 export const maxDuration = 60;
@@ -47,7 +48,7 @@ function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisO
   const nudgeScale = llm ? scaleForModel(calibration.nudge, model) : 1;
   const adjustment = requestedAdjustment * nudgeScale;
   const mood = (inputs.prompt.computed_scores as { market_mood: number }).market_mood;
-  const quant = quantScore(inputs.technical, inputs.news, mood, calibration.weights);
+  const quant = quantScore(inputs.technical, inputs.news, mood, calibration.weights, inputs.facts);
   const final = finalScore(quant, adjustment, MAX_SCALED_ADJUSTMENT);
   const computedConfidence = confidence(final, inputs.coverage, inputs.articlesIn14Days, inputs.dataAgeDays);
   const rawConfidence = llm ? Math.min(computedConfidence, round2((computedConfidence + llm.confidence) / 2 + 0.05)) : computedConfidence;
@@ -98,11 +99,12 @@ const handler = createJobRoute(
     const hasQuantOnly = new Set((existing ?? []).filter((row) => row.model === QUANT_ONLY_MODEL).map((row) => row.stock_id));
     const pending = tracked.filter((stock) => !doneWithLlm.has(stock.id));
 
-    const [marketMood, aspiReturn20d, macroEvents, calibration] = await Promise.all([
+    const [marketMood, aspiReturn20d, macroEvents, calibration, facts] = await Promise.all([
       loadMarketMood(),
       loadAspiReturn20d(),
       loadRecentMacroEvents(db),
       loadCalibration(db),
+      loadFactsContext(db, pending.map((stock) => stock.id)),
     ]);
     const stocksPerCall = dailyBudget() >= BIG_BUDGET_THRESHOLD ? 1 : STOCKS_PER_CALL_SMALL_BUDGET;
 
@@ -121,7 +123,7 @@ const handler = createJobRoute(
 
       const inputsList: StockInputs[] = [];
       for (const stock of batchStocks) {
-        const inputs = await buildStockInputs(stock, marketMood, aspiReturn20d, macroEvents);
+        const inputs = await buildStockInputs(stock, marketMood, aspiReturn20d, macroEvents, facts.byStock.get(stock.id) ?? null, facts.flows);
         if (inputs.hasPrices) inputsList.push(inputs);
       }
       if (inputsList.length === 0) continue;

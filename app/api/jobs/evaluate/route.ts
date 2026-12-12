@@ -1,8 +1,8 @@
-// Job: checks old signals against what the price did (5 and 20 days) -> prediction_outcomes, then re-learns the score weights.
+// Job: checks old signals against what the price did vs the ASPI (5 and 20 days) -> prediction_outcomes, then re-learns the score weights and the AI nudge.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { addDays, todaySLT } from '@/lib/dates';
-import { isHit } from '@/lib/scoring/scores';
+import { gradeSignal } from '@/lib/scoring/scores';
 import { refreshCalibration } from '@/lib/scoring/calibration-store';
 
 export const maxDuration = 60;
@@ -60,14 +60,17 @@ const handler = createJobRoute('evaluate', async () => {
 
     const ret5 = returnAfter(closes, analysis.analysis_date, HORIZONS.fiveDay);
     const ret20 = returnAfter(closes, analysis.analysis_date, HORIZONS.twentyDay);
+    const aspi5 = returnAfter(aspiCloses, analysis.analysis_date, HORIZONS.fiveDay);
+    const aspi20 = returnAfter(aspiCloses, analysis.analysis_date, HORIZONS.twentyDay);
     outcomes.push({
       analysis_id: analysis.id,
       ret_1d: ret1,
       ret_5d: ret5,
       ret_20d: ret20,
-      aspi_ret_5d: returnAfter(aspiCloses, analysis.analysis_date, HORIZONS.fiveDay),
-      hit_5d: isHit(analysis.signal, ret5),
-      hit_20d: isHit(analysis.signal, ret20),
+      aspi_ret_5d: aspi5,
+      // Graded on the return beyond the ASPI, so a rising market does not make every BUY look right.
+      hit_5d: gradeSignal(analysis.signal, ret5, aspi5),
+      hit_20d: gradeSignal(analysis.signal, ret20, aspi20),
       evaluated_at: new Date().toISOString(),
     });
   }

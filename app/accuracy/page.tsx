@@ -1,7 +1,7 @@
 // Accuracy page (/accuracy): how past signals did (a chart by signal, then hit rates by signal, confidence, stock), the AI replay and how the scores tune themselves.
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber } from '@/lib/db/queries';
-import { confidenceBucket, groupBy, GroupStats, groupStats, OutcomeRow } from '@/lib/scoring/accuracy';
+import { confidenceBucket, gradeVsMarket, groupBy, GroupStats, groupStats, OutcomeRow } from '@/lib/scoring/accuracy';
 import { loadAiSimulation } from '@/lib/scoring/simulate-load';
 import { AiSimulationCard } from '@/components/AiSimulationCard';
 import { CalibrationCard } from '@/components/CalibrationCard';
@@ -63,14 +63,15 @@ export default async function AccuracyPage() {
         confidence: analysis.confidence,
         model: analysis.model,
         symbol: stock?.symbol ?? '?',
-        ret_5d: row.ret_5d,
-        ret_20d: row.ret_20d,
-        aspi_ret_5d: row.aspi_ret_5d,
+        ret_5d: row.ret_5d === null ? null : Number(row.ret_5d),
+        ret_20d: row.ret_20d === null ? null : Number(row.ret_20d),
+        aspi_ret_5d: row.aspi_ret_5d === null ? null : Number(row.aspi_ret_5d),
         hit_5d: row.hit_5d,
         hit_20d: row.hit_20d,
       } as OutcomeRow;
     })
-    .filter((row): row is OutcomeRow => row !== null);
+    .filter((row): row is OutcomeRow => row !== null)
+    .map(gradeVsMarket);
 
   const signalOrder = ['STRONG_BUY', 'BUY', 'HOLD', 'SELL', 'STRONG_SELL'];
   const bySignal = groupBy(rows, (row) => row.signal).sort((a, b) => signalOrder.indexOf(a.label) - signalOrder.indexOf(b.label));
@@ -79,7 +80,7 @@ export default async function AccuracyPage() {
     <div className="space-y-6">
       <h1 className="page-title">Accuracy scorecard</h1>
       <p className="text-sm muted">
-        Compares each past signal with what the price did afterwards. BUY is a hit if the price rose, SELL if it fell, HOLD if it stayed within 3%. Let the system run for
+        Compares each past signal with what the price did afterwards. Signals are graded against the market (ASPI): BUY is a hit if the stock beat the ASPI, SELL if it did worse, HOLD if it stayed within 3% of the ASPI. Let the system run for
         4-6 weeks before trusting these numbers.
       </p>
       {rows.length > 0 && <AccuracyChart rows={bySignal} title="Signal accuracy at a glance" />}

@@ -1,6 +1,6 @@
 // Card: how the score weights and confidence were tuned from past results (Accuracy page).
 import { formatNumber } from '@/lib/db/queries';
-import { Calibration, DEFAULT_WEIGHTS, MIN_SAMPLES } from '@/lib/scoring/calibration';
+import { Calibration, DEFAULT_WEIGHTS, MIN_MODEL_CASES, MIN_SAMPLES } from '@/lib/scoring/calibration';
 
 function percent(value: number): string {
   return `${formatNumber(value * 100, 0)}%`;
@@ -75,6 +75,7 @@ export function CalibrationCard({ calibration, updatedAt }: { calibration: Calib
           </table>
         </div>
       </div>
+      <NudgeTable calibration={calibration} />
       {calibration.notes.length > 0 && (
         <ul className="list-disc space-y-1 pl-5 text-sm">
           {calibration.notes.map((note) => (
@@ -86,5 +87,60 @@ export function CalibrationCard({ calibration, updatedAt }: { calibration: Calib
         {calibration.samples} scored signals{updatedAt ? ` · updated ${updatedAt.slice(0, 10)}` : ''} · runs with Evaluate after each close.
       </p>
     </section>
+  );
+}
+
+function rate(value: number | null): string {
+  return value === null ? '-' : percent(value);
+}
+
+// Formula alone vs formula + AI nudge, per OpenRouter model (best first).
+function NudgeTable({ calibration }: { calibration: Calibration }) {
+  const nudge = calibration.nudge;
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-semibold">
+        AI nudge: x{nudge.scale} now
+        <span className="ml-2 font-normal muted">
+          formula alone right {rate(nudge.formulaHitRate)}, with the nudge {rate(nudge.finalHitRate)} ({nudge.cases} cases)
+        </span>
+      </h3>
+      <div className="table-scroll">
+        <table className="w-full">
+          <thead>
+            <tr className="text-xs muted">
+              <th className="table-cell">Model</th>
+              <th className="table-cell text-right">Formula alone</th>
+              <th className="table-cell text-right">With AI nudge</th>
+              <th className="table-cell text-right">Nudge size</th>
+              <th className="table-cell text-right">Cases</th>
+            </tr>
+          </thead>
+          <tbody>
+            {nudge.models.length === 0 && (
+              <tr>
+                <td className="table-cell muted" colSpan={5}>
+                  No scored AI signals yet.
+                </td>
+              </tr>
+            )}
+            {nudge.models.map((stats) => (
+              <tr key={stats.model} className="row-hover">
+                <td className="table-cell">
+                  {stats.model}
+                  {nudge.preferredModels.includes(stats.model) && <span className="ml-1 text-xs text-up">tried first</span>}
+                  {nudge.avoidModels.includes(stats.model) && <span className="ml-1 text-xs text-down">skipped</span>}
+                </td>
+                <td className="table-cell text-right">{percent(stats.formulaHitRate)}</td>
+                <td className="table-cell text-right font-medium">{percent(stats.finalHitRate)}</td>
+                <td className="table-cell text-right">x{stats.scale}</td>
+                <td className="table-cell text-right">{stats.cases}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs muted">Models are ranked once they have {MIN_MODEL_CASES} scored signals; each gets its own nudge size from {MIN_SAMPLES}.</p>
+    </div>
   );
 }

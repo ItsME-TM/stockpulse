@@ -4,6 +4,8 @@ export type Signal = 'STRONG_BUY' | 'BUY' | 'HOLD' | 'SELL' | 'STRONG_SELL';
 
 export const NEWS_HALF_LIFE_DAYS = 5;
 export const MAX_LLM_ADJUSTMENT = 15;
+export const MAX_NUDGE_SCALE = 1.5;
+export const MAX_SCALED_ADJUSTMENT = MAX_LLM_ADJUSTMENT * MAX_NUDGE_SCALE;
 const IMPACT_WEIGHTS: Record<string, number> = { low: 0.5, medium: 1, high: 2 };
 
 // Exported so the plain-language explanations (lib/notify/explain.ts) show the same maths.
@@ -99,8 +101,9 @@ export function quantScore(
   return clamp(total, -100, 100);
 }
 
-export function finalScore(quant: number, llmAdjustment: number): number {
-  const boundedAdjustment = clamp(llmAdjustment, -MAX_LLM_ADJUSTMENT, MAX_LLM_ADJUSTMENT);
+// maxAdjustment: the learned AI-nudge scale can widen the +-15 bound a little (up to MAX_SCALED_ADJUSTMENT).
+export function finalScore(quant: number, llmAdjustment: number, maxAdjustment: number = MAX_LLM_ADJUSTMENT): number {
+  const boundedAdjustment = clamp(llmAdjustment, -maxAdjustment, maxAdjustment);
   return clamp(quant + boundedAdjustment, -100, 100);
 }
 
@@ -123,10 +126,25 @@ export function confidence(score: number, coverage: number, articlesIn14Days: nu
   return Math.round(clamp(value, 0.05, 0.95) * 100) / 100;
 }
 
-// Did the direction of the signal match what the price did?
+// Did the direction of the signal match what the price did? (Raw return; kept for reference.)
 export function isHit(signal: string, returnPct: number | null): boolean | null {
   if (returnPct === null) return null;
   if (signal === 'BUY' || signal === 'STRONG_BUY') return returnPct > 0;
   if (signal === 'SELL' || signal === 'STRONG_SELL') return returnPct < 0;
-  return Math.abs(returnPct) <= 3; // HOLD is right when the price stayed calm
+  return Math.abs(returnPct) <= HOLD_BAND_PCT; // HOLD is right when the price stayed calm
+}
+
+export const HOLD_BAND_PCT = 3;
+
+// Return beyond the market (ASPI) over the same days; the raw return when the ASPI figure is missing.
+export function excessReturn(returnPct: number | null, benchmarkPct: number | null): number | null {
+  if (returnPct === null) return null;
+  if (benchmarkPct === null) return returnPct;
+  return Math.round((returnPct - benchmarkPct) * 100) / 100;
+}
+
+// Graded against the market: BUY is right when the stock beat the ASPI, SELL when it lagged it,
+// HOLD when it stayed within 3% of the ASPI. A rising market no longer makes every BUY look right.
+export function gradeSignal(signal: string, returnPct: number | null, benchmarkPct: number | null): boolean | null {
+  return isHit(signal, excessReturn(returnPct, benchmarkPct));
 }

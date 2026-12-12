@@ -9,16 +9,15 @@ import { BudgetExhaustedError, askJson } from '@/lib/llm/openrouter';
 import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
 import { ANALYST_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { StockAnalysisOutput, stockAnalysisBatchSchema } from '@/lib/llm/schemas';
-import { confidence, finalScore, quantScore, signalFromScore } from '@/lib/scoring/scores';
+import { confidence, finalScore, MAX_SCALED_ADJUSTMENT, quantScore, signalFromScore } from '@/lib/scoring/scores';
 import { buildStockInputs, StockInputs } from '@/lib/scoring/stock-inputs';
 import { percentChange } from '@/lib/indicators/compute';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { loadCalibration } from '@/lib/scoring/calibration-store';
-import { calibrateConfidence, Calibration } from '@/lib/scoring/calibration';
+import { calibrateConfidence, Calibration, QUANT_ONLY_MODEL, scaleForModel } from '@/lib/scoring/calibration';
 
 export const maxDuration = 60;
 
-const QUANT_ONLY_MODEL = 'quant-only';
 const BIG_BUDGET_THRESHOLD = 500; // after the $10 top-up: one stock per call for better quality
 const STOCKS_PER_CALL_SMALL_BUDGET = 4;
 const MAX_BATCHES_PER_RUN = 6;
@@ -43,15 +42,25 @@ async function loadAspiReturn20d(): Promise<number | null> {
 }
 
 function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisOutput | null, model: string, calibration: Calibration) {
-  const adjustment = llm?.score_adjustment ?? 0;
+  const requestedAdjustment = llm?.score_adjustment ?? 0;
+  // Learned from past results: a nudge that has tracked the market-beating return keeps (or grows) its size, noise shrinks.
+  const nudgeScale = llm ? scaleForModel(calibration.nudge, model) : 1;
+  const adjustment = requestedAdjustment * nudgeScale;
   const mood = (inputs.prompt.computed_scores as { market_mood: number }).market_mood;
   const quant = quantScore(inputs.technical, inputs.news, mood, calibration.weights);
-  const final = finalScore(quant, adjustment);
+  const final = finalScore(quant, adjustment, MAX_SCALED_ADJUSTMENT);
   const computedConfidence = confidence(final, inputs.coverage, inputs.articlesIn14Days, inputs.dataAgeDays);
   const rawConfidence = llm ? Math.min(computedConfidence, round2((computedConfidence + llm.confidence) / 2 + 0.05)) : computedConfidence;
   // Adjusted by how often past signals at this confidence were right; the raw value is kept for the next calibration.
   const blendedConfidence = calibrateConfidence(rawConfidence, calibration.confidenceMap);
-  const computedScores = { ...(inputs.prompt.computed_scores as Record<string, unknown>), weights: calibration.weights, raw_confidence: rawConfidence };
+  const computedScores = {
+    ...(inputs.prompt.computed_scores as Record<string, unknown>),
+    weights: calibration.weights,
+    raw_confidence: rawConfidence,
+    // The nudge as the LLM asked for it and the multiplier used, so the next calibration measures the LLM itself.
+    llm_adjustment: llm ? requestedAdjustment : null,
+    nudge_scale: llm ? nudgeScale : null,
+  };
   const atrBand = inputs.atr14 !== null ? inputs.atr14 * ATR_BAND_MULTIPLIER : null;
 
   return {
@@ -75,7 +84,7 @@ function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisO
   };
 }
 
-// Hybrid: deterministic quant score first, then a bounded (+-15) LLM adjustment.
+// Hybrid: deterministic quant score first, then a bounded (+-15) LLM adjustment, scaled by how well past nudges worked.
 const handler = createJobRoute(
   'analyze-stocks',
   async () => {
@@ -121,7 +130,11 @@ const handler = createJobRoute(
       let model = QUANT_ONLY_MODEL;
       try {
         llmCalls += 1;
-        const reply = await askJson(ANALYST_SYSTEM, JSON.stringify({ stocks: inputsList.map((inputs) => inputs.prompt) }), stockAnalysisBatchSchema, deadline);
+        // Models whose nudges helped in past results are tried first; ones that clearly hurt are skipped when others are free.
+        const reply = await askJson(ANALYST_SYSTEM, JSON.stringify({ stocks: inputsList.map((inputs) => inputs.prompt) }), stockAnalysisBatchSchema, deadline, {
+          prefer: calibration.nudge.preferredModels,
+          avoid: calibration.nudge.avoidModels,
+        });
         llmResults = new Map(reply.data.results.map((result) => [result.symbol, result]));
         model = reply.model;
       } catch (error) {

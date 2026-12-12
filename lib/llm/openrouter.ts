@@ -4,7 +4,7 @@ import { ZodType, ZodTypeDef } from 'zod';
 type JsonSchema<T> = ZodType<T, ZodTypeDef, unknown>;
 import { consumeBudget } from './budget';
 import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
-import { FREE_ROUTER, loadModels } from './models';
+import { FREE_ROUTER, loadModels, ModelChoice } from './models';
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const MAX_BACKOFF_MS = 8000;
@@ -64,7 +64,12 @@ export function fetchErrorMessage(model: string, error: unknown, timeoutMs: numb
   return `${model} -> ${message}`;
 }
 
-async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadline): Promise<string> {
+interface Reply {
+  content: string;
+  model: string; // the model that actually answered (openrouter/free picks one for us)
+}
+
+async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadline): Promise<Reply> {
   const timeoutMs = callTimeoutMs(deadline);
   if (timeoutMs < MIN_USEFUL_CALL_MS) throw new OutOfTimeError(); // checked before using the budget
   if (!(await consumeBudget())) throw new BudgetExhaustedError();
@@ -94,18 +99,31 @@ async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadl
   if (GONE_STATUSES.includes(response.status) && model !== FREE_ROUTER) goneModels.add(model);
   if (!response.ok) throw new Error(`${model} -> ${response.status} ${(await response.text()).slice(0, 200)}`);
 
-  const json = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+  const json = (await response.json()) as { model?: string; choices?: { message?: { content?: string } }[] };
   const content = json.choices?.[0]?.message?.content;
   if (!content) throw new Error(`${model} returned no content`);
-  return content;
+  return { content, model: answeringModel(model, json.model) };
+}
+
+// The router names the model it picked in the reply; per-model accuracy needs that name, not "openrouter/free".
+export function answeringModel(requested: string, reported: string | undefined): string {
+  if (requested === FREE_ROUTER && reported && reported.trim()) return reported.trim();
+  return requested;
 }
 
 // Tries each model in order. For one model: one call, and if the JSON is invalid, ONE repair retry.
 // With a deadline, calls are shortened to fit and OutOfTimeError is thrown instead of starting a call that can't finish.
-export async function askJson<T>(systemPrompt: string, userPrompt: string, schema: JsonSchema<T>, deadline?: Deadline): Promise<LlmResult<T>> {
+// choice: models to try first or skip, learned from how their past answers turned out (stock analysis only).
+export async function askJson<T>(
+  systemPrompt: string,
+  userPrompt: string,
+  schema: JsonSchema<T>,
+  deadline?: Deadline,
+  choice: ModelChoice = {},
+): Promise<LlmResult<T>> {
   const errors: string[] = [];
 
-  const models = (await loadModels()).filter((model) => !goneModels.has(model));
+  const models = (await loadModels(choice)).filter((model) => !goneModels.has(model));
   for (const model of models) {
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
@@ -113,8 +131,8 @@ export async function askJson<T>(systemPrompt: string, userPrompt: string, schem
     ];
     try {
       const firstReply = await callOnce(model, messages, deadline);
-      const firstTry = parseWithSchema(firstReply, schema);
-      if (firstTry.ok) return { data: firstTry.value, model };
+      const firstTry = parseWithSchema(firstReply.content, schema);
+      if (firstTry.ok) return { data: firstTry.value, model: firstReply.model };
 
       const repairMessages: ChatMessage[] = [
         ...messages,
@@ -124,8 +142,8 @@ export async function askJson<T>(systemPrompt: string, userPrompt: string, schem
         },
       ];
       const secondReply = await callOnce(model, repairMessages, deadline);
-      const secondTry = parseWithSchema(secondReply, schema);
-      if (secondTry.ok) return { data: secondTry.value, model };
+      const secondTry = parseWithSchema(secondReply.content, schema);
+      if (secondTry.ok) return { data: secondTry.value, model: secondReply.model };
       errors.push(`${model}: invalid JSON after repair`);
     } catch (error) {
       if (error instanceof BudgetExhaustedError || error instanceof OutOfTimeError) throw error;

@@ -308,7 +308,7 @@ You need free accounts on **Supabase**, **OpenRouter**, **Vercel**, **GitHub** a
    `0005_stock_ratios.sql` → `0006_performance.sql` → `0007_rules_events_flows.sql` → `0008_director_dealings.sql` →
    `0009_results_alerts.sql` → `0010_intraday_alerts.sql` → `0011_target_weights.sql` → `0012_wealth_goal.sql` →
    `0013_cost_basis.sql` → `0014_ideas_wealth.sql` → `0015_whales.sql` → `0016_quality_actions_backtest.sql` →
-   `0017_speed_health_rules.sql` → `0018_connections.sql`.
+   `0017_speed_health_rules.sql` → `0018_connections.sql` → `0019_signal_accuracy.sql`.
 3. Go to **Authentication → Users → Add user**, enter your email and a password, tick **Auto confirm**.
    This is a single-user app: this is your only login.
 4. Go to **Project Settings → API** and copy the **URL**, the **anon** key and the **service_role** key.
@@ -585,7 +585,7 @@ The signal always comes from a **number**, never straight from the AI.
 
 If the AI is unavailable or the daily limit is used up, a **quant-only** signal is saved instead of nothing.
 
-**Accuracy** (on `/accuracy`): a Buy is a hit if the price rose, a Sell if it fell, a Hold if it moved less than 3%.
+**Accuracy** (on `/accuracy`): signals are graded against the market (ASPI) over the same days. A Buy is a hit if the stock beat the ASPI, a Sell if it did worse, a Hold if it stayed within 3% of the ASPI. The self-calibration also measures the AI nudge (formula score vs final score) per OpenRouter model: a nudge that pointed the right way keeps its size (up to 1.5x), noise shrinks toward 0, and models whose nudges helped are tried first.
 
 ---
 
@@ -652,7 +652,7 @@ so jobs stop before that and report `remaining`; the scheduler calls them again.
 | `summarize` | Summaries, sentiment, impact, economy factors (5 articles per AI call) | Yes |
 | `market-brief` | Market summary and mood. `?mode=pre` for the pre-open brief | Yes |
 | `analyze-stocks` | Buy / Hold / Sell per holding (one stock per AI call) | Yes |
-| `evaluate` | Score past signals after 1, 5 and 20 trading days, then re-learn the score weights and confidence (`scoring_calibration`) | No |
+| `evaluate` | Score past signals after 1, 5 and 20 trading days, then re-learn the score weights, confidence and AI-nudge size per model (`scoring_calibration`), all graded against the ASPI | No |
 | `notify` | Telegram digest. `?mode=morning` for the morning one, `?mode=weekly` for the Saturday report | No |
 | `cleanup` | Clear article text older than 90 days (keeps summaries) and delete job-run logs older than 180 days | No |
 
@@ -709,7 +709,7 @@ rules, settings) are visible only to you.
 | `market_daily` | Market-wide foreign purchases/sales and market P/E, P/BV, yield | 0007 |
 | `director_dealings` | Director share purchases/sales per CSE announcement (who, own account or related party, shares, value, trades) | 0008 |
 | `event_studies` | What happened next after each kind of event (cases, typical return vs ASPI, share that beat it) | 0014 |
-| `scoring_calibration` | Learned score weights and confidence corrections (one row) | 0014 |
+| `scoring_calibration` | Learned score weights, confidence corrections and AI-nudge stats per model (one row) | 0014, 0019 |
 | `other_assets` | Your FDs, T-bills, bonds, unit trusts, savings, cash | 0014 |
 | `whales` | Investors you follow, with the ways filings write their names (private to you) | 0015 |
 | `shareholder_snapshots` | Top-20 shareholder lists from quarterly reports: rank, name as printed, cleaned name, shares, % | 0015 |
@@ -760,7 +760,7 @@ lib/
   notify/                  Telegram digest, Saturday weekly report, plain-language explanations
   llm/ jobs/ db/           OpenRouter client and prompts, job runner and deadline, Supabase clients and queries
   portfolio/ dates.ts      CSV parser, symbol lookup, Sri Lanka time helpers
-supabase/migrations/       Database schema (0001-0018)
+supabase/migrations/       Database schema (0001-0019)
 scripts/call-job.sh        Calls a job until remaining = 0 (used by GitHub Actions)
 .github/workflows/         Scheduler
 tests/                     Unit tests

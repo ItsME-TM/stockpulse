@@ -66,8 +66,13 @@ function groupOf(model: CatalogModel): number {
   return group;
 }
 
+export interface ModelChoice {
+  prefer?: string[]; // learned from past results: tried after OPENROUTER_MODELS, before the ranked ones
+  avoid?: string[]; // learned: left out of the ranked ones (still used if configured in OPENROUTER_MODELS)
+}
+
 // Pure: the models to try, in order. Preferred ones (still free) first, then the best-ranked free ones, then the router.
-export function pickFreeModels(catalog: CatalogModel[], preferred: string[] = []): string[] {
+export function pickFreeModels(catalog: CatalogModel[], preferred: string[] = [], choice: ModelChoice = {}): string[] {
   const usable = catalog.filter(
     (model) => model.id !== FREE_ROUTER && isFree(model) && writesText(model) && (model.context_length ?? MIN_CONTEXT) >= MIN_CONTEXT,
   );
@@ -77,6 +82,11 @@ export function pickFreeModels(catalog: CatalogModel[], preferred: string[] = []
   for (const id of preferred) {
     if (usableIds.has(id) && !picked.includes(id)) picked.push(id);
   }
+  for (const id of choice.prefer ?? []) {
+    if (picked.length >= MAX_PICKED) break;
+    if (usableIds.has(id) && !picked.includes(id)) picked.push(id);
+  }
+  const avoid = new Set(choice.avoid ?? []);
 
   const ranked = [...usable].sort((a, b) => {
     const groupDifference = groupOf(a) - groupOf(b);
@@ -85,7 +95,7 @@ export function pickFreeModels(catalog: CatalogModel[], preferred: string[] = []
   });
   for (const model of ranked) {
     if (picked.length >= MAX_PICKED) break;
-    if (!picked.includes(model.id)) picked.push(model.id);
+    if (!picked.includes(model.id) && !avoid.has(model.id)) picked.push(model.id);
   }
 
   picked.push(FREE_ROUTER);
@@ -106,7 +116,7 @@ export function fallbackModels(preferred: string[]): string[] {
   return models;
 }
 
-let cached: { models: string[]; fetchedAt: number } | null = null;
+let cached: { catalog: CatalogModel[]; fetchedAt: number } | null = null;
 
 async function fetchCatalog(): Promise<CatalogModel[]> {
   const response = await fetch(MODELS_URL, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
@@ -115,14 +125,14 @@ async function fetchCatalog(): Promise<CatalogModel[]> {
   return json.data ?? [];
 }
 
-// The models to try now. Reading the list is free (it is not a chat call) and is cached for a few hours.
-export async function loadModels(): Promise<string[]> {
-  if (cached && Date.now() - cached.fetchedAt < CACHE_MS) return cached.models;
+// The models to try now. Reading the list is free (it is not a chat call); the list is cached for a few hours.
+export async function loadModels(choice: ModelChoice = {}): Promise<string[]> {
   const preferred = preferredModels();
+  if (cached && Date.now() - cached.fetchedAt < CACHE_MS) return pickFreeModels(cached.catalog, preferred, choice);
   try {
-    const models = pickFreeModels(await fetchCatalog(), preferred);
-    cached = { models, fetchedAt: Date.now() };
-    return models;
+    const catalog = await fetchCatalog();
+    cached = { catalog, fetchedAt: Date.now() };
+    return pickFreeModels(catalog, preferred, choice);
   } catch {
     return fallbackModels(preferred); // not cached, so the next call tries the list again
   }

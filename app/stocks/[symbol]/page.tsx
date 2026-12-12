@@ -1,4 +1,5 @@
-// Stock page (/stocks/JKH.N0000): price chart with signals, today's analysis, key numbers, results, events, director dealings and signal history.
+// Stock page (/stocks/JKH.N0000): today's signal (folded; open it for the why), price chart with averages, bands, volume and RSI,
+// this stock's signal accuracy, key numbers, results, events, director dealings and signal history.
 import { notFound } from 'next/navigation';
 import Form from 'next/form';
 import FlashMessage from '@/components/FlashMessage';
@@ -6,7 +7,10 @@ import BackLink from '@/components/BackLink';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { NewsItem } from '@/components/NewsItem';
-import { PriceChart } from '@/components/PriceChart';
+import { TechnicalChart } from '@/components/TechnicalChart';
+import { AccuracyChart } from '@/components/AccuracyChart';
+import { technicalSeries } from '@/lib/indicators/series';
+import { groupBy, OutcomeRow } from '@/lib/scoring/accuracy';
 import { SignalBadge } from '@/components/SignalBadge';
 import { explainAnalysis, scoreSentence } from '@/lib/notify/explain';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
@@ -42,6 +46,8 @@ import { loadConnectionInputs } from '@/lib/connections/load';
 export const dynamic = 'force-dynamic';
 
 const CHART_DAYS = 180;
+const WARMUP_DAYS = 60; // extra older days so the 50-day average is already drawn at the left edge of the chart
+const SIGNAL_ORDER = ['STRONG_BUY', 'BUY', 'HOLD', 'SELL', 'STRONG_SELL'];
 const NEWS_LIMIT = 30;
 const HISTORY_LIMIT = 30;
 const ACTIVITY_DAYS = 30;
@@ -123,7 +129,7 @@ export default async function StockDetailPage({
   ]);
 
   const [{ data: prices }, { data: analyses }, { data: latestAnalysis }, { data: indicators }, { data: holding }, { data: links }, { data: outcomes }, { data: activity }, macroEvents] = await Promise.all([
-    client.from('price_daily').select('trade_date, close').eq('stock_id', stock.id).order('trade_date', { ascending: false }).limit(CHART_DAYS),
+    client.from('price_daily').select('trade_date, close, volume').eq('stock_id', stock.id).order('trade_date', { ascending: false }).limit(CHART_DAYS + WARMUP_DAYS),
     // The history only needs a few columns; the full row (with the AI inputs and news) only for the newest analysis.
     client.from('stock_analysis').select('id, analysis_date, signal, confidence, final_score').eq('stock_id', stock.id).order('analysis_date', { ascending: false }).limit(HISTORY_LIMIT),
     client.from('stock_analysis').select('*').eq('stock_id', stock.id).order('analysis_date', { ascending: false }).limit(1).maybeSingle(),
@@ -135,7 +141,7 @@ export default async function StockDetailPage({
       .eq('stock_id', stock.id)
       .order('news_articles(published_at)', { ascending: false })
       .limit(NEWS_LIMIT),
-    client.from('prediction_outcomes').select('hit_5d, ret_5d, stock_analysis!inner(stock_id)').eq('stock_analysis.stock_id', stock.id),
+    client.from('prediction_outcomes').select('hit_5d, hit_20d, ret_5d, ret_20d, aspi_ret_5d, stock_analysis!inner(stock_id, signal)').eq('stock_analysis.stock_id', stock.id),
     client
       .from('activity_signals')
       .select('trade_date, signal_type, severity, risk_level, details')
@@ -184,15 +190,21 @@ export default async function StockDetailPage({
   // Splits, bonus and rights issues: recorded ones adjust older prices; unrecorded jumps are pointed out.
   const [actionsByStock, { data: appliedRows }, { data: issueRows }] = await shareActionsLoad;
   const shareActions = actionsByStock.get(stock.id) ?? [];
-  const rawSeries: [string, number][] = (prices ?? []).map((row) => [row.trade_date, Number(row.close)] as [string, number]).reverse();
-  const chartPoints = adjustCloses(rawSeries, shareActions).map(([date, close]) => ({ date, close }));
+  const priceRows = (prices ?? []).filter((row) => row.close !== null).reverse();
+  const fullSeries: [string, number][] = priceRows.map((row) => [row.trade_date, Number(row.close)] as [string, number]);
+  const rawSeries = fullSeries.slice(-CHART_DAYS); // the warm-up days only feed the averages
+  const adjustedSeries = adjustCloses(fullSeries, shareActions);
+  const technicalPoints = technicalSeries(
+    adjustedSeries.map(([date, close], index) => ({ date, close, volume: numberOrNull(priceRows[index].volume) })),
+    CHART_DAYS,
+  );
   const unexplainedJumps = possibleSplits(rawSeries, shareActions);
   // An announcement is only shown until an action of that kind is recorded after it.
   const announcedIssues = (issueRows ?? [])
     .filter((issue) => !shareActions.some((action) => action.kind === issue.kind && action.exDate >= (issue.announced_on ?? '')))
     .map((issue) => ({ kind: issue.kind, announcedOn: issue.announced_on, url: issue.url }));
   const today = latestAnalysis;
-  const lastClose = chartPoints.at(-1)?.close ?? null;
+  const lastClose = technicalPoints.at(-1)?.close ?? null;
   const pnl = holding && lastClose ? ((lastClose - Number(holding.avg_cost)) / Number(holding.avg_cost)) * 100 : null;
 
   const explanation = today
@@ -202,6 +214,26 @@ export default async function StockDetailPage({
 
   const scored = (outcomes ?? []).filter((row) => row.hit_5d !== null);
   const hits = scored.filter((row) => row.hit_5d).length;
+  // This stock's past signals, grouped by signal, for the accuracy chart.
+  const outcomeRows: OutcomeRow[] = (outcomes ?? []).map((row: any) => {
+    const analysis = Array.isArray(row.stock_analysis) ? row.stock_analysis[0] : row.stock_analysis;
+    return {
+      signal: analysis?.signal ?? 'HOLD',
+      confidence: null,
+      model: null,
+      symbol: stock.symbol,
+      ret_5d: numberOrNull(row.ret_5d),
+      ret_20d: numberOrNull(row.ret_20d),
+      aspi_ret_5d: numberOrNull(row.aspi_ret_5d),
+      hit_5d: row.hit_5d,
+      hit_20d: row.hit_20d,
+    };
+  });
+  const accuracyBySignal = groupBy(
+    outcomeRows.filter((row) => row.hit_5d !== null || row.hit_20d !== null),
+    (row) => row.signal,
+  ).sort((a, b) => SIGNAL_ORDER.indexOf(a.label) - SIGNAL_ORDER.indexOf(b.label));
+  const signalMarkers = (analyses ?? []).map((row) => ({ date: row.analysis_date, signal: row.signal }));
 
   const indicatorRows: [string, string][] = indicators
     ? [
@@ -256,79 +288,95 @@ export default async function StockDetailPage({
         </button>
       </Form>
 
-      <section className="card">
-        <PriceChart points={chartPoints} markers={(analyses ?? []).map((row) => ({ date: row.analysis_date, signal: row.signal }))} />
+      {today && (
+        // Folded by default: the badge and score are enough at a glance; open it for the reasons.
+        <details className="card group">
+          <summary className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="font-semibold">Today&apos;s signal</span>
+            <SignalBadge signal={today.signal} />
+            {today.confidence !== null && today.confidence !== undefined && <span className="text-sm muted">confidence {Math.round(today.confidence * 100)}%</span>}
+            <span className="text-sm muted">score {formatNumber(today.final_score, 0)} · {today.analysis_date}</span>
+            <span className="ml-auto text-xs muted group-open:hidden">Show why</span>
+            <span className="ml-auto hidden text-xs muted group-open:inline">Hide</span>
+          </summary>
+          <div className="mt-4 space-y-4">
+            <section className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-3">
+                <h2 className="font-semibold">Today&apos;s analysis ({today.analysis_date})</h2>
+                <p className="text-sm">{today.news_summary}</p>
+                <p className="text-sm muted">{today.outlook}</p>
+                {today.model === 'quant-only' && <p className="text-xs text-down">Quant-only: the LLM budget or model was unavailable for this run.</p>}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <h3 className="text-sm font-semibold">Bull points</h3>
+                    {bulletList(today.bull_points)}
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold">Bear points</h3>
+                    {bulletList(today.bear_points)}
+                  </div>
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold">Risks</h3>
+                  {bulletList(today.risks)}
+                </div>
+              </div>
+              <div className="space-y-3">
+                <div>
+                  <h3 className="text-sm font-semibold">If you hold it</h3>
+                  <p className="text-sm">{today.action_for_holder ?? '-'}</p>
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold">If you do not hold it</h3>
+                  <p className="text-sm">{today.action_for_new_buyer ?? '-'}</p>
+                </div>
+                <p className="text-sm">
+                  Support {formatNumber(today.support)} · Resistance {formatNumber(today.resistance)}
+                </p>
+                <p className="text-xs muted">
+                  Score {formatNumber(today.final_score, 0)} (quant {formatNumber(today.quant_score, 0)}) · model {today.model}
+                </p>
+                <div className="table-scroll">
+                  <table className="w-full">
+                    <tbody>
+                      {indicatorRows.map(([label, value]) => (
+                        <tr key={label}>
+                          <td className="table-cell muted">{label}</td>
+                          <td className="table-cell text-right">{value}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-xs muted">AI-generated research aid, not financial advice.</p>
+              </div>
+            </section>
+
+            {explanation && (
+              <section className="space-y-2 border-t pt-4" style={{ borderColor: 'var(--line)' }}>
+                <h2 className="font-semibold">Why {explanation.signalLabel}? (in plain words)</h2>
+                {explanation.priceLine && <p className="text-sm">{explanation.priceLine}</p>}
+                <p className="text-sm">{scoreSentence(explanation)}</p>
+                <p className="text-sm muted">{explanation.zoneLine}</p>
+                <p className="text-sm muted">{explanation.confidenceLine}</p>
+                <ul className="list-disc space-y-1 pl-5 text-sm">
+                  {explanation.reasons.map((reason, index) => (
+                    <li key={index}>{reason}</li>
+                  ))}
+                </ul>
+                <p className="text-sm font-medium">What to do: {explanation.action}</p>
+              </section>
+            )}
+          </div>
+        </details>
+      )}
+
+      <section className="card space-y-2">
+        <h2 className="font-semibold">Price, trend and momentum</h2>
+        <TechnicalChart points={technicalPoints} markers={signalMarkers} />
       </section>
 
-      {today && (
-        <section className="grid gap-4 md:grid-cols-2">
-          <div className="card space-y-3">
-            <h2 className="font-semibold">Today&apos;s analysis ({today.analysis_date})</h2>
-            <p className="text-sm">{today.news_summary}</p>
-            <p className="text-sm muted">{today.outlook}</p>
-            {today.model === 'quant-only' && <p className="text-xs text-down">Quant-only: the LLM budget or model was unavailable for this run.</p>}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <h3 className="text-sm font-semibold">Bull points</h3>
-                {bulletList(today.bull_points)}
-              </div>
-              <div>
-                <h3 className="text-sm font-semibold">Bear points</h3>
-                {bulletList(today.bear_points)}
-              </div>
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold">Risks</h3>
-              {bulletList(today.risks)}
-            </div>
-          </div>
-          <div className="card space-y-3">
-            <div>
-              <h3 className="text-sm font-semibold">If you hold it</h3>
-              <p className="text-sm">{today.action_for_holder ?? '-'}</p>
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold">If you do not hold it</h3>
-              <p className="text-sm">{today.action_for_new_buyer ?? '-'}</p>
-            </div>
-            <p className="text-sm">
-              Support {formatNumber(today.support)} · Resistance {formatNumber(today.resistance)}
-            </p>
-            <p className="text-xs muted">
-              Score {formatNumber(today.final_score, 0)} (quant {formatNumber(today.quant_score, 0)}) · model {today.model}
-            </p>
-            <div className="table-scroll">
-              <table className="w-full">
-                <tbody>
-                  {indicatorRows.map(([label, value]) => (
-                    <tr key={label}>
-                      <td className="table-cell muted">{label}</td>
-                      <td className="table-cell text-right">{value}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="text-xs muted">AI-generated research aid, not financial advice.</p>
-          </div>
-        </section>
-      )}
-
-      {explanation && (
-        <section className="card space-y-2">
-          <h2 className="font-semibold">Why {explanation.signalLabel}? (in plain words)</h2>
-          {explanation.priceLine && <p className="text-sm">{explanation.priceLine}</p>}
-          <p className="text-sm">{scoreSentence(explanation)}</p>
-          <p className="text-sm muted">{explanation.zoneLine}</p>
-          <p className="text-sm muted">{explanation.confidenceLine}</p>
-          <ul className="list-disc space-y-1 pl-5 text-sm">
-            {explanation.reasons.map((reason, index) => (
-              <li key={index}>{reason}</li>
-            ))}
-          </ul>
-          <p className="text-sm font-medium">What to do: {explanation.action}</p>
-        </section>
-      )}
+      <AccuracyChart rows={accuracyBySignal} title="How this stock's signals did" />
 
       {keyRow && (
         <KeyNumbersCard row={keyRow} sector={sectorAverages(screenerRows, stock.sector)} range={priceRange} report={latestReport} />

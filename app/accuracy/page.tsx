@@ -1,10 +1,11 @@
-// Accuracy page (/accuracy): how past signals did (hit rates by signal, confidence, stock), the AI replay and how the scores tune themselves.
+// Accuracy page (/accuracy): how past signals did (a chart by signal, then hit rates by signal, confidence, stock), the AI replay and how the scores tune themselves.
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber } from '@/lib/db/queries';
 import { confidenceBucket, groupBy, GroupStats, groupStats, OutcomeRow } from '@/lib/scoring/accuracy';
 import { loadAiSimulation } from '@/lib/scoring/simulate-load';
 import { AiSimulationCard } from '@/components/AiSimulationCard';
 import { CalibrationCard } from '@/components/CalibrationCard';
+import { AccuracyChart } from '@/components/AccuracyChart';
 import { loadCalibration } from '@/lib/scoring/calibration-store';
 
 export const dynamic = 'force-dynamic';
@@ -81,6 +82,7 @@ export default async function AccuracyPage() {
         Compares each past signal with what the price did afterwards. BUY is a hit if the price rose, SELL if it fell, HOLD if it stayed within 3%. Let the system run for
         4-6 weeks before trusting these numbers.
       </p>
+      {rows.length > 0 && <AccuracyChart rows={bySignal} title="Signal accuracy at a glance" />}
       <AiSimulationCard result={simulation} />
       <CalibrationCard calibration={calibration} updatedAt={calibration.updatedAt} />
       {rows.length === 0 ? (

@@ -1,6 +1,7 @@
-// Card: daily foreign buying minus selling on the CSE, as small bars.
+// Card: daily foreign buying minus selling on the CSE (bars), the running total over the period, and the ASPI for context.
 import { formatNumber } from '@/lib/db/queries';
 import { flowSentence, FlowDay, summariseFlows } from '@/lib/market/flows';
+import { TimeChart, TimeLegend, TimePanel, TimePoint } from './TimeChart';
 
 export interface MarketDayRow {
   trade_date: string;
@@ -12,16 +13,38 @@ export interface MarketDayRow {
   market_dy: number | null;
 }
 
-const BAR_AREA_PX = 48; // height of each half (buying above the line, selling below)
+// Blue / orange: categorical slots 1 and 2 of the dataviz palette, checked on the dark card; the tooltip also says
+// "bought" or "sold", so the direction never rests on colour alone.
+const BUY_COLOR = '#338ced';
+const SELL_COLOR = '#e76624';
+const TOTAL_COLOR = '#9887ef';
+const ASPI_COLOR = '#00a888';
 
-// Foreign investors' daily net buying (blue, above the line) or selling (orange, below), newest on the right.
-// Blue/orange is the app's colour-blind-safe pair; each bar also has a tooltip with the exact figure.
-export function ForeignFlowCard({ days }: { days: MarketDayRow[] }) {
+const PANELS: TimePanel[] = [
+  {
+    title: 'Each day',
+    kind: 'bars',
+    format: 'rupeesShort',
+    height: 110,
+    series: [{ key: 'net', label: 'Net', color: BUY_COLOR }],
+    signColors: { positive: BUY_COLOR, negative: SELL_COLOR, positiveLabel: 'Net bought', negativeLabel: 'Net sold' },
+  },
+  { title: 'Running total over the period', kind: 'lines', format: 'rupeesShort', height: 70, zeroLine: true, series: [{ key: 'total', label: 'Running total', color: TOTAL_COLOR }] },
+  { title: 'ASPI', kind: 'lines', format: 'integer', height: 60, series: [{ key: 'aspi', label: 'ASPI', color: ASPI_COLOR }] },
+];
+
+export function ForeignFlowCard({ days, aspi = [] }: { days: MarketDayRow[]; aspi?: [string, number][] }) {
   const oldestFirst = [...days].reverse();
   const flowDays: FlowDay[] = oldestFirst.filter((day) => day.foreign_net !== null).map((day) => ({ date: day.trade_date, net: Number(day.foreign_net) }));
   const latest = days[0];
-  const biggest = Math.max(1, ...flowDays.map((day) => Math.abs(day.net)));
   const summary = summariseFlows(flowDays);
+  const aspiByDate = new Map(aspi);
+  let running = 0;
+  const points: TimePoint[] = flowDays.map((day) => {
+    running += day.net;
+    return { date: day.date, net: day.net, total: running, aspi: aspiByDate.get(day.date) ?? null };
+  });
+  const panels = aspi.length > 0 ? PANELS : PANELS.slice(0, 2);
 
   return (
     <section className="card space-y-3">
@@ -32,26 +55,8 @@ export function ForeignFlowCard({ days }: { days: MarketDayRow[] }) {
       {flowDays.length === 0 && <p className="text-sm muted">No data yet: it is saved every trading day from now on by the market-data job.</p>}
       {flowDays.length > 0 && (
         <>
-          <div className="flex items-center gap-1" role="img" aria-label="Daily foreign net buying and selling">
-            {flowDays.map((day) => {
-              const height = Math.max(2, (Math.abs(day.net) / biggest) * BAR_AREA_PX);
-              const buying = day.net >= 0;
-              return (
-                <div key={day.date} className="flex flex-1 flex-col" title={`${day.date}: net ${buying ? 'bought' : 'sold'} Rs ${formatNumber(Math.abs(day.net) / 1e6, 0)} mn`}>
-                  <div className="flex flex-col justify-end" style={{ height: BAR_AREA_PX }}>
-                    {buying && <div className="rounded-t bg-blue-600 transition-all duration-700" style={{ height }} />}
-                  </div>
-                  <div style={{ height: 1, background: 'var(--muted)' }} />
-                  <div style={{ height: BAR_AREA_PX }}>{!buying && <div className="rounded-b bg-orange-500 transition-all duration-700" style={{ height }} />}</div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex justify-between text-xs muted">
-            <span>{flowDays[0].date}</span>
-            <span>Blue = net buying · orange = net selling</span>
-            <span>{flowDays[flowDays.length - 1].date}</span>
-          </div>
+          <TimeLegend panels={panels} />
+          <TimeChart points={points} panels={panels} ariaLabel="Daily foreign net buying and selling, running total and the ASPI" />
           <p className="text-sm">{flowSentence(summary)}</p>
         </>
       )}

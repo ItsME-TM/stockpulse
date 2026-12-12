@@ -1,6 +1,9 @@
 // Card: expected dividend income for the next 12 months, by month (Portfolio page).
 import { formatNumber } from '@/lib/db/queries';
 import { DIVIDEND_TAX_PCT, IncomePlan, xdSentence } from '@/lib/events/income';
+import type { ReceivedMonth } from '@/lib/events/received';
+
+const RECEIVED_COLOR = '#00a888'; // dataviz slot 3: kept apart from the blue of the months ahead
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -19,21 +22,44 @@ const STEADY_TEXT: Record<string, string> = {
   none: 'no dividend seen',
 };
 
-// Next 12 months of dividends (declared + last year's repeated), yield on cost and how steadily each company pays.
-export function DividendIncomeCard({ plan }: { plan: IncomePlan }) {
-  const biggest = Math.max(1, ...plan.months.map((month) => month.announcedRs + month.expectedRs));
+// Last 12 months received (from your dividend records), the next 12 (declared + last year's repeated), yield on cost
+// and how steadily each company pays. Both rows of bars share one scale so they can be compared.
+export function DividendIncomeCard({ plan, received = [] }: { plan: IncomePlan; received?: ReceivedMonth[] }) {
+  const receivedTotal = received.reduce((sum, month) => sum + month.amountRs, 0);
+  const biggest = Math.max(1, ...plan.months.map((month) => month.announcedRs + month.expectedRs), ...received.map((month) => month.amountRs));
   const xd = xdSentence(plan.xdDrop);
   return (
     <section className="card space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-semibold">Dividend income, next 12 months</h2>
+        <h2 className="font-semibold">{receivedTotal > 0 ? 'Dividend income' : 'Dividend income, next 12 months'}</h2>
         <span className="text-sm">
-          about <span className="font-semibold">{rupees(plan.nextYearRs)}</span>{' '}
+          {receivedTotal > 0 ? 'next 12 months ' : ''}about <span className="font-semibold">{rupees(plan.nextYearRs)}</span>{' '}
           <span className="muted">
             ({rupees(plan.nextYearAfterTaxRs)} after {DIVIDEND_TAX_PCT}% tax)
           </span>
         </span>
       </div>
+      {receivedTotal > 0 && (
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span className="font-medium">Received, last 12 months</span>
+            <span>
+              <span className="font-semibold">{rupees(receivedTotal)}</span> <span className="text-xs muted">after tax, from your dividend records</span>
+            </span>
+          </div>
+          <div className="flex h-28 items-end gap-1" role="img" aria-label="Dividends received per month">
+            {received.map((month) => (
+              <div key={month.month} className="flex flex-1 flex-col items-center gap-1" title={`${monthLabel(month.month)}: ${rupees(month.amountRs)} received`}>
+                <div className="flex w-full flex-col justify-end" style={{ height: '5.5rem' }}>
+                  {month.amountRs > 0 && <div className="w-full rounded-t" style={{ height: `${(month.amountRs / biggest) * 100}%`, background: RECEIVED_COLOR }} />}
+                </div>
+                <span className="text-[10px] muted">{monthLabel(month.month)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="pt-1 text-sm font-medium">Coming, next 12 months</div>
+        </div>
+      )}
       <div className="flex h-28 items-end gap-1" role="img" aria-label="Expected dividend income per month">
         {plan.months.map((month) => {
           const total = month.announcedRs + month.expectedRs;

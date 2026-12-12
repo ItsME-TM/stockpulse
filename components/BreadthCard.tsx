@@ -2,6 +2,21 @@
 // new 52-week highs vs lows, and turnover vs its usual level. Shows what the ASPI alone can hide.
 import { formatNumber, formatRupeesShort } from '@/lib/db/queries';
 import { MarketBreadth } from '@/lib/market/breadth';
+import { TimeChart, TimeLegend, TimePanel, TimePoint } from './TimeChart';
+
+// Dataviz palette slots (dark steps), checked on the card; each panel has its own scale and title.
+const BREADTH_PANELS: TimePanel[] = [
+  { title: 'ASPI', kind: 'lines', format: 'integer', height: 70, series: [{ key: 'aspi', label: 'ASPI', color: '#00a888' }] },
+  {
+    title: 'Advance-decline line',
+    kind: 'lines',
+    format: 'integer',
+    height: 80,
+    zeroLine: true,
+    series: [{ key: 'advanceDecline', label: 'Advance-decline', color: '#338ced' }],
+  },
+  { title: 'Stocks above their 50-day average', kind: 'lines', format: 'pct', height: 60, range: [0, 100], series: [{ key: 'above50Pct', label: 'Above 50-day avg', color: '#e76624' }] },
+];
 
 function Figure({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
@@ -60,6 +75,21 @@ export function BreadthCard({ breadth }: { breadth: MarketBreadth | null }) {
         <Figure label="New 52-week highs / lows" value={`${breadth.newHighs} / ${breadth.newLows}`} />
         <Figure label="Turnover" value={breadth.turnoverRs === null ? '-' : formatRupeesShort(breadth.turnoverRs)} note={signedPct(breadth.turnoverVsAveragePct)} />
       </div>
+
+      {(breadth.history ?? []).length > 1 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">Last {breadth.history.length} trading days</h3>
+          <TimeLegend panels={BREADTH_PANELS} />
+          <TimeChart
+            points={breadth.history.map((day) => ({ ...day }) as TimePoint)}
+            panels={BREADTH_PANELS}
+            ariaLabel="ASPI, advance-decline line and share of stocks above their 50-day average"
+          />
+          <p className="text-xs muted">
+            The advance-decline line is a running total of rising minus falling stocks. When the ASPI climbs but this line falls, the rise rests on a few big stocks and tends to be fragile.
+          </p>
+        </div>
+      )}
 
       <p className="text-xs muted">
         Prices adjusted for recorded splits and bonus issues. More stocks above their 200-day average means more shares are in long-term

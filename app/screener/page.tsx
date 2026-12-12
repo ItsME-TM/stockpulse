@@ -6,6 +6,7 @@ import AutoSubmitCheckbox from '@/components/AutoSubmitCheckbox';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { todaySLT } from '@/lib/dates';
+import { ValuationScatter } from '@/components/ValuationScatter';
 import { loadScreenerSourcesCached } from '@/lib/fundamentals/load';
 import { buildScreenerRow, filterRows, hiddenByDefault, GLOSSARY, parseFilters, ScreenerFilters, ScreenerRow, SIZE_BANDS, SortKey, sortRows } from '@/lib/fundamentals/screener';
 
@@ -247,6 +248,20 @@ export default async function ScreenerPage({ searchParams }: { searchParams: Pro
           </Link>
         ))}
       </div>
+
+      <ValuationScatter
+        rows={rows.map((row) => ({
+          symbol: row.symbol,
+          name: row.name,
+          sector: row.sector,
+          pe: row.pe,
+          pbv: row.pbv,
+          roePct: row.roePct,
+          dividendYieldPct: row.dividendYieldPct,
+          marketCap: row.marketCap,
+          mine: myStockIds.has(row.id),
+        }))}
+      />
 
       {/* Scrolls inside the card so the column headers can stay visible. */}
       <section className="card max-h-[75vh] overflow-auto p-0">

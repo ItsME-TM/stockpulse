@@ -11,7 +11,7 @@ import { marketBreadth, MarketBreadth } from './breadth';
 
 const HISTORY_DAYS = 400; // enough trading days for the 200-day average and the 52-week high
 const TURNOVER_DAYS = 45;
-const ASPI_DAYS = 14;
+const ASPI_DAYS = 200; // covers the breadth chart's 120 trading days
 
 async function readBreadth(): Promise<MarketBreadth | null> {
   const db = getServiceClient();

@@ -1,6 +1,6 @@
-// Tests: the dashboard's one-line market summary and the master overview chart's series.
+// Tests: the dashboard's one-line market summary and short dates.
 import { describe, expect, it } from 'vitest';
-import { dayBreadth, holdingsValueByDate, oneLineBrief, overviewDays, rebaseWindow, shortDate } from '@/lib/market/overview';
+import { dayBreadth, oneLineBrief, shortDate } from '@/lib/market/overview';
 
 describe('oneLineBrief', () => {
   it('puts the ASPI move, the S&P SL20 and breadth in one sentence', () => {
@@ -35,40 +35,5 @@ describe('dayBreadth', () => {
       { stockId: 3, date: '2026-12-11', close: 5 }, // no prior close: ignored
     ];
     expect(dayBreadth(rows, '2026-12-11', '2026-12-10')).toEqual({ rising: 1, falling: 1 });
-  });
-});
-
-describe('holdingsValueByDate', () => {
-  it('carries the last close forward and waits until every holding has a price', () => {
-    const values = holdingsValueByDate(
-      ['2026-01-01', '2026-01-02', '2026-01-03'],
-      [
-        { quantity: 10, closes: [['2026-01-01', 5], ['2026-01-03', 6]] },
-        { quantity: 2, closes: [['2026-01-02', 100]] },
-      ],
-    );
-    expect(values).toEqual([null, 250, 260]);
-  });
-});
-
-describe('rebaseWindow', () => {
-  it('turns each line into % change from the start of the range', () => {
-    const days = overviewDays(
-      [
-        { date: 'd1', value: 100, changePct: null, turnover: 1 },
-        { date: 'd2', value: 110, changePct: null, turnover: 2 },
-        { date: 'd3', value: 121, changePct: null, turnover: 3 },
-      ],
-      [
-        { date: 'd2', value: 50, changePct: null, turnover: null },
-        { date: 'd3', value: 45, changePct: null, turnover: null },
-      ],
-      [],
-    );
-    const { points, changes } = rebaseWindow(days, 2);
-    expect(points.map((point) => point.aspi)).toEqual([0, 10]);
-    expect(points.map((point) => point.sl20)).toEqual([0, -10]);
-    expect(changes).toEqual({ aspi: 10, sl20: -10, holdings: null });
-    expect(points[1].turnover).toBe(3);
   });
 });

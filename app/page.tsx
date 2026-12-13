@@ -1,13 +1,9 @@
-// Dashboard (/): one-line market summary and mood, portfolio value, ASPI / S&P SL20 mini charts, the market overview
-// chart, your signals and top news.
+// Dashboard (/): one-line market summary and mood, portfolio value, ASPI / S&P SL20 mini charts, your signals and top news.
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent, getLastCloses, getLatestAnalyses } from '@/lib/db/queries';
-import { addDays, todaySLT } from '@/lib/dates';
-import { loadCloses } from '@/lib/performance/load';
-import { IndexRow, oneLineBrief, overviewDays } from '@/lib/market/overview';
+import { IndexRow, oneLineBrief } from '@/lib/market/overview';
 import { loadDayBreadth } from '@/lib/market/overview-load';
-import { MarketOverviewChart } from '@/components/MarketOverviewChart';
 import { MoodGauge } from '@/components/MoodGauge';
 import { NewsItem } from '@/components/NewsItem';
 import { PriceChart } from '@/components/PriceChart';
@@ -18,22 +14,19 @@ export const metadata = { title: 'Dashboard' };
 
 const TOP_NEWS_COUNT = 5;
 const SPARKLINE_DAYS = 30;
-const OVERVIEW_CALENDAR_DAYS = 380; // a little over a year, for the 1Y range
 
 export default async function DashboardPage() {
   const { client } = await getCurrentUser();
 
   // Everything that does not depend on the holdings runs in the first parallel batch.
-  const overviewStart = addDays(todaySLT(), -OVERVIEW_CALENDAR_DAYS);
   const [{ data: brief }, { data: indexRows }, { data: holdings }, { data: news }, breadth] = await Promise.all([
     client.from('market_brief').select('*').order('brief_date', { ascending: false }).limit(1).maybeSingle(),
     client
       .from('index_daily')
       .select('index_code, trade_date, value, change_pct, turnover')
       .in('index_code', ['ASPI', 'SPSL20'])
-      .gte('trade_date', overviewStart)
-      .order('trade_date', { ascending: true })
-      .limit(1000),
+      .order('trade_date', { ascending: false })
+      .limit(SPARKLINE_DAYS * 2),
     client.from('holdings').select('quantity, avg_cost, stock_id, stocks(symbol, name)'),
     client
       .from('news_articles')
@@ -45,11 +38,7 @@ export default async function DashboardPage() {
   ]);
 
   const stockIds = (holdings ?? []).map((holding) => holding.stock_id as number);
-  const [{ latest, previous }, closes, history] = await Promise.all([
-    getLatestAnalyses(client, stockIds),
-    getLastCloses(client, stockIds),
-    loadCloses(client, stockIds, overviewStart),
-  ]);
+  const [{ latest, previous }, closes] = await Promise.all([getLatestAnalyses(client, stockIds), getLastCloses(client, stockIds)]);
 
   let portfolioValue = 0;
   let portfolioCost = 0;
@@ -77,7 +66,7 @@ export default async function DashboardPage() {
   });
   const pnl = portfolioValue - portfolioCost;
 
-  // Oldest first, a year of each index: the overview chart uses all of it, the mini charts the last month.
+  // Oldest first, the last month of each index.
   const indexByCode = (code: string): IndexRow[] =>
     (indexRows ?? [])
       .filter((row) => row.index_code === code && row.value !== null)
@@ -86,16 +75,10 @@ export default async function DashboardPage() {
         value: Number(row.value),
         changePct: row.change_pct === null ? null : Number(row.change_pct),
         turnover: row.turnover === null ? null : Number(row.turnover),
-      }));
-  const aspiYear = indexByCode('ASPI');
-  const sl20Year = indexByCode('SPSL20');
-  const aspi = aspiYear.slice(-SPARKLINE_DAYS);
-  const sl20 = sl20Year.slice(-SPARKLINE_DAYS);
-  const overview = overviewDays(
-    aspiYear,
-    sl20Year,
-    (holdings ?? []).map((holding: any) => ({ quantity: Number(holding.quantity), closes: history.get(holding.stock_id) ?? [] })),
-  );
+      }))
+      .reverse();
+  const aspi = indexByCode('ASPI');
+  const sl20 = indexByCode('SPSL20');
   const briefLine = oneLineBrief({ aspi: aspi.at(-1) ?? null, sl20: sl20.at(-1) ?? null, breadth });
 
   return (
@@ -136,8 +119,6 @@ export default async function DashboardPage() {
           </div>
         ))}
       </section>
-
-      <MarketOverviewChart days={overview} />
 
       <section>
         <h2 className="mb-2 font-semibold">Your signals</h2>

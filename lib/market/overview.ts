@@ -1,5 +1,4 @@
-// Dashboard overview: the one-line market summary and the master chart's series (ASPI, S&P SL20 and your holdings,
-// each as % change from the start of the chosen range, plus ASPI turnover).
+// Dashboard: the one-line market summary (ASPI move, S&P SL20, how many stocks rose and fell) and short dates.
 
 export interface IndexRow {
   date: string;
@@ -61,75 +60,4 @@ export function dayBreadth(rows: { stockId: number; date: string; close: number 
     else if (close < before) falling += 1;
   }
   return { rising, falling };
-}
-
-export interface HoldingCloses {
-  quantity: number;
-  closes: [string, number][]; // sorted by date
-}
-
-// What today's holdings were worth on each date (the last known close of each), or null until every holding has a price.
-export function holdingsValueByDate(dates: string[], holdings: HoldingCloses[]): (number | null)[] {
-  if (holdings.length === 0) return dates.map(() => null);
-  const cursors = holdings.map(() => -1);
-  return dates.map((date) => {
-    let total = 0;
-    for (let index = 0; index < holdings.length; index++) {
-      const { closes, quantity } = holdings[index];
-      while (cursors[index] + 1 < closes.length && closes[cursors[index] + 1][0] <= date) cursors[index] += 1;
-      if (cursors[index] < 0) return null;
-      total += closes[cursors[index]][1] * quantity;
-    }
-    return total;
-  });
-}
-
-export interface OverviewDay {
-  date: string;
-  aspi: number | null;
-  sl20: number | null;
-  holdings: number | null;
-  turnover: number | null;
-}
-
-// One row per ASPI trading day, with the S&P SL20 and your holdings' value lined up on it.
-export function overviewDays(aspi: IndexRow[], sl20: IndexRow[], holdings: HoldingCloses[]): OverviewDay[] {
-  const sl20ByDate = new Map(sl20.map((row) => [row.date, row.value]));
-  const dates = aspi.map((row) => row.date);
-  const values = holdingsValueByDate(dates, holdings);
-  return aspi.map((row, index) => ({
-    date: row.date,
-    aspi: row.value,
-    sl20: sl20ByDate.get(row.date) ?? null,
-    holdings: values[index],
-    turnover: row.turnover,
-  }));
-}
-
-export type OverviewSeriesKey = 'aspi' | 'sl20' | 'holdings';
-
-export interface OverviewPoint {
-  date: string;
-  aspi: number | null;
-  sl20: number | null;
-  holdings: number | null;
-  turnover: number | null;
-}
-
-// The last `tradingDays` days, each line as % change from its first value in the window.
-export function rebaseWindow(days: OverviewDay[], tradingDays: number): { points: OverviewPoint[]; changes: Record<OverviewSeriesKey, number | null> } {
-  const window = days.slice(-tradingDays);
-  const keys: OverviewSeriesKey[] = ['aspi', 'sl20', 'holdings'];
-  const bases = Object.fromEntries(keys.map((key) => [key, window.find((day) => day[key] !== null && day[key] !== 0)?.[key] ?? null])) as Record<OverviewSeriesKey, number | null>;
-  const points = window.map((day) => {
-    const point: OverviewPoint = { date: day.date, aspi: null, sl20: null, holdings: null, turnover: day.turnover };
-    for (const key of keys) {
-      const base = bases[key];
-      const value = day[key];
-      point[key] = base !== null && value !== null ? Math.round(((value / base - 1) * 100) * 100) / 100 : null;
-    }
-    return point;
-  });
-  const changes = Object.fromEntries(keys.map((key) => [key, [...points].reverse().find((point) => point[key] !== null)?.[key] ?? null])) as Record<OverviewSeriesKey, number | null>;
-  return { points, changes };
 }

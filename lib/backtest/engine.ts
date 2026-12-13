@@ -4,7 +4,7 @@
 import { TYPICAL_FEE_RATE } from '@/lib/risk/pretrade';
 import { DIVIDEND_TAX_PCT } from '@/lib/events/income';
 
-export type StrategyKey = 'momentum' | 'trend' | 'low_volatility' | 'dividend_yield';
+export type StrategyKey = 'momentum' | 'trend' | 'low_volatility' | 'dividend_yield' | 'ai_signals';
 export type RebalanceEvery = 'monthly' | 'quarterly';
 
 export interface StrategyInfo {
@@ -24,7 +24,15 @@ export const STRATEGIES: StrategyInfo[] = [
     description: 'Buy the highest dividend yields (cash dividends of the last 12 months on file ÷ price).',
     lookbackDays: 20,
   },
+  {
+    key: 'ai_signals',
+    label: "The app's signals",
+    description: 'Buy the stocks the app rated BUY or STRONG BUY (highest score first), using only signals made on or before each rebalance day. Starts when signals were first saved.',
+    lookbackDays: 0,
+  },
 ];
+
+const SIGNAL_FRESH_DAYS = 10; // a signal older than this on the rebalance day no longer counts
 
 const MOMENTUM_DAYS = 63;
 const TREND_AVERAGE_DAYS = 50;
@@ -47,6 +55,7 @@ export interface BacktestInput {
   stocks: StockSeries[];
   aspi: [string, number][]; // [date, value] sorted
   dividends: Map<number, [string, number][]>; // stock -> [ex-date, Rs per share]
+  signals?: Map<number, [string, number, boolean][]>; // stock -> [analysis date, final score, is BUY / STRONG_BUY] sorted (ai_signals)
   strategy: StrategyKey;
   topN: number;
   rebalance: RebalanceEvery;
@@ -131,6 +140,19 @@ function dividendYieldScore(points: [string, number, number][], at: number, divi
   return paid / points[at][1];
 }
 
+// The newest saved signal on or before the day (and not stale): its score if it said BUY / STRONG BUY.
+export function signalScore(signals: [string, number, boolean][], date: string): number | null {
+  let latest: [string, number, boolean] | null = null;
+  for (const entry of signals) {
+    if (entry[0] > date) break;
+    latest = entry;
+  }
+  if (!latest) return null;
+  const ageDays = (Date.parse(date) - Date.parse(latest[0])) / 86_400_000;
+  if (ageDays > SIGNAL_FRESH_DAYS || !latest[2]) return null;
+  return latest[1];
+}
+
 function averageTurnover(points: [string, number, number][], at: number): number {
   const recent = points.slice(Math.max(0, at - TURNOVER_DAYS + 1), at + 1);
   if (recent.length === 0) return 0;
@@ -171,10 +193,11 @@ function priceOf(state: StockState, date: string): number | null {
   return state.series.points[state.cursor][1];
 }
 
-function scoreFor(strategy: StrategyKey, state: StockState, dividends: [string, number][]): number | null {
+function scoreFor(strategy: StrategyKey, state: StockState, dividends: [string, number][], signals: [string, number, boolean][]): number | null {
   const { points } = state.series;
   const at = state.cursor;
   if (at < 0) return null;
+  if (strategy === 'ai_signals') return signalScore(signals, points[at][0]);
   if (strategy === 'momentum') return momentumScore(points, at);
   if (strategy === 'trend') return trendScore(points, at);
   if (strategy === 'low_volatility') return lowVolatilityScore(points, at);
@@ -187,7 +210,13 @@ export function runBacktest(input: BacktestInput): BacktestResult | null {
   const calendar = input.aspi.length > 0 ? input.aspi.map(([date]) => date) : Array.from(new Set(input.stocks.flatMap((stock) => stock.points.map(([date]) => date)))).sort();
   if (calendar.length <= strategy.lookbackDays) return null;
 
-  const firstAllowed = calendar[strategy.lookbackDays];
+  let firstAllowed = calendar[strategy.lookbackDays];
+  if (input.strategy === 'ai_signals') {
+    // Only from the first saved signal: before that the rule had nothing to go on.
+    const firstSignal = Array.from(input.signals?.values() ?? []).reduce<string | null>((first, list) => (list[0] && (!first || list[0][0] < first) ? list[0][0] : first), null);
+    if (!firstSignal) return null;
+    if (firstSignal > firstAllowed) firstAllowed = firstSignal;
+  }
   const rebalances = rebalanceDates(calendar, firstAllowed, input.rebalance);
   if (rebalances.length === 0) return null;
   const startDate = rebalances[0];
@@ -232,7 +261,10 @@ export function runBacktest(input: BacktestInput): BacktestResult | null {
       const positionRs = total / input.topN;
       const neededTurnover = positionRs / (LIQUIDITY_TRADE_DAYS * LIQUIDITY_SHARE_OF_VOLUME);
       const scored = states
-        .map((state) => ({ state, score: scoreFor(input.strategy, state, input.dividends.get(state.series.stockId) ?? []) }))
+        .map((state) => ({
+          state,
+          score: scoreFor(input.strategy, state, input.dividends.get(state.series.stockId) ?? [], input.signals?.get(state.series.stockId) ?? []),
+        }))
         .filter((item): item is { state: StockState; score: number } => item.score !== null && priceOf(item.state, date) !== null)
         .sort((a, b) => b.score - a.score);
       const picks: StockState[] = [];

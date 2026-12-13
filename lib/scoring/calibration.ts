@@ -31,6 +31,7 @@ export interface CalibrationSample {
   model?: string | null; // null or 'quant-only' when no LLM answered
   holdBand?: number | null; // how calm a HOLD had to stay (the stock's volatility); 3% when missing
   final?: number | null; // the final score the signal came from (formula + applied nudge)
+  date?: string | null; // analysis date (YYYY-MM-DD), for the out-of-sample check
 }
 
 export interface ThresholdCalibration extends SignalThresholds {

@@ -3,6 +3,7 @@
 // Line chart of closing prices, with optional coloured dots where signals were given.
 import { useId } from 'react';
 import { useElementWidth } from './useElementWidth';
+import { shortDate } from '@/lib/market/overview';
 
 interface PricePoint {
   date: string;
@@ -31,7 +32,18 @@ const MARKER_COLORS: Record<string, string> = {
 
 // Dependency-free SVG line chart with optional signal markers. Drawn at the real pixel width, so the line fills the card
 // and the dots stay round on any screen.
-export function PriceChart({ points, markers = [], compact = false }: { points: PricePoint[]; markers?: SignalMarker[]; compact?: boolean }) {
+// showDates: small start / middle / end dates under the line (used by the dashboard mini charts).
+export function PriceChart({
+  points,
+  markers = [],
+  compact = false,
+  showDates = false,
+}: {
+  points: PricePoint[];
+  markers?: SignalMarker[];
+  compact?: boolean;
+  showDates?: boolean;
+}) {
   const { ref: frameRef, width } = useElementWidth<HTMLDivElement>(DEFAULT_WIDTH);
   const fillId = `price-fill-${useId().replace(/:/g, '')}`; // unique per chart: several can be on one page
   if (points.length < 2) return <p className="text-sm muted">Not enough price history yet.</p>;
@@ -73,6 +85,13 @@ export function PriceChart({ points, markers = [], compact = false }: { points: 
             );
           })}
       </svg>
+      {showDates && (
+        <div className="mt-1 flex justify-between text-[10px] leading-none muted">
+          <span>{shortDate(points[0].date)}</span>
+          <span>{shortDate(points[Math.floor((points.length - 1) / 2)].date)}</span>
+          <span>{shortDate(points[points.length - 1].date)}</span>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,7 +1,13 @@
-// Dashboard (/): market brief and mood, portfolio value, ASPI / S&P SL20 mini charts, your signals and top news.
+// Dashboard (/): one-line market summary and mood, portfolio value, ASPI / S&P SL20 mini charts, the market overview
+// chart, your signals and top news.
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent, getLastCloses, getLatestAnalyses } from '@/lib/db/queries';
+import { addDays, todaySLT } from '@/lib/dates';
+import { loadCloses } from '@/lib/performance/load';
+import { IndexRow, oneLineBrief, overviewDays } from '@/lib/market/overview';
+import { loadDayBreadth } from '@/lib/market/overview-load';
+import { MarketOverviewChart } from '@/components/MarketOverviewChart';
 import { MoodGauge } from '@/components/MoodGauge';
 import { NewsItem } from '@/components/NewsItem';
 import { PriceChart } from '@/components/PriceChart';
@@ -12,14 +18,22 @@ export const metadata = { title: 'Dashboard' };
 
 const TOP_NEWS_COUNT = 5;
 const SPARKLINE_DAYS = 30;
+const OVERVIEW_CALENDAR_DAYS = 380; // a little over a year, for the 1Y range
 
 export default async function DashboardPage() {
   const { client } = await getCurrentUser();
 
   // Everything that does not depend on the holdings runs in the first parallel batch.
-  const [{ data: brief }, { data: indexRows }, { data: holdings }, { data: news }] = await Promise.all([
+  const overviewStart = addDays(todaySLT(), -OVERVIEW_CALENDAR_DAYS);
+  const [{ data: brief }, { data: indexRows }, { data: holdings }, { data: news }, breadth] = await Promise.all([
     client.from('market_brief').select('*').order('brief_date', { ascending: false }).limit(1).maybeSingle(),
-    client.from('index_daily').select('index_code, trade_date, value, change_pct').order('trade_date', { ascending: false }).limit(SPARKLINE_DAYS * 2),
+    client
+      .from('index_daily')
+      .select('index_code, trade_date, value, change_pct, turnover')
+      .in('index_code', ['ASPI', 'SPSL20'])
+      .gte('trade_date', overviewStart)
+      .order('trade_date', { ascending: true })
+      .limit(1000),
     client.from('holdings').select('quantity, avg_cost, stock_id, stocks(symbol, name)'),
     client
       .from('news_articles')
@@ -27,10 +41,15 @@ export default async function DashboardPage() {
       .gte('published_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
       .order('published_at', { ascending: false })
       .limit(TOP_NEWS_COUNT),
+    loadDayBreadth(client),
   ]);
 
   const stockIds = (holdings ?? []).map((holding) => holding.stock_id as number);
-  const [{ latest, previous }, closes] = await Promise.all([getLatestAnalyses(client, stockIds), getLastCloses(client, stockIds)]);
+  const [{ latest, previous }, closes, history] = await Promise.all([
+    getLatestAnalyses(client, stockIds),
+    getLastCloses(client, stockIds),
+    loadCloses(client, stockIds, overviewStart),
+  ]);
 
   let portfolioValue = 0;
   let portfolioCost = 0;
@@ -58,16 +77,38 @@ export default async function DashboardPage() {
   });
   const pnl = portfolioValue - portfolioCost;
 
-  const indexByCode = (code: string) => (indexRows ?? []).filter((row) => row.index_code === code).reverse();
-  const aspi = indexByCode('ASPI');
-  const sl20 = indexByCode('SPSL20');
+  // Oldest first, a year of each index: the overview chart uses all of it, the mini charts the last month.
+  const indexByCode = (code: string): IndexRow[] =>
+    (indexRows ?? [])
+      .filter((row) => row.index_code === code && row.value !== null)
+      .map((row) => ({
+        date: row.trade_date as string,
+        value: Number(row.value),
+        changePct: row.change_pct === null ? null : Number(row.change_pct),
+        turnover: row.turnover === null ? null : Number(row.turnover),
+      }));
+  const aspiYear = indexByCode('ASPI');
+  const sl20Year = indexByCode('SPSL20');
+  const aspi = aspiYear.slice(-SPARKLINE_DAYS);
+  const sl20 = sl20Year.slice(-SPARKLINE_DAYS);
+  const overview = overviewDays(
+    aspiYear,
+    sl20Year,
+    (holdings ?? []).map((holding: any) => ({ quantity: Number(holding.quantity), closes: history.get(holding.stock_id) ?? [] })),
+  );
+  const briefLine = oneLineBrief({ aspi: aspi.at(-1) ?? null, sl20: sl20.at(-1) ?? null, breadth });
 
   return (
     <div className="space-y-6">
       <section className="grid gap-4 md:grid-cols-3">
         <div className="card md:col-span-2">
-          <h2 className="mb-1 font-semibold">{brief?.headline ?? 'No market brief yet'}</h2>
-          <p className="mb-3 text-sm muted">{brief?.summary ?? 'Run the market-brief job from the Admin page to generate one.'}</p>
+          <p className="mb-3 font-semibold leading-snug">{briefLine ?? brief?.headline ?? 'No market data yet.'}</p>
+          {brief?.summary && (
+            <details className="mb-3 text-sm">
+              <summary className="cursor-pointer muted">Read the full brief</summary>
+              <p className="mt-2 muted">{brief.summary}</p>
+            </details>
+          )}
           <MoodGauge mood={brief?.mood} score={brief?.mood_score} />
         </div>
         <div className="card">
@@ -88,13 +129,15 @@ export default async function DashboardPage() {
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="font-semibold">{label}</span>
               <span className="text-sm">
-                {formatNumber(rows.at(-1)?.value)} <span className="muted">{formatPercent(rows.at(-1)?.change_pct)}</span>
+                {formatNumber(rows.at(-1)?.value)} <span className="muted">{formatPercent(rows.at(-1)?.changePct)}</span>
               </span>
             </div>
-            <PriceChart compact points={rows.map((row) => ({ date: row.trade_date, close: Number(row.value) }))} />
+            <PriceChart compact showDates points={rows.map((row) => ({ date: row.date, close: row.value }))} />
           </div>
         ))}
       </section>
+
+      <MarketOverviewChart days={overview} />
 
       <section>
         <h2 className="mb-2 font-semibold">Your signals</h2>

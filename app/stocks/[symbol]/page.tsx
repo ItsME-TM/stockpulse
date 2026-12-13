@@ -15,6 +15,7 @@ import { quarterlyResults } from '@/lib/fundamentals/quarters';
 import { HolderHistoryChart } from '@/components/HolderHistoryChart';
 import { holderHistory } from '@/lib/whales/history';
 import { gradeVsMarket, groupBy, OutcomeRow } from '@/lib/scoring/accuracy';
+import { holdBandPct } from '@/lib/scoring/scores';
 import { SignalBadge } from '@/components/SignalBadge';
 import { explainAnalysis, scoreSentence } from '@/lib/notify/explain';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
@@ -156,7 +157,7 @@ export default async function StockDetailPage({
       .eq('stock_id', stock.id)
       .order('news_articles(published_at)', { ascending: false })
       .limit(NEWS_LIMIT),
-    client.from('prediction_outcomes').select('hit_5d, hit_20d, ret_5d, ret_20d, aspi_ret_5d, stock_analysis!inner(stock_id, signal)').eq('stock_analysis.stock_id', stock.id),
+    client.from('prediction_outcomes').select('hit_5d, hit_20d, ret_5d, ret_20d, aspi_ret_5d, stock_analysis!inner(stock_id, signal, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close)').eq('stock_analysis.stock_id', stock.id),
     client
       .from('activity_signals')
       .select('trade_date, signal_type, severity, risk_level, details')
@@ -233,7 +234,7 @@ export default async function StockDetailPage({
   // This stock's past signals, graded against the ASPI, grouped by signal for the accuracy chart.
   const outcomeRows: OutcomeRow[] = (outcomes ?? []).map((row: any) => {
     const analysis = Array.isArray(row.stock_analysis) ? row.stock_analysis[0] : row.stock_analysis;
-    return {
+    const outcome: OutcomeRow = {
       signal: analysis?.signal ?? 'HOLD',
       confidence: null,
       model: null,
@@ -244,7 +245,8 @@ export default async function StockDetailPage({
       hit_5d: row.hit_5d,
       hit_20d: row.hit_20d,
     };
-  }).map(gradeVsMarket);
+    return gradeVsMarket(outcome, holdBandPct(numberOrNull(analysis?.atr), numberOrNull(analysis?.close), 5));
+  });
   const scored = outcomeRows.filter((row) => row.hit_5d !== null);
   const hits = scored.filter((row) => row.hit_5d).length;
   const accuracyBySignal = groupBy(

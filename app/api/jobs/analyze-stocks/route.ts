@@ -9,7 +9,7 @@ import { BudgetExhaustedError, askJson } from '@/lib/llm/openrouter';
 import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
 import { ANALYST_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { StockAnalysisOutput, stockAnalysisBatchSchema } from '@/lib/llm/schemas';
-import { confidence, finalScore, MAX_SCALED_ADJUSTMENT, quantScore, signalFromScore } from '@/lib/scoring/scores';
+import { confidence, finalScore, holdBandPct, MAX_SCALED_ADJUSTMENT, quantScore, signalFromScore } from '@/lib/scoring/scores';
 import { buildStockInputs, StockInputs } from '@/lib/scoring/stock-inputs';
 import { percentChange } from '@/lib/indicators/compute';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
@@ -50,7 +50,8 @@ function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisO
   const mood = (inputs.prompt.computed_scores as { market_mood: number }).market_mood;
   const quant = quantScore(inputs.technical, inputs.news, mood, calibration.weights, inputs.facts);
   const final = finalScore(quant, adjustment, MAX_SCALED_ADJUSTMENT);
-  const computedConfidence = confidence(final, inputs.coverage, inputs.articlesIn14Days, inputs.dataAgeDays);
+  // Capped for thinly traded stocks: a few trades move their price, whatever the chart or news say.
+  const computedConfidence = confidence(final, inputs.coverage, inputs.articlesIn14Days, inputs.dataAgeDays, inputs.avgTurnoverRs);
   const rawConfidence = llm ? Math.min(computedConfidence, round2((computedConfidence + llm.confidence) / 2 + 0.05)) : computedConfidence;
   // Adjusted by how often past signals at this confidence were right; the raw value is kept for the next calibration.
   const blendedConfidence = calibrateConfidence(rawConfidence, calibration.confidenceMap);
@@ -61,6 +62,9 @@ function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisO
     // The nudge as the LLM asked for it and the multiplier used, so the next calibration measures the LLM itself.
     llm_adjustment: llm ? requestedAdjustment : null,
     nudge_scale: llm ? nudgeScale : null,
+    // How calm a HOLD must stay vs the ASPI to count as right, from this stock's volatility (also re-derived by evaluate).
+    hold_band_5d: holdBandPct(inputs.atr14, inputs.lastClose, 5),
+    hold_band_20d: holdBandPct(inputs.atr14, inputs.lastClose, 20),
   };
   const atrBand = inputs.atr14 !== null ? inputs.atr14 * ATR_BAND_MULTIPLIER : null;
 

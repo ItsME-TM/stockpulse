@@ -15,6 +15,14 @@ const MAX_RECENT = 8;
 const MAX_MID = 6;
 const MAX_LONG = 4;
 const MAX_PAST_ANALYSES = 3;
+const TURNOVER_DAYS = 20;
+
+// Average rupees traded per day over the last 20 sessions (close x volume); null without volume data.
+export function averageTurnoverRs(rows: { close: number; volume: number | null }[]): number | null {
+  const recent = rows.slice(-TURNOVER_DAYS).filter((row) => row.volume !== null);
+  if (recent.length === 0) return null;
+  return Math.round(recent.reduce((sum, row) => sum + row.close * (row.volume as number), 0) / recent.length);
+}
 
 interface SummarizedArticle {
   id: string;
@@ -42,6 +50,7 @@ export interface StockInputs {
   technical: number;
   news: number;
   facts: number; // company facts, -1..+1
+  avgTurnoverRs: number | null; // Rs traded per day, 20-day average
   coverage: number;
   articlesIn14Days: number;
   articleIds: string[];
@@ -133,6 +142,7 @@ export async function buildStockInputs(
   const news = newsScore(newsInputs);
 
   const stockReturn20d = percentChange(priceRows, 20);
+  const avgTurnoverRs = averageTurnoverRs(priceRows);
   const technical = last
     ? technicalScore({
         close: last.close,
@@ -193,6 +203,7 @@ export async function buildStockInputs(
       brief_mood: marketMood,
       foreign_flow: flows ? flows.direction : null,
       facts_score: facts.score,
+      avg_turnover_rs: avgTurnoverRs,
     },
     company_facts: facts.signs.map((sign) => `${sign.points > 0 ? '+' : sign.points < 0 ? '-' : '0'} ${sign.text}`),
     news_last_3_days: recent.map(slimArticle),
@@ -219,6 +230,7 @@ export async function buildStockInputs(
     technical,
     news: news.score,
     facts: facts.score,
+    avgTurnoverRs,
     coverage: news.coverage,
     articlesIn14Days,
     articleIds: used.map((article) => article.id),

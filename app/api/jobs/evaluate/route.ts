@@ -2,7 +2,7 @@
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { addDays, todaySLT } from '@/lib/dates';
-import { gradeSignal } from '@/lib/scoring/scores';
+import { gradeSignal, holdBandPct } from '@/lib/scoring/scores';
 import { refreshCalibration } from '@/lib/scoring/calibration-store';
 
 export const maxDuration = 60;
@@ -31,7 +31,7 @@ const handler = createJobRoute('evaluate', async () => {
 
   const { data: analyses } = await db
     .from('stock_analysis')
-    .select('id, stock_id, analysis_date, signal, prediction_outcomes(ret_20d)')
+    .select('id, stock_id, analysis_date, signal, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close, prediction_outcomes(ret_20d)')
     .gte('analysis_date', since);
 
   const open = (analyses ?? []).filter((analysis: any) => {
@@ -62,6 +62,9 @@ const handler = createJobRoute('evaluate', async () => {
     const ret20 = returnAfter(closes, analysis.analysis_date, HORIZONS.twentyDay);
     const aspi5 = returnAfter(aspiCloses, analysis.analysis_date, HORIZONS.fiveDay);
     const aspi20 = returnAfter(aspiCloses, analysis.analysis_date, HORIZONS.twentyDay);
+    // A HOLD counts as right if the stock stayed within a band set by its own volatility (ATR on the analysis day).
+    const atr = analysis.atr === null || analysis.atr === undefined ? null : Number(analysis.atr);
+    const close = analysis.close === null || analysis.close === undefined ? null : Number(analysis.close);
     outcomes.push({
       analysis_id: analysis.id,
       ret_1d: ret1,
@@ -69,8 +72,8 @@ const handler = createJobRoute('evaluate', async () => {
       ret_20d: ret20,
       aspi_ret_5d: aspi5,
       // Graded on the return beyond the ASPI, so a rising market does not make every BUY look right.
-      hit_5d: gradeSignal(analysis.signal, ret5, aspi5),
-      hit_20d: gradeSignal(analysis.signal, ret20, aspi20),
+      hit_5d: gradeSignal(analysis.signal, ret5, aspi5, holdBandPct(atr, close, HORIZONS.fiveDay)),
+      hit_20d: gradeSignal(analysis.signal, ret20, aspi20, holdBandPct(atr, close, HORIZONS.twentyDay)),
       evaluated_at: new Date().toISOString(),
     });
   }

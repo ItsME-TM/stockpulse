@@ -1,6 +1,7 @@
 // Accuracy page (/accuracy): how past signals did (a chart by signal, then hit rates by signal, confidence, stock), the AI replay and how the scores tune themselves.
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber } from '@/lib/db/queries';
+import { holdBandPct } from '@/lib/scoring/scores';
 import { confidenceBucket, gradeVsMarket, groupBy, GroupStats, groupStats, OutcomeRow } from '@/lib/scoring/accuracy';
 import { loadAiSimulation } from '@/lib/scoring/simulate-load';
 import { AiSimulationCard } from '@/components/AiSimulationCard';
@@ -45,10 +46,16 @@ function StatsTable({ title, rows }: { title: string; rows: GroupStats[] }) {
   );
 }
 
+function numberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export default async function AccuracyPage() {
   const { client } = await getCurrentUser();
   const [{ data }, simulation, calibration] = await Promise.all([
-    client.from('prediction_outcomes').select('ret_5d, ret_20d, aspi_ret_5d, hit_5d, hit_20d, stock_analysis(signal, confidence, model, stocks(symbol))'),
+    client.from('prediction_outcomes').select('ret_5d, ret_20d, aspi_ret_5d, hit_5d, hit_20d, stock_analysis(signal, confidence, model, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close, stocks(symbol))'),
     loadAiSimulation(),
     loadCalibration(client),
   ]);
@@ -58,7 +65,7 @@ export default async function AccuracyPage() {
       const analysis = Array.isArray(row.stock_analysis) ? row.stock_analysis[0] : row.stock_analysis;
       const stock = analysis ? (Array.isArray(analysis.stocks) ? analysis.stocks[0] : analysis.stocks) : null;
       if (!analysis) return null;
-      return {
+      const outcome: OutcomeRow = {
         signal: analysis.signal,
         confidence: analysis.confidence,
         model: analysis.model,
@@ -68,10 +75,10 @@ export default async function AccuracyPage() {
         aspi_ret_5d: row.aspi_ret_5d === null ? null : Number(row.aspi_ret_5d),
         hit_5d: row.hit_5d,
         hit_20d: row.hit_20d,
-      } as OutcomeRow;
+      };
+      return gradeVsMarket(outcome, holdBandPct(numberOrNull(analysis.atr), numberOrNull(analysis.close), 5));
     })
-    .filter((row): row is OutcomeRow => row !== null)
-    .map(gradeVsMarket);
+    .filter((row): row is OutcomeRow => row !== null);
 
   const signalOrder = ['STRONG_BUY', 'BUY', 'HOLD', 'SELL', 'STRONG_SELL'];
   const bySignal = groupBy(rows, (row) => row.signal).sort((a, b) => signalOrder.indexOf(a.label) - signalOrder.indexOf(b.label));
@@ -80,7 +87,7 @@ export default async function AccuracyPage() {
     <div className="space-y-6">
       <h1 className="page-title">Accuracy scorecard</h1>
       <p className="text-sm muted">
-        Compares each past signal with what the price did afterwards. Signals are graded against the market (ASPI): BUY is a hit if the stock beat the ASPI, SELL if it did worse, HOLD if it stayed within 3% of the ASPI. Let the system run for
+        Compares each past signal with what the price did afterwards. Signals are graded against the market (ASPI): BUY is a hit if the stock beat the ASPI, SELL if it did worse, HOLD if it stayed close to the ASPI (within a band set by the stock's own volatility, about 2-10%). Let the system run for
         4-6 weeks before trusting these numbers.
       </p>
       {rows.length > 0 && <AccuracyChart rows={bySignal} title="Signal accuracy at a glance" />}

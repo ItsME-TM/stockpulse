@@ -8,7 +8,7 @@
 //    (or grows to 1.5x) its size; if it is noise it shrinks toward 0. Measured per OpenRouter model, and the models
 //    whose nudge helped most are tried first next time.
 // "Right" everywhere means against the market: the 5-day return minus the ASPI's 5-day return.
-import { DEFAULT_SCORE_WEIGHTS, isHit, MAX_NUDGE_SCALE, ScoreWeights, signalFromScore } from './scores';
+import { DEFAULT_SCORE_WEIGHTS, HOLD_BAND_PCT, isHit, MAX_NUDGE_SCALE, ScoreWeights, signalFromScore } from './scores';
 
 export type { ScoreWeights };
 
@@ -26,6 +26,7 @@ export interface CalibrationSample {
   quant?: number | null; // the formula score before the AI nudge
   llmAdjustment?: number | null; // the nudge the LLM asked for, before any scaling
   model?: string | null; // null or 'quant-only' when no LLM answered
+  holdBand?: number | null; // how calm a HOLD had to stay (the stock's volatility); 3% when missing
 }
 
 export interface ModelNudgeStats {
@@ -198,6 +199,7 @@ interface NudgeSample {
   adjustment: number;
   excess: number;
   model: string;
+  holdBand: number;
 }
 
 function nudgeSamples(samples: CalibrationSample[]): NudgeSample[] {
@@ -205,7 +207,7 @@ function nudgeSamples(samples: CalibrationSample[]): NudgeSample[] {
   for (const sample of samples) {
     if (sample.return5dPct === null || sample.quant == null || sample.llmAdjustment == null) continue;
     if (!sample.model || sample.model === QUANT_ONLY_MODEL) continue;
-    usable.push({ quant: sample.quant, adjustment: sample.llmAdjustment, excess: sample.return5dPct, model: sample.model });
+    usable.push({ quant: sample.quant, adjustment: sample.llmAdjustment, excess: sample.return5dPct, model: sample.model, holdBand: sample.holdBand ?? HOLD_BAND_PCT });
   }
   return usable;
 }
@@ -219,7 +221,7 @@ export function nudgeScale(correlation: number, cases: number): number {
 }
 
 function hitRate(rows: NudgeSample[], scoreOf: (row: NudgeSample) => number): number {
-  const graded = rows.map((row) => isHit(signalFromScore(scoreOf(row)), row.excess));
+  const graded = rows.map((row) => isHit(signalFromScore(scoreOf(row)), row.excess, row.holdBand));
   return graded.filter(Boolean).length / rows.length;
 }
 

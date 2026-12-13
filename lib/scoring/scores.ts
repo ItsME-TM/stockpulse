@@ -133,22 +133,49 @@ export const THIN_COVERAGE_ARTICLES = 2;
 export const THIN_COVERAGE_CAP = 0.5;
 const STALE_DATA_DAYS = 3;
 
-export function confidence(score: number, coverage: number, articlesIn14Days: number, dataAgeDays: number): number {
+// Thinly traded stocks: a few trades move the price, so chart and news signals mean less. Rs traded per day (20-day average).
+export const THIN_TRADING_RS = 1_000_000;
+export const LIGHT_TRADING_RS = 5_000_000;
+export const THIN_TRADING_CAP = 0.4;
+export const LIGHT_TRADING_CAP = 0.55;
+
+export function liquidityCap(avgTurnoverRs: number | null): number | null {
+  if (avgTurnoverRs === null) return null;
+  if (avgTurnoverRs < THIN_TRADING_RS) return THIN_TRADING_CAP;
+  if (avgTurnoverRs < LIGHT_TRADING_RS) return LIGHT_TRADING_CAP;
+  return null;
+}
+
+export function confidence(score: number, coverage: number, articlesIn14Days: number, dataAgeDays: number, avgTurnoverRs: number | null = null): number {
   let value = 0.3 + (Math.abs(score) / 100) * 0.5 + Math.min(coverage, 4) * 0.05;
   if (dataAgeDays > STALE_DATA_DAYS) value -= 0.15;
   if (articlesIn14Days < THIN_COVERAGE_ARTICLES) value = Math.min(value, THIN_COVERAGE_CAP);
+  const cap = liquidityCap(avgTurnoverRs);
+  if (cap !== null) value = Math.min(value, cap);
   return Math.round(clamp(value, 0.05, 0.95) * 100) / 100;
 }
 
-// Did the direction of the signal match what the price did? (Raw return; kept for reference.)
-export function isHit(signal: string, returnPct: number | null): boolean | null {
+export const HOLD_BAND_PCT = 3; // used when the stock's volatility is unknown
+const MIN_HOLD_BAND_PCT = 2;
+const MAX_HOLD_BAND_PCT = 10;
+const HOLD_BAND_ATR_SHARE = 0.6; // about half a typical move over the horizon counts as "stayed calm"
+
+// How far a HOLD may drift from the ASPI and still count as right, from the stock's own daily range (ATR as % of price).
+// A calm bank stock gets about +-2%, a jumpy small cap up to +-10%. Moves grow with the square root of the days.
+export function holdBandPct(atr14: number | null, close: number | null, tradingDays: number): number {
+  if (atr14 === null || close === null || close <= 0 || atr14 <= 0) return HOLD_BAND_PCT;
+  const dailyRangePct = (atr14 / close) * 100;
+  const band = dailyRangePct * Math.sqrt(tradingDays) * HOLD_BAND_ATR_SHARE;
+  return Math.round(Math.min(MAX_HOLD_BAND_PCT, Math.max(MIN_HOLD_BAND_PCT, band)) * 10) / 10;
+}
+
+// Did the direction of the signal match the return? holdBand: how calm a HOLD had to stay.
+export function isHit(signal: string, returnPct: number | null, holdBand: number = HOLD_BAND_PCT): boolean | null {
   if (returnPct === null) return null;
   if (signal === 'BUY' || signal === 'STRONG_BUY') return returnPct > 0;
   if (signal === 'SELL' || signal === 'STRONG_SELL') return returnPct < 0;
-  return Math.abs(returnPct) <= HOLD_BAND_PCT; // HOLD is right when the price stayed calm
+  return Math.abs(returnPct) <= holdBand; // HOLD is right when the price stayed calm
 }
-
-export const HOLD_BAND_PCT = 3;
 
 // Return beyond the market (ASPI) over the same days; the raw return when the ASPI figure is missing.
 export function excessReturn(returnPct: number | null, benchmarkPct: number | null): number | null {
@@ -158,7 +185,8 @@ export function excessReturn(returnPct: number | null, benchmarkPct: number | nu
 }
 
 // Graded against the market: BUY is right when the stock beat the ASPI, SELL when it lagged it,
-// HOLD when it stayed within 3% of the ASPI. A rising market no longer makes every BUY look right.
-export function gradeSignal(signal: string, returnPct: number | null, benchmarkPct: number | null): boolean | null {
-  return isHit(signal, excessReturn(returnPct, benchmarkPct));
+// HOLD when it stayed close to the ASPI (a band set by the stock's own volatility). A rising market no longer makes every BUY look right.
+// holdBand: from holdBandPct (the stock's volatility); 3% when unknown.
+export function gradeSignal(signal: string, returnPct: number | null, benchmarkPct: number | null, holdBand: number = HOLD_BAND_PCT): boolean | null {
+  return isHit(signal, excessReturn(returnPct, benchmarkPct), holdBand);
 }

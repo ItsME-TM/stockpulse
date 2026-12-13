@@ -1,5 +1,5 @@
 // Aggregates prediction_outcomes into the scorecard numbers (plan section 10).
-import { gradeSignal } from './scores';
+import { gradeSignal, HOLD_BAND_PCT } from './scores';
 
 export interface OutcomeRow {
   signal: string;
@@ -66,7 +66,11 @@ export function confidenceBucket(confidence: number | null): string {
 
 // Older outcomes were graded on the raw return. Every row stores the 5-day ASPI return, so the 5-day grade is redone
 // against the market here and old and new signals are judged the same way. (20-day grades are vs the ASPI from now on.)
-export function gradeVsMarket<T extends { signal: string; ret_5d: number | null; aspi_ret_5d: number | null; hit_5d: boolean | null }>(row: T): T {
+// holdBand5d: the HOLD band from the stock's volatility (holdBandPct); 3% when unknown.
+export function gradeVsMarket<T extends { signal: string; ret_5d: number | null; aspi_ret_5d: number | null; hit_5d: boolean | null }>(
+  row: T,
+  holdBand5d: number = HOLD_BAND_PCT,
+): T {
   if (row.ret_5d === null) return row;
-  return { ...row, hit_5d: gradeSignal(row.signal, row.ret_5d, row.aspi_ret_5d) };
+  return { ...row, hit_5d: gradeSignal(row.signal, row.ret_5d, row.aspi_ret_5d, holdBand5d) };
 }

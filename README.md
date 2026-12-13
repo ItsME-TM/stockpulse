@@ -590,7 +590,7 @@ The signal always comes from a **number**, never straight from the AI.
 
 If the AI is unavailable or the daily limit is used up, a **quant-only** signal is saved instead of nothing.
 
-**Accuracy** (on `/accuracy`): signals are graded against the market (ASPI) over the same days. A Buy is a hit if the stock beat the ASPI, a Sell if it did worse, a Hold if it stayed within 3% of the ASPI. The self-calibration also measures the AI nudge (formula score vs final score) per OpenRouter model: a nudge that pointed the right way keeps its size (up to 1.5x), noise shrinks toward 0, and models whose nudges helped are tried first.
+**Accuracy** (on `/accuracy`): signals are graded against the market (ASPI) over the same days. A Buy is a hit if the stock beat the ASPI, a Sell if it did worse, a Hold if it stayed close to the ASPI: within a band set by the stock's own volatility (about half its typical move over the period, 2-10%; 3% when unknown). Confidence is capped at 40% for stocks trading under Rs 1 m a day and 55% under Rs 5 m, because a few trades can move their price. The self-calibration also measures the AI nudge (formula score vs final score) per OpenRouter model: a nudge that pointed the right way keeps its size (up to 1.5x), noise shrinks toward 0, and models whose nudges helped are tried first.
 
 ---
 

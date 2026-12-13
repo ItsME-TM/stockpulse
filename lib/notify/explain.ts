@@ -1,6 +1,6 @@
 // Turns a stored stock_analysis row into plain sentences: what the signal is, how the score was built,
 // what the confidence % means, and why. Used by the Telegram digest and the stock page.
-import { NORMAL_THRESHOLD, STRONG_THRESHOLD, THIN_COVERAGE_ARTICLES } from '@/lib/scoring/scores';
+import { liquidityCap, NORMAL_THRESHOLD, STRONG_THRESHOLD, THIN_COVERAGE_ARTICLES } from '@/lib/scoring/scores';
 
 // Analyses saved before the self-calibration stored its weights used these fixed ones.
 const OLD_TECHNICAL_WEIGHT = 0.45;
@@ -105,7 +105,7 @@ export function zoneDescription(score: number): string {
   return `${rounded} is in the HOLD zone (-${NORMAL_THRESHOLD - 1} to +${NORMAL_THRESHOLD - 1}). It needs ${toBuy} more points to become BUY, or to fall ${toSell} points to become SELL.`;
 }
 
-export function confidenceDescription(confidence: number | null, articlesIn14Days: number): string {
+export function confidenceDescription(confidence: number | null, articlesIn14Days: number, avgTurnoverRs: number | null = null): string {
   const percent = Math.round((confidence ?? 0) * 100);
   let meaning = 'fairly sure, but still check the news yourself';
   if ((confidence ?? 0) < LOW_CONFIDENCE) meaning = 'low, so treat this as a weak hint, not a decision';
@@ -114,6 +114,10 @@ export function confidenceDescription(confidence: number | null, articlesIn14Day
   let line = `Confidence ${percent}% (how sure the app is): ${meaning}.`;
   if (articlesIn14Days < THIN_COVERAGE_ARTICLES) {
     line += ` Only ${articlesIn14Days} news article(s) in 14 days, so confidence is capped at 50%.`;
+  }
+  const cap = liquidityCap(avgTurnoverRs);
+  if (cap !== null && avgTurnoverRs !== null) {
+    line += ` Only about Rs ${(avgTurnoverRs / 1e6).toFixed(1)} m trades per day, so a few trades can move the price: confidence is capped at ${Math.round(cap * 100)}%.`;
   }
   return line;
 }
@@ -268,7 +272,7 @@ export function explainAnalysis(row: AnalysisForExplain): Explanation {
     scoreParts: parts,
     zoneLine: zoneDescription(score),
     confidencePercent: Math.round((row.confidence ?? 0) * 100),
-    confidenceLine: confidenceDescription(row.confidence, countArticles(snapshot)),
+    confidenceLine: confidenceDescription(row.confidence, countArticles(snapshot), toNumber(snapshot?.computed_scores?.avg_turnover_rs)),
     reasons,
     action: usedAi ? String(aiAction) : DEFAULT_ACTIONS[row.signal] ?? DEFAULT_ACTIONS.HOLD,
   };

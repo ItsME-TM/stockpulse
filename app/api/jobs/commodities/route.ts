@@ -1,4 +1,5 @@
 // Job: world prices (oil, gas, gold ...) -> commodity_prices, big moves -> market_events.
+// ?backfill=1 : fetch two years for every price. A price with less than a year saved gets two years automatically.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
@@ -7,23 +8,28 @@ import { fetchDailyCloses } from '@/lib/sources/yahoo';
 import { COMMODITIES } from '@/lib/commodities/catalogue';
 import { loadCommodityTrends } from '@/lib/commodities/load';
 import { trendSentence } from '@/lib/commodities/trend';
+import { DAILY_RANGE, historyRange } from '@/lib/commodities/history';
 
 export const maxDuration = 60;
 
-const FETCH_RANGE = '3mo'; // re-fetching 3 months each run also back-fills days we missed
 const EVENT_REPEAT_DAYS = 7; // a big move that lasts for weeks becomes one economy event per week, not one a day
 
 // World prices (oil, LP gas, gold ...) -> commodity_prices, then big 20-day moves -> market_events (source 'price'),
 // so stock analysis and the Telegram digest see them like any other economy event.
 // Not trading-day-only: world markets trade on Sri Lankan holidays.
-const handler = createJobRoute('commodities', async () => {
+const handler = createJobRoute('commodities', async (request) => {
   const db = getServiceClient();
+  const today = todaySLT();
+  const forceBackfill = request.nextUrl.searchParams.get('backfill') === '1';
   const failed: string[] = [];
+  const backfilled: string[] = [];
   let saved = 0;
 
   for (const commodity of COMMODITIES) {
     try {
-      const closes = await fetchDailyCloses(commodity.yahooSymbol, FETCH_RANGE);
+      const { data: first } = await db.from('commodity_prices').select('trade_date').eq('code', commodity.code).order('trade_date').limit(1);
+      const range = historyRange((first?.[0]?.trade_date as string | undefined) ?? null, today, forceBackfill);
+      const closes = await fetchDailyCloses(commodity.yahooSymbol, range);
       if (closes.length === 0) {
         failed.push(commodity.code);
         continue;
@@ -32,6 +38,7 @@ const handler = createJobRoute('commodities', async () => {
       const { error } = await db.from('commodity_prices').upsert(rows);
       throwIfWriteFailed(error, `Saving ${commodity.code} prices`);
       saved += rows.length;
+      if (range !== DAILY_RANGE) backfilled.push(commodity.code);
     } catch (error) {
       // One bad symbol should not stop the others; the next run retries it.
       failed.push(commodity.code);
@@ -40,7 +47,13 @@ const handler = createJobRoute('commodities', async () => {
   }
 
   const eventsAdded = await saveBigMoves();
-  const note = [`${eventsAdded} economy event(s) added`, failed.length > 0 ? `failed: ${failed.join(', ')}` : ''].filter(Boolean).join('; ');
+  const note = [
+    `${eventsAdded} economy event(s) added`,
+    backfilled.length > 0 ? `2 years loaded: ${backfilled.join(', ')}` : '',
+    failed.length > 0 ? `failed: ${failed.join(', ')}` : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
   return { processed: saved, note };
 });
 

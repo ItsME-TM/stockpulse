@@ -110,3 +110,13 @@ describe('parseChartReply', () => {
     expect(parseChartReply({ chart: { result: null, error: { code: 'Not Found' } } })).toEqual([]);
   });
 });
+
+describe('historyRange', () => {
+  it('loads two years when there is less than a year saved, or on request', async () => {
+    const { historyRange } = await import('@/lib/commodities/history');
+    expect(historyRange(null, '2026-12-13')).toBe('2y');
+    expect(historyRange('2026-09-01', '2026-12-13')).toBe('2y');
+    expect(historyRange('2025-12-01', '2026-12-13')).toBe('3mo');
+    expect(historyRange('2025-12-01', '2026-12-13', true)).toBe('2y');
+  });
+});

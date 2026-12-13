@@ -19,6 +19,7 @@ const JOB_BUTTONS = [
   { job: 'market-data', label: 'Sync sectors', query: 'sectors=1' },
   { job: 'scan-activity', label: 'Scan activity' },
   { job: 'commodities', label: 'World prices' },
+  { job: 'commodities', label: 'World prices, 2 years', query: 'backfill=1' },
   { job: 'ratios', label: 'TradingView ratios' },
   { job: 'events', label: 'Dividends, AGMs & director dealings' },
   { job: 'intraday', label: 'Check live prices now' },

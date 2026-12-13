@@ -1,9 +1,12 @@
-// Dashboard (/): one-line market summary and mood, portfolio value, ASPI / S&P SL20 mini charts, your signals and top news.
+// Dashboard (/): one-line market summary and mood, portfolio value, ASPI / S&P SL20 mini charts, the master charts
+// (market vs world prices, foreign buying and your stocks), your signals and top news.
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent, getLastCloses, getLatestAnalyses } from '@/lib/db/queries';
 import { IndexRow, oneLineBrief } from '@/lib/market/overview';
 import { loadDayBreadth } from '@/lib/market/overview-load';
+import { loadMasterData } from '@/lib/market/master-load';
+import { MasterCharts } from '@/components/MasterCharts';
 import { MoodGauge } from '@/components/MoodGauge';
 import { NewsItem } from '@/components/NewsItem';
 import { PriceChart } from '@/components/PriceChart';
@@ -27,7 +30,7 @@ export default async function DashboardPage() {
       .in('index_code', ['ASPI', 'SPSL20'])
       .order('trade_date', { ascending: false })
       .limit(SPARKLINE_DAYS * 2),
-    client.from('holdings').select('quantity, avg_cost, stock_id, stocks(symbol, name)'),
+    client.from('holdings').select('quantity, avg_cost, stock_id, stocks(symbol, name, sector)'),
     client
       .from('news_articles')
       .select('id, title, url, source, published_at, article_summaries!inner(summary, sentiment, impact)')
@@ -38,7 +41,17 @@ export default async function DashboardPage() {
   ]);
 
   const stockIds = (holdings ?? []).map((holding) => holding.stock_id as number);
-  const [{ latest, previous }, closes] = await Promise.all([getLatestAnalyses(client, stockIds), getLastCloses(client, stockIds)]);
+  const [{ latest, previous }, closes, master] = await Promise.all([
+    getLatestAnalyses(client, stockIds),
+    getLastCloses(client, stockIds),
+    loadMasterData(
+      client,
+      (holdings ?? []).map((holding: any) => {
+        const stock = Array.isArray(holding.stocks) ? holding.stocks[0] : holding.stocks;
+        return { stockId: holding.stock_id as number, symbol: stock?.symbol ?? '?', sector: stock?.sector ?? null };
+      }),
+    ),
+  ]);
 
   let portfolioValue = 0;
   let portfolioCost = 0;
@@ -119,6 +132,8 @@ export default async function DashboardPage() {
           </div>
         ))}
       </section>
+
+      <MasterCharts data={master} />
 
       <section>
         <h2 className="mb-2 font-semibold">Your signals</h2>

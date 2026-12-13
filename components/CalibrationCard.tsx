@@ -76,6 +76,7 @@ export function CalibrationCard({ calibration, updatedAt }: { calibration: Calib
           </table>
         </div>
       </div>
+      <ThresholdLine calibration={calibration} />
       <NudgeTable calibration={calibration} />
       {calibration.notes.length > 0 && (
         <ul className="list-disc space-y-1 pl-5 text-sm">
@@ -143,5 +144,20 @@ function NudgeTable({ calibration }: { calibration: Calibration }) {
       </div>
       <p className="text-xs muted">Models are ranked once they have {MIN_MODEL_CASES} scored signals; each gets its own nudge size from {MIN_SAMPLES}.</p>
     </div>
+  );
+}
+
+// The BUY / SELL score levels now in use and the evidence behind them.
+function ThresholdLine({ calibration }: { calibration: Calibration }) {
+  const levels = calibration.thresholds;
+  return (
+    <p className="text-sm">
+      <span className="font-semibold">Signal levels:</span> BUY from +{levels.buy} (STRONG +{levels.strongBuy}), SELL from -{levels.sell} (STRONG -
+      {levels.strongSell}).{' '}
+      <span className="muted">
+        Past BUYs at this level beat the ASPI {rate(levels.buyHitRate)} of the time ({levels.buyCases} cases); SELLs lagged it {rate(levels.sellHitRate)} (
+        {levels.sellCases} cases). A level moves (between 10 and 40) when signals just past it did not beat the market often enough.
+      </span>
+    </p>
   );
 }

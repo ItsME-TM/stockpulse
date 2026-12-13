@@ -308,7 +308,7 @@ You need free accounts on **Supabase**, **OpenRouter**, **Vercel**, **GitHub** a
    `0005_stock_ratios.sql` → `0006_performance.sql` → `0007_rules_events_flows.sql` → `0008_director_dealings.sql` →
    `0009_results_alerts.sql` → `0010_intraday_alerts.sql` → `0011_target_weights.sql` → `0012_wealth_goal.sql` →
    `0013_cost_basis.sql` → `0014_ideas_wealth.sql` → `0015_whales.sql` → `0016_quality_actions_backtest.sql` →
-   `0017_speed_health_rules.sql` → `0018_connections.sql` → `0019_signal_accuracy.sql`.
+   `0017_speed_health_rules.sql` → `0018_connections.sql` → `0019_signal_accuracy.sql` → `0020_signal_thresholds.sql`.
 3. Go to **Authentication → Users → Add user**, enter your email and a password, tick **Auto confirm**.
    This is a single-user app: this is your only login.
 4. Go to **Project Settings → API** and copy the **URL**, the **anon** key and the **service_role** key.
@@ -575,7 +575,7 @@ The signal always comes from a **number**, never straight from the AI.
 5. **Quant score** = 40% technical + 30% news + 15% market mood + 15% company facts (starting weights; the self-calibration
    moves them toward the parts that predicted returns beyond the ASPI).
 6. The AI analyst reads the inputs and may **adjust** the score by at most **±15** (scaled by how well its past nudges worked), and writes the explanation.
-7. **Signal** from the final score:
+7. **Signal** from the final score (default levels below; the self-calibration moves the BUY and SELL levels between 10 and 40, to the lowest score where past signals beat the ASPI at least 55% of the time, STRONG = level + 30):
 
 | Final score | Signal |
 |---|---|
@@ -714,7 +714,7 @@ rules, settings) are visible only to you.
 | `market_daily` | Market-wide foreign purchases/sales and market P/E, P/BV, yield | 0007 |
 | `director_dealings` | Director share purchases/sales per CSE announcement (who, own account or related party, shares, value, trades) | 0008 |
 | `event_studies` | What happened next after each kind of event (cases, typical return vs ASPI, share that beat it) | 0014 |
-| `scoring_calibration` | Learned score weights, confidence corrections and AI-nudge stats per model (one row) | 0014, 0019 |
+| `scoring_calibration` | Learned score weights, confidence corrections, AI-nudge stats per model and BUY / SELL levels (one row) | 0014, 0019, 0020 |
 | `other_assets` | Your FDs, T-bills, bonds, unit trusts, savings, cash | 0014 |
 | `whales` | Investors you follow, with the ways filings write their names (private to you) | 0015 |
 | `shareholder_snapshots` | Top-20 shareholder lists from quarterly reports: rank, name as printed, cleaned name, shares, % | 0015 |
@@ -765,7 +765,7 @@ lib/
   notify/                  Telegram digest, Saturday weekly report, plain-language explanations
   llm/ jobs/ db/           OpenRouter client and prompts, job runner and deadline, Supabase clients and queries
   portfolio/ dates.ts      CSV parser, symbol lookup, Sri Lanka time helpers
-supabase/migrations/       Database schema (0001-0019)
+supabase/migrations/       Database schema (0001-0020)
 scripts/call-job.sh        Calls a job until remaining = 0 (used by GitHub Actions)
 .github/workflows/         Scheduler
 tests/                     Unit tests

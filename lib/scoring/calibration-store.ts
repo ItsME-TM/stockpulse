@@ -1,8 +1,8 @@
 // Saves and reads the learned score weights and confidence map (scoring_calibration).
 import { SupabaseClient } from '@supabase/supabase-js';
 import { throwIfWriteFailed } from '@/lib/db/write';
-import { buildCalibration, Calibration, CalibrationSample, DEFAULT_NUDGE, DEFAULT_WEIGHTS, NudgeCalibration } from './calibration';
-import { excessReturn, gradeSignal, holdBandPct, withAllParts } from './scores';
+import { buildCalibration, Calibration, CalibrationSample, DEFAULT_NUDGE, DEFAULT_THRESHOLD_CALIBRATION, DEFAULT_WEIGHTS, NudgeCalibration, ThresholdCalibration } from './calibration';
+import { excessReturn, gradeSignal, holdBandPct, readThresholds, withAllParts } from './scores';
 
 const CALIBRATION_ID = 1;
 const PAGE_SIZE = 1000;
@@ -48,6 +48,7 @@ async function loadSamples(db: SupabaseClient): Promise<CalibrationSample[]> {
         llmAdjustment: numberOrNull(analysis?.llm_adjustment) ?? (quant !== null && final !== null ? final - quant : null),
         model: analysis?.model ?? null,
         holdBand,
+        final,
       });
     }
     if ((data ?? []).length < PAGE_SIZE) break;
@@ -65,22 +66,30 @@ export async function refreshCalibration(db: SupabaseClient): Promise<Calibratio
     notes: calibration.notes,
     updated_at: new Date().toISOString(),
   };
-  let { error } = await db.from('scoring_calibration').upsert({ ...row, nudge: calibration.nudge });
-  // Before migration 0019 there is no nudge column: save the rest so weights and confidence still update.
-  if (error && /nudge/i.test(error.message)) ({ error } = await db.from('scoring_calibration').upsert(row));
+  // Columns from later migrations (0019 nudge, 0020 thresholds): if one is missing, save without it so the rest still updates.
+  const extras: Record<string, unknown> = { nudge: calibration.nudge, thresholds: calibration.thresholds };
+  let { error } = await db.from('scoring_calibration').upsert({ ...row, ...extras });
+  for (const column of Object.keys(extras)) {
+    if (!error || !new RegExp(column, 'i').test(error.message)) continue;
+    delete extras[column];
+    ({ error } = await db.from('scoring_calibration').upsert({ ...row, ...extras }));
+  }
   throwIfWriteFailed(error, 'Saving scoring calibration');
   return calibration;
 }
 
 // The saved calibration, or the defaults (before the first evaluate run or migration 0014).
 export async function loadCalibration(client: SupabaseClient): Promise<Calibration & { updatedAt: string | null }> {
-  // select('*'): works before and after migration 0019 (the nudge column).
+  // select('*'): works before and after migrations 0019 / 0020 (the nudge and thresholds columns).
   const { data, error } = await client.from('scoring_calibration').select('*').eq('id', CALIBRATION_ID).maybeSingle();
-  if (error || !data) return { weights: DEFAULT_WEIGHTS, confidenceMap: [], nudge: DEFAULT_NUDGE, samples: 0, notes: [], updatedAt: null };
+  if (error || !data) {
+    return { weights: DEFAULT_WEIGHTS, confidenceMap: [], nudge: DEFAULT_NUDGE, thresholds: DEFAULT_THRESHOLD_CALIBRATION, samples: 0, notes: [], updatedAt: null };
+  }
   return {
     weights: withAllParts(data.weights ?? DEFAULT_WEIGHTS),
     confidenceMap: data.confidence_map ?? [],
     nudge: { ...DEFAULT_NUDGE, ...((data.nudge ?? {}) as Partial<NudgeCalibration>) },
+    thresholds: { ...DEFAULT_THRESHOLD_CALIBRATION, ...((data.thresholds ?? {}) as Partial<ThresholdCalibration>), ...readThresholds(data.thresholds) },
     samples: Number(data.samples ?? 0),
     notes: data.notes ?? [],
     updatedAt: data.updated_at,

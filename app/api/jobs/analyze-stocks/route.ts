@@ -43,6 +43,8 @@ async function loadAspiReturn20d(): Promise<number | null> {
 }
 
 function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisOutput | null, model: string, calibration: Calibration) {
+  const { buy, strongBuy, sell, strongSell } = calibration.thresholds;
+  const thresholds = { buy, strongBuy, sell, strongSell };
   const requestedAdjustment = llm?.score_adjustment ?? 0;
   // Learned from past results: a nudge that has tracked the market-beating return keeps (or grows) its size, noise shrinks.
   const nudgeScale = llm ? scaleForModel(calibration.nudge, model) : 1;
@@ -65,13 +67,14 @@ function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisO
     // How calm a HOLD must stay vs the ASPI to count as right, from this stock's volatility (also re-derived by evaluate).
     hold_band_5d: holdBandPct(inputs.atr14, inputs.lastClose, 5),
     hold_band_20d: holdBandPct(inputs.atr14, inputs.lastClose, 20),
+    thresholds, // the BUY / SELL levels used (learned from past results; defaults +-20 / +-50)
   };
   const atrBand = inputs.atr14 !== null ? inputs.atr14 * ATR_BAND_MULTIPLIER : null;
 
   return {
     stock_id: inputs.stockId,
     analysis_date: analysisDate,
-    signal: signalFromScore(final), // the signal comes from the score, never straight from the LLM
+    signal: signalFromScore(final, thresholds), // the signal comes from the score, never straight from the LLM
     confidence: blendedConfidence,
     quant_score: round2(quant),
     final_score: round2(final),

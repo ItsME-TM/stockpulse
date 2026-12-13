@@ -1,6 +1,6 @@
 // Turns a stored stock_analysis row into plain sentences: what the signal is, how the score was built,
 // what the confidence % means, and why. Used by the Telegram digest and the stock page.
-import { liquidityCap, NORMAL_THRESHOLD, STRONG_THRESHOLD, THIN_COVERAGE_ARTICLES } from '@/lib/scoring/scores';
+import { DEFAULT_THRESHOLDS, liquidityCap, readThresholds, SignalThresholds, THIN_COVERAGE_ARTICLES } from '@/lib/scoring/scores';
 
 // Analyses saved before the self-calibration stored its weights used these fixed ones.
 const OLD_TECHNICAL_WEIGHT = 0.45;
@@ -90,19 +90,21 @@ function rupees(value: number): string {
 }
 
 // "Score -24: SELL zone (-20 or lower) ..." in words, including how far it is from the next zone.
-export function zoneDescription(score: number): string {
+// thresholds: the levels used that day (learned from past results); older analyses used the defaults.
+export function zoneDescription(score: number, thresholds: SignalThresholds = DEFAULT_THRESHOLDS): string {
+  const { buy, strongBuy, sell, strongSell } = thresholds;
   const rounded = Math.trunc(score); // trunc, not round: 19.6 is still HOLD, so it must not read as 20
-  if (rounded >= STRONG_THRESHOLD) return `${rounded} is in the STRONG BUY zone (+${STRONG_THRESHOLD} or higher).`;
-  if (rounded >= NORMAL_THRESHOLD) {
-    return `${rounded} is in the BUY zone (+${NORMAL_THRESHOLD} to +${STRONG_THRESHOLD - 1}). It drops back to HOLD below +${NORMAL_THRESHOLD}.`;
+  if (rounded >= strongBuy) return `${rounded} is in the STRONG BUY zone (+${strongBuy} or higher).`;
+  if (rounded >= buy) {
+    return `${rounded} is in the BUY zone (+${buy} to +${strongBuy - 1}). It drops back to HOLD below +${buy}.`;
   }
-  if (rounded <= -STRONG_THRESHOLD) return `${rounded} is in the STRONG SELL zone (-${STRONG_THRESHOLD} or lower).`;
-  if (rounded <= -NORMAL_THRESHOLD) {
-    return `${rounded} is in the SELL zone (-${NORMAL_THRESHOLD} to -${STRONG_THRESHOLD - 1}). It goes back to HOLD above -${NORMAL_THRESHOLD}.`;
+  if (rounded <= -strongSell) return `${rounded} is in the STRONG SELL zone (-${strongSell} or lower).`;
+  if (rounded <= -sell) {
+    return `${rounded} is in the SELL zone (-${sell} to -${strongSell - 1}). It goes back to HOLD above -${sell}.`;
   }
-  const toBuy = NORMAL_THRESHOLD - rounded;
-  const toSell = rounded + NORMAL_THRESHOLD;
-  return `${rounded} is in the HOLD zone (-${NORMAL_THRESHOLD - 1} to +${NORMAL_THRESHOLD - 1}). It needs ${toBuy} more points to become BUY, or to fall ${toSell} points to become SELL.`;
+  const toBuy = buy - rounded;
+  const toSell = rounded + sell;
+  return `${rounded} is in the HOLD zone (-${sell - 1} to +${buy - 1}). It needs ${toBuy} more points to become BUY, or to fall ${toSell} points to become SELL.`;
 }
 
 export function confidenceDescription(confidence: number | null, articlesIn14Days: number, avgTurnoverRs: number | null = null): string {
@@ -270,7 +272,7 @@ export function explainAnalysis(row: AnalysisForExplain): Explanation {
     score,
     priceLine: priceLine(snapshot),
     scoreParts: parts,
-    zoneLine: zoneDescription(score),
+    zoneLine: zoneDescription(score, readThresholds(snapshot?.computed_scores?.thresholds)),
     confidencePercent: Math.round((row.confidence ?? 0) * 100),
     confidenceLine: confidenceDescription(row.confidence, countArticles(snapshot), toNumber(snapshot?.computed_scores?.avg_turnover_rs)),
     reasons,

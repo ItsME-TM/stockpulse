@@ -121,12 +121,31 @@ export function finalScore(quant: number, llmAdjustment: number, maxAdjustment: 
   return clamp(quant + boundedAdjustment, -100, 100);
 }
 
-export function signalFromScore(score: number): Signal {
-  if (score >= STRONG_THRESHOLD) return 'STRONG_BUY';
-  if (score >= NORMAL_THRESHOLD) return 'BUY';
-  if (score <= -STRONG_THRESHOLD) return 'STRONG_SELL';
-  if (score <= -NORMAL_THRESHOLD) return 'SELL';
+// Score levels for each signal (sell side as positive numbers: sell 20 means a score of -20 or lower).
+// The self-calibration can move them (lib/scoring/calibration.ts learnThresholds); these are the defaults.
+export interface SignalThresholds {
+  buy: number;
+  strongBuy: number;
+  sell: number;
+  strongSell: number;
+}
+
+export const DEFAULT_THRESHOLDS: SignalThresholds = { buy: NORMAL_THRESHOLD, strongBuy: STRONG_THRESHOLD, sell: NORMAL_THRESHOLD, strongSell: STRONG_THRESHOLD };
+
+export function signalFromScore(score: number, thresholds: SignalThresholds = DEFAULT_THRESHOLDS): Signal {
+  if (score >= thresholds.strongBuy) return 'STRONG_BUY';
+  if (score >= thresholds.buy) return 'BUY';
+  if (score <= -thresholds.strongSell) return 'STRONG_SELL';
+  if (score <= -thresholds.sell) return 'SELL';
   return 'HOLD';
+}
+
+// Thresholds saved in an analysis snapshot or calibration row, or the defaults when missing or malformed.
+export function readThresholds(value: unknown): SignalThresholds {
+  const candidate = value as Partial<SignalThresholds> | null | undefined;
+  if (!candidate) return DEFAULT_THRESHOLDS;
+  const keys: (keyof SignalThresholds)[] = ['buy', 'strongBuy', 'sell', 'strongSell'];
+  return keys.every((key) => typeof candidate[key] === 'number' && Number.isFinite(candidate[key])) ? (candidate as SignalThresholds) : DEFAULT_THRESHOLDS;
 }
 
 export const THIN_COVERAGE_ARTICLES = 2;

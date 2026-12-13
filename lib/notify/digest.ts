@@ -70,7 +70,7 @@ const COMPACT_REASON_COUNT = 2;
 const HOW_TO_READ =
   `How to read this:\n` +
   `• Score runs from -100 (very negative) to +100 (very positive).\n` +
-  `• BUY at +${NORMAL_THRESHOLD} or more, SELL at -${NORMAL_THRESHOLD} or less, HOLD in between.\n` +
+  `• BUY at about +${NORMAL_THRESHOLD} or more, SELL at about -${NORMAL_THRESHOLD} or less, HOLD in between (the app tunes these levels from past results).\n` +
   `• Confidence = how sure the app is. Under 40% = weak hint, 40-60% = medium, over 60% = fairly sure.`;
 
 function briefBlock(input: DigestInput): string {

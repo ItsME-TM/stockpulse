@@ -7,8 +7,11 @@
 // 3. AI nudge: does the LLM's +-15 adjustment point the right way? If it tracks the return beyond the ASPI it keeps
 //    (or grows to 1.5x) its size; if it is noise it shrinks toward 0. Measured per OpenRouter model, and the models
 //    whose nudge helped most are tried first next time.
+// 4. Thresholds: the BUY level is the lowest score at which past BUYs beat the ASPI clearly more often than not
+//    (55%+, 30+ cases, and the signals just past it at least half the time); if none did, BUY needs a higher score. Same for SELL. Pulled toward the default 20 until there
+//    are many cases, and kept between 10 and 40 (STRONG = level + 30).
 // "Right" everywhere means against the market: the 5-day return minus the ASPI's 5-day return.
-import { DEFAULT_SCORE_WEIGHTS, HOLD_BAND_PCT, isHit, MAX_NUDGE_SCALE, ScoreWeights, signalFromScore } from './scores';
+import { DEFAULT_SCORE_WEIGHTS, DEFAULT_THRESHOLDS, HOLD_BAND_PCT, isHit, MAX_NUDGE_SCALE, NORMAL_THRESHOLD, ScoreWeights, SignalThresholds, signalFromScore } from './scores';
 
 export type { ScoreWeights };
 
@@ -27,7 +30,23 @@ export interface CalibrationSample {
   llmAdjustment?: number | null; // the nudge the LLM asked for, before any scaling
   model?: string | null; // null or 'quant-only' when no LLM answered
   holdBand?: number | null; // how calm a HOLD had to stay (the stock's volatility); 3% when missing
+  final?: number | null; // the final score the signal came from (formula + applied nudge)
 }
+
+export interface ThresholdCalibration extends SignalThresholds {
+  buyCases: number; // signals scored at or above the learned BUY level
+  buyHitRate: number | null; // share of them that beat the ASPI
+  sellCases: number;
+  sellHitRate: number | null; // share that did worse than the ASPI
+}
+
+export const DEFAULT_THRESHOLD_CALIBRATION: ThresholdCalibration = {
+  ...DEFAULT_THRESHOLDS,
+  buyCases: 0,
+  buyHitRate: null,
+  sellCases: 0,
+  sellHitRate: null,
+};
 
 export interface ModelNudgeStats {
   model: string;
@@ -72,6 +91,7 @@ export interface Calibration {
   weights: ScoreWeights;
   confidenceMap: ConfidenceBucket[];
   nudge: NudgeCalibration;
+  thresholds: ThresholdCalibration;
   samples: number;
   notes: string[];
 }
@@ -273,10 +293,78 @@ export function scaleForModel(nudge: NudgeCalibration | undefined, model: string
   return own && own.cases >= MIN_SAMPLES ? own.scale : nudge.scale;
 }
 
+const THRESHOLD_CANDIDATES = [10, 15, 20, 25, 30, 35, 40];
+const MIN_THRESHOLD = 10;
+const MAX_THRESHOLD = 40;
+const STRONG_GAP = 30;
+const MIN_SIDE_CASES = 30; // signals at or beyond a level before its hit rate counts
+const TARGET_HIT_RATE = 0.55;
+const THRESHOLD_SHRINK_SAMPLES = 200;
+const BAND_WIDTH = 10;
+const MIN_BAND_CASES = 20;
+const MIN_BAND_HIT_RATE = 0.5;
+
+interface SideResult {
+  level: number;
+  cases: number;
+  hitRate: number | null;
+  evidence: number; // signals on this side of the lowest candidate (how much data the choice rests on)
+}
+
+// scored: [how far the score went this side (positive), did the stock go this way vs the ASPI]
+function learnSide(scored: [number, boolean][]): SideResult {
+  const evidence = scored.filter(([score]) => score >= THRESHOLD_CANDIDATES[0]).length;
+  const at = (level: number) => {
+    const rows = scored.filter(([score]) => score >= level);
+    return { cases: rows.length, hitRate: rows.length > 0 ? rows.filter(([, right]) => right).length / rows.length : null };
+  };
+  if (evidence < MIN_SIDE_CASES) return { level: NORMAL_THRESHOLD, ...at(NORMAL_THRESHOLD), evidence };
+  // The signals just past a level (the next 10 points) must not lose to the market, or strong signals further up
+  // would carry weak ones in the overall rate.
+  const band = (level: number) => {
+    const rows = scored.filter(([score]) => score >= level && score < level + BAND_WIDTH);
+    return { cases: rows.length, hitRate: rows.length > 0 ? rows.filter(([, right]) => right).length / rows.length : null };
+  };
+  let chosen = MAX_THRESHOLD; // no level worked: ask for the strongest evidence
+  for (const level of THRESHOLD_CANDIDATES) {
+    const stats = at(level);
+    const edge = band(level);
+    const edgeOk = edge.cases < MIN_BAND_CASES || (edge.hitRate ?? 0) >= MIN_BAND_HIT_RATE;
+    if (stats.cases >= MIN_SIDE_CASES && (stats.hitRate ?? 0) >= TARGET_HIT_RATE && edgeOk) {
+      chosen = level;
+      break;
+    }
+  }
+  const trust = evidence / (evidence + THRESHOLD_SHRINK_SAMPLES);
+  const level = Math.round(Math.min(MAX_THRESHOLD, Math.max(MIN_THRESHOLD, NORMAL_THRESHOLD + (chosen - NORMAL_THRESHOLD) * trust)));
+  return { level, ...at(level), evidence };
+}
+
+export function learnThresholds(samples: CalibrationSample[]): ThresholdCalibration {
+  const scored = samples.filter((sample) => sample.return5dPct !== null && sample.final != null) as (CalibrationSample & { final: number; return5dPct: number })[];
+  const buy = learnSide(scored.filter((sample) => sample.final > 0).map((sample) => [sample.final, sample.return5dPct > 0]));
+  const sell = learnSide(scored.filter((sample) => sample.final < 0).map((sample) => [-sample.final, sample.return5dPct < 0]));
+  return {
+    buy: buy.level,
+    strongBuy: buy.level + STRONG_GAP,
+    sell: sell.level,
+    strongSell: sell.level + STRONG_GAP,
+    buyCases: buy.cases,
+    buyHitRate: buy.hitRate,
+    sellCases: sell.cases,
+    sellHitRate: sell.hitRate,
+  };
+}
+
+export function thresholdsChanged(thresholds: SignalThresholds): boolean {
+  return thresholds.buy !== DEFAULT_THRESHOLDS.buy || thresholds.sell !== DEFAULT_THRESHOLDS.sell;
+}
+
 export function buildCalibration(samples: CalibrationSample[]): Calibration {
   const weights = learnWeights(samples);
   const confidenceMap = confidenceBuckets(samples);
   const nudge = learnNudge(samples);
+  const thresholds = learnThresholds(samples);
   const notes: string[] = [];
   if (samples.length < MIN_SAMPLES) {
     notes.push(`Only ${samples.length} scored signals so far: the default weights are used until there are ${MIN_SAMPLES}.`);
@@ -300,5 +388,10 @@ export function buildCalibration(samples: CalibrationSample[]): Calibration {
   } else if (nudge.cases > 0) {
     notes.push(`The AI nudge is measured from ${MIN_SAMPLES} scored AI signals (${nudge.cases} so far); until then it is used at full size.`);
   }
-  return { weights, confidenceMap, nudge, samples: samples.length, notes };
+  if (thresholdsChanged(thresholds)) {
+    notes.push(
+      `Signal levels moved: BUY from +${thresholds.buy} (past BUYs there beat the ASPI ${thresholds.buyHitRate === null ? '-' : percent(thresholds.buyHitRate)} of the time, ${thresholds.buyCases} cases), SELL from -${thresholds.sell} (${thresholds.sellHitRate === null ? '-' : percent(thresholds.sellHitRate)}, ${thresholds.sellCases} cases). Defaults are +-${NORMAL_THRESHOLD}.`,
+    );
+  }
+  return { weights, confidenceMap, nudge, thresholds, samples: samples.length, notes };
 }

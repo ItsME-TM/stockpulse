@@ -69,6 +69,23 @@ function ReturnBar({ value, color, scale, title }: { value: number | null; color
   );
 }
 
+// The scale under a group of bars: what the left end, the middle line and the right end stand for.
+function Scale({ labels, valueWidth }: { labels: [string, string, string]; valueWidth: string }) {
+  return (
+    <div className="grid grid-cols-[6.5rem_1fr] gap-x-3" aria-hidden="true">
+      <span />
+      <div className="flex items-center gap-2">
+        <div className="flex flex-1 justify-between text-[10px] leading-none tabular-nums muted">
+          {labels.map((label) => (
+            <span key={label}>{label}</span>
+          ))}
+        </div>
+        <span className={valueWidth} />
+      </div>
+    </div>
+  );
+}
+
 export function AccuracyChart({ rows, title = 'Signal accuracy' }: { rows: GroupStats[]; title?: string }) {
   const shown = rows.filter((row) => row.count > 0);
   if (shown.length === 0) return null;
@@ -104,6 +121,7 @@ export function AccuracyChart({ rows, title = 'Signal accuracy' }: { rows: Group
               </div>
             </div>
           ))}
+          <Scale labels={['0%', '50%', '100%']} valueWidth="w-12" />
         </div>
       </div>
 
@@ -125,6 +143,7 @@ export function AccuracyChart({ rows, title = 'Signal accuracy' }: { rows: Group
               </div>
             </div>
           ))}
+          <Scale labels={[pct(-returnScale), '0%', pct(returnScale, true)]} valueWidth="w-14" />
         </div>
         <p className="text-xs muted">A Buy should sit right of the ASPI bar and a Sell left of it.</p>
       </div>

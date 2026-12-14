@@ -12,7 +12,8 @@ function rupeesShort(value: number | null): string {
   const sign = value < 0 ? '-' : '';
   if (abs >= 1e9) return `${sign}Rs ${(abs / 1e9).toFixed(1)} bn`;
   if (abs >= 1e6) return `${sign}Rs ${(abs / 1e6).toFixed(0)} mn`;
-  return `${sign}Rs ${(abs / 1e3).toFixed(0)}k`;
+  if (abs >= 1e3) return `${sign}Rs ${(abs / 1e3).toFixed(0)}k`;
+  return `${sign}Rs ${abs.toFixed(0)}`;
 }
 
 function change(now: number | null, prior: number | null): string {
@@ -47,32 +48,42 @@ function Metric({ title, quarters, nowOf, priorOf }: { title: string; quarters: 
           {change(nowOf(latest), priorOf(latest))}
         </span>
       </div>
-      <div className="flex gap-2" role="img" aria-label={`${title} by quarter, this year and a year earlier`}>
-        {quarters.map((quarter) => {
-          const bars = [bar(priorOf(quarter), PRIOR_COLOR, 'A year earlier'), bar(nowOf(quarter), NOW_COLOR, 'This year')];
-          return (
-            <div
-              key={quarter.periodEnd}
-              className="flex min-w-0 flex-1 flex-col items-center"
-              title={`Quarter to ${quarter.label}: ${rupeesShort(nowOf(quarter))}, a year earlier ${rupeesShort(priorOf(quarter))}`}
-            >
-              <div className="flex w-full items-end justify-center gap-0.5" style={{ height: abovePx }}>
-                {bars.map((item) => (
-                  <div key={item.label} className="w-1/2 max-w-[14px] rounded-t" style={{ height: item.value !== null && item.value > 0 ? item.size : 0, background: item.color }} />
-                ))}
-              </div>
-              <div className="w-full" style={{ height: 1, background: 'var(--muted)' }} />
-              {belowPx > 0 && (
-                <div className="flex w-full items-start justify-center gap-0.5" style={{ height: belowPx }}>
+      <div className="flex gap-2">
+        <div className="flex min-w-0 flex-1 gap-2" role="img" aria-label={`${title} by quarter, this year and a year earlier, from ${rupeesShort(low)} to ${rupeesShort(high)}`}>
+          {quarters.map((quarter) => {
+            const bars = [bar(priorOf(quarter), PRIOR_COLOR, 'A year earlier'), bar(nowOf(quarter), NOW_COLOR, 'This year')];
+            return (
+              <div
+                key={quarter.periodEnd}
+                className="flex min-w-0 flex-1 flex-col items-center"
+                title={`Quarter to ${quarter.label}: ${rupeesShort(nowOf(quarter))}, a year earlier ${rupeesShort(priorOf(quarter))}`}
+              >
+                <div className="flex w-full items-end justify-center gap-0.5" style={{ height: abovePx }}>
                   {bars.map((item) => (
-                    <div key={item.label} className="w-1/2 max-w-[14px] rounded-b" style={{ height: item.value !== null && item.value < 0 ? item.size : 0, background: item.color }} />
+                    <div key={item.label} className="w-1/2 max-w-[14px] rounded-t" style={{ height: item.value !== null && item.value > 0 ? item.size : 0, background: item.color }} />
                   ))}
                 </div>
-              )}
-              <span className="mt-1 truncate text-[10px] muted">{quarter.label}</span>
-            </div>
-          );
-        })}
+                <div className="w-full" style={{ height: 1, background: 'var(--muted)' }} />
+                {belowPx > 0 && (
+                  <div className="flex w-full items-start justify-center gap-0.5" style={{ height: belowPx }}>
+                    {bars.map((item) => (
+                      <div key={item.label} className="w-1/2 max-w-[14px] rounded-b" style={{ height: item.value !== null && item.value < 0 ? item.size : 0, background: item.color }} />
+                    ))}
+                  </div>
+                )}
+                <span className="mt-1 truncate text-[10px] muted">{quarter.label}</span>
+              </div>
+            );
+          })}
+        </div>
+        {/* Value scale on the right: the biggest figure at the top, 0 at the base line, the biggest loss at the bottom. */}
+        <div className="relative w-14 shrink-0 text-[10px] leading-none tabular-nums muted" style={{ height: abovePx + 1 + belowPx }} aria-hidden="true">
+          {abovePx >= 16 && <span className="absolute left-0 top-0">{rupeesShort(high)}</span>}
+          <span className="absolute left-0" style={{ top: Math.max(0, abovePx - 5) }}>
+            0
+          </span>
+          {belowPx >= 16 && <span className="absolute bottom-0 left-0">{rupeesShort(low)}</span>}
+        </div>
       </div>
     </div>
   );

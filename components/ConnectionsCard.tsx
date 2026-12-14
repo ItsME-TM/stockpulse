@@ -137,14 +137,15 @@ const KIND_NOTES: Partial<Record<LinkKind, string>> = {
   moves: 'Correlation of daily price changes on days both traded, over about a year: 1 = always together.',
 };
 
-// Phones: the desktop map in a box you drag sideways, plus a full-screen view that turns it sideways.
+// Phones: the desktop map in a box you drag sideways, plus a full-screen view you can drag and zoom.
 function PhoneMap({ symbol, name, groups }: { symbol: string; name: string; groups: LinkGroup[] }) {
+  const { height } = placeBoxes(groups);
   return (
     <div className="space-y-2 md:hidden">
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs muted">Drag the map sideways, or open the full view.</p>
-        <ConnectionsFullView title={`${shortSymbol(symbol)} connections`}>
-          <ConnectionMap symbol={symbol} name={name} groups={groups} className="h-full w-full" />
+        <ConnectionsFullView title={`${shortSymbol(symbol)} connections`} mapWidth={WIDTH} mapHeight={height}>
+          <ConnectionMap symbol={symbol} name={name} groups={groups} className="block h-full w-full" />
         </ConnectionsFullView>
       </div>
       <div className="conn-scroll">

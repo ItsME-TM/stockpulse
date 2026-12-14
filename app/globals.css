@@ -412,25 +412,39 @@ main a.underline:hover {
     background: var(--field);
     overscroll-behavior-x: contain;
   }
+  /* Full view: drawn into <body>, covers the whole screen the right way up, with its own scrolling map. */
   .conn-full {
-    @apply fixed inset-0 z-[60] overflow-hidden;
+    @apply fixed inset-0 z-[70] flex flex-col;
     background: var(--page);
-  }
-  .conn-full-stage {
-    @apply flex flex-col gap-2;
-    width: 100vw;
     height: 100dvh;
-    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
-      max(12px, env(safe-area-inset-left));
   }
-  /* Phone held upright: turn the stage sideways so the wide map uses the long side of the screen. */
-  @media (orientation: portrait) {
-    .conn-full-stage {
-      width: 100dvh;
-      height: 100vw;
-      transform-origin: top left;
-      transform: translateX(100vw) rotate(90deg);
-    }
+  .conn-full-bar {
+    @apply flex shrink-0 items-center justify-between gap-3 border-b;
+    border-color: var(--line);
+    padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+  }
+  .conn-full-zoom {
+    @apply w-10 px-0 text-lg leading-none;
+  }
+  .conn-full-close {
+    @apply h-10 w-10 px-0 text-lg leading-none;
+  }
+  /* The map scrolls both ways inside this box. Pinching zooms the map (see ConnectionsFullView), not the page. */
+  .conn-full-scroll {
+    @apply flex min-h-0 flex-1 overflow-auto;
+    overscroll-behavior: contain;
+    touch-action: pan-x pan-y;
+    -webkit-overflow-scrolling: touch;
+  }
+  .conn-full-map {
+    @apply shrink-0;
+    margin: auto; /* centred while smaller than the screen; from the top-left edge once bigger, so nothing is cut off */
+    padding: 8px;
+    box-sizing: content-box;
+  }
+  .conn-full-hint {
+    @apply shrink-0 text-center;
+    padding: 8px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
 
   /* Connections tree (phones): a spine runs down from the company, with a short tick into each branch box. */

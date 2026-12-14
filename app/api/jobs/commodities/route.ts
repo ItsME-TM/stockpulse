@@ -1,4 +1,4 @@
-// Job: world prices (oil, gas, gold ...) -> commodity_prices, big moves -> market_events.
+// Job: world prices (oil, gas, gold ...) -> commodity_prices, big moves -> market_events, latest T-bill yield -> user_settings.
 // ?backfill=1 : fetch two years for every price. A price with less than a year saved gets two years automatically.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
@@ -9,6 +9,7 @@ import { COMMODITIES } from '@/lib/commodities/catalogue';
 import { loadCommodityTrends } from '@/lib/commodities/load';
 import { trendSentence } from '@/lib/commodities/trend';
 import { DAILY_RANGE, historyRange } from '@/lib/commodities/history';
+import { refreshTbillRate } from '@/lib/macro/tbill';
 
 export const maxDuration = 60;
 
@@ -47,8 +48,11 @@ const handler = createJobRoute('commodities', async (request) => {
   }
 
   const eventsAdded = await saveBigMoves();
+  // The weekly T-bill auction yield, so the "beat the T-bill" numbers never use a stale rate. Never fails the job.
+  const tbillNote = await refreshTbillRate(db).catch((error) => `T-bill rate failed: ${error instanceof Error ? error.message : 'unknown'}`);
   const note = [
     `${eventsAdded} economy event(s) added`,
+    tbillNote,
     backfilled.length > 0 ? `2 years loaded: ${backfilled.join(', ')}` : '',
     failed.length > 0 ? `failed: ${failed.join(', ')}` : '',
   ]

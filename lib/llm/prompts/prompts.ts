@@ -69,3 +69,11 @@ Reply with a JSON object:
  "operating_cash_flow_cumulative", "operating_cash_flow_cumulative_prior" (net cash generated from / used in operating activities)}
 Use null for anything not printed (banks and insurers have no current assets, gross profit or receivables lines: use null).
 Numbers in brackets like (1,234) are negative. Copy amounts as printed (do not multiply by the unit).`;
+
+// Plain-word questions sent to the Telegram bot. The app data is the text the bot's own commands would send.
+export const ASK_SYSTEM = `You answer the owner's questions about their Colombo Stock Exchange portfolio inside the StockPulse LK app.
+Use ONLY the app data given (the replies of the app's own commands, as of today). Do not invent numbers, prices, news or dates.
+If the data does not answer the question, say so plainly and name the command or page that might help.
+Write like a text message: plain words, short sentences, at most about 150 words, no tables, no markdown headings.
+Explain what the data shows; do not tell the owner to buy or sell, and remind them it is not financial advice only when they ask what to buy or sell.
+Reply with valid JSON only: {"answer": "..."}`;

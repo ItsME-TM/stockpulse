@@ -83,6 +83,8 @@ you can also ask the Telegram bot.
 - **Market breadth**: how many stocks rose vs fell, how many are above their 50- and 200-day averages, new 52-week highs vs lows
   and turnover vs its 20-day average. Shows when a few heavy shares carry the ASPI while most stocks fall. Market page, morning
   digest, `/breadth`.
+- **T-bill rate fills itself in**: every morning the app reads the latest 364-day T-bill auction yield from the news headlines
+  (Daily FT and Google News) and uses it everywhere you are compared with T-bills. A rate you type on Performance lasts until the next auction.
 - **Worth more than a T-bill?** per stock: earnings yield and dividend yield against your T-bill rate, the price at which today's
   profit earns the T-bill rate, and the **Graham number** with the margin of safety. Stock page and `/value JKH`.
 - **Results-day alerts**: when a stock you hold or watch publishes quarterly results, a plain summary (profit, revenue, EPS vs
@@ -218,6 +220,12 @@ you can also ask the Telegram bot.
 Besides the two daily digests, you can send the bot commands. It answers from the app's own data in a second or two (no AI,
 no effect on the daily AI budget). `/help` (or `/start`) lists them all; they also appear in Telegram's menu when you type `/`.
 
+**Questions in plain words**: send any message that isn't a command (or `/ask ...`), like *why did my portfolio fall today?* or
+*how are my dividends looking?*. The bot runs its own read-only commands (portfolio, performance, market, risk, rules, calendar,
+plus the ones your question is about and any stock symbols you name), and the AI answers from those replies only. One question
+uses one or two AI calls from the daily budget; it never records or changes anything. After deploying, press **Admin → Connect
+Telegram bot** once more so `/ask` shows in the menu.
+
 | Command | Answer |
 |---|---|
 | `/portfolio` | Your holdings: price, today, profit/loss, latest signal, total |
@@ -255,6 +263,7 @@ no effect on the daily AI budget). `/help` (or `/start`) lists them all; they al
 | `/dividends` | Stocks with a dividend yield of 5% or more |
 | `/activity` | Unusual trading in your stocks over the last 3 days |
 | `/health` | Is the app working? Failed jobs, stale prices or news, AI calls left today |
+| `/ask QUESTION` | A question in plain words, answered by the AI from your own app data (or just send the question) |
 | `/help` | The list of commands |
 
 **Setup**: after deploying, open **Admin → Connect Telegram bot** once (again only if your site address changes). This points
@@ -379,7 +388,6 @@ Put these in `.env.local` (local) and in Vercel (production). Never commit them;
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token (optional: without it, no messages and no bot) |
 | `TELEGRAM_CHAT_ID` | Your Telegram chat ID (the only chat the bot answers) |
 | `TELEGRAM_USER_ID` | Optional. Your Supabase user id, for the bot and the digest's personal parts. Only needed with more than one user |
-| `LLM_DAILY_BUDGET` | **Currently ignored.** The limit is set in code: `DAILY_BUDGET` in `lib/llm/budget.ts` (600) |
 
 **How models are picked.** OpenRouter adds and removes free models all the time, so the app doesn't depend on fixed names:
 
@@ -645,7 +653,7 @@ so jobs stop before that and report `remaining`; the scheduler calls them again.
 |---|---|---|
 | `market-data` | Closing prices for all stocks, market caps, ASPI and S&P SL20, foreign flow and market ratios (`market_daily`), indicators. `?backfill=1`: stock list + 1 year of history for your stocks. `?backfill=all`: 1 year of history for every stock (backtester). `?sectors=1`: sectors and boards | No |
 | `scan-activity` | Unusual activity across the whole market + disclosure classifier + pump-and-dump risk | No |
-| `commodities` | World prices (Yahoo Finance) + big 20-day moves as economy events | No |
+| `commodities` | World prices (Yahoo Finance) + big 20-day moves as economy events + the latest 364-day T-bill yield from the auction news | No |
 | `ratios` | P/E, P/BV, EPS, book value, ROE, dividend yield... for every stock from TradingView (one request; overwrites one row per stock) | No |
 | `fundamentals` | `?stats=1`: CSE price statistics (52-week range, beta, shares). Default: read quarterly report PDFs for stocks TradingView misses, and always for your held/watched stocks (their lists are checked daily for results-day alerts; max 60/day). Also reads the balance sheet and cash flow for the quality scores, and re-reads your stocks' newest report once for them | Yes (default only) |
 | `events` | Dividends, AGMs, rights/scrip issues and **director dealings** from CSE announcements (details fetched once per announcement) | No |
@@ -770,7 +778,6 @@ scripts/call-job.sh        Calls a job until remaining = 0 (used by GitHub Actio
 .github/workflows/         Scheduler
 tests/                     Unit tests
 middleware.ts              Sends signed-out visitors to /login (job routes and the bot webhook excluded)
-vercel.json                One backup daily cron (market-data)
 ```
 
 ---
@@ -833,7 +840,7 @@ connected from the deployed site (Telegram cannot reach `localhost`).
 | A news source shows **stale** on `/admin` | Its feed URL changed or blocks requests. Update or remove it in `lib/sources/rss.ts` |
 | No Telegram message | Check `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` in Vercel, and that you pressed **Start** in the bot |
 | `401` from a job route | `CRON_SECRET` differs between GitHub and Vercel |
-| Pages feel slow | Vercel runs in the US by default. Set the region next to your Supabase project in `vercel.json`: `"regions": ["bom1"]` for Mumbai (ap-south-1), `["sin1"]` for Singapore (ap-southeast-1). Also run `0017_speed_health_rules.sql` (indexes) |
+| Pages feel slow | Vercel runs in the US by default. Set the region next to your Supabase project in a `vercel.json` file: `"regions": ["bom1"]` for Mumbai (ap-south-1), `["sin1"]` for Singapore (ap-southeast-1). Also run `0017_speed_health_rules.sql` (indexes) |
 
 ---
 

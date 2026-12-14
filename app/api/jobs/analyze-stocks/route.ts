@@ -22,6 +22,7 @@ export const maxDuration = 60;
 const BIG_BUDGET_THRESHOLD = 500; // after the $10 top-up: one stock per call for better quality
 const STOCKS_PER_CALL_SMALL_BUDGET = 4;
 const MAX_BATCHES_PER_RUN = 6;
+const PARALLEL_CALLS = 3; // LLM calls sent at once (OpenRouter's free tier allows about 20 a minute)
 const MIN_TIME_FOR_BATCH_MS = 20_000;
 const ATR_BAND_MULTIPLIER = 2;
 
@@ -92,6 +93,33 @@ function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisO
   };
 }
 
+interface BatchOutcome {
+  results: Map<string, StockAnalysisOutput>;
+  model: string;
+  called: boolean;
+  outOfTime: boolean;
+  budgetStopped: boolean;
+  note?: string;
+}
+
+// One LLM call for a batch of stocks. Never throws: a failure becomes quant-only rows (or a retry next run when out of time).
+async function analyseBatch(inputsList: StockInputs[], deadline: Deadline, calibration: Calibration): Promise<BatchOutcome> {
+  try {
+    // Models whose nudges helped in past results are tried first; ones that clearly hurt are skipped when others are free.
+    const reply = await askJson(ANALYST_SYSTEM, JSON.stringify({ stocks: inputsList.map((inputs) => inputs.prompt) }), stockAnalysisBatchSchema, deadline, {
+      prefer: calibration.nudge.preferredModels,
+      avoid: calibration.nudge.avoidModels,
+    });
+    return { results: new Map(reply.data.results.map((result) => [result.symbol, result])), model: reply.model, called: true, outOfTime: false, budgetStopped: false };
+  } catch (error) {
+    const empty = { results: new Map<string, StockAnalysisOutput>(), model: QUANT_ONLY_MODEL, called: true };
+    if (error instanceof OutOfTimeError) return { ...empty, outOfTime: true, budgetStopped: false, note: error.message };
+    const budgetStopped = error instanceof BudgetExhaustedError;
+    const note = budgetStopped ? 'LLM budget exhausted: saved quant-only signals' : `LLM failed: ${error instanceof Error ? error.message : 'unknown'}`.slice(0, 300);
+    return { ...empty, outOfTime: false, budgetStopped, note };
+  }
+}
+
 // Hybrid: deterministic quant score first, then a bounded (+-15) LLM adjustment, scaled by how well past nudges worked.
 const handler = createJobRoute(
   'analyze-stocks',
@@ -119,52 +147,55 @@ const handler = createJobRoute(
     let llmCalls = 0;
     let note: string | undefined;
     let budgetStopped = false;
+    let outOfTime = false;
 
-    for (let batchIndex = 0; batchIndex < MAX_BATCHES_PER_RUN && !budgetStopped; batchIndex++) {
+    const batches: (typeof pending)[] = [];
+    for (let batchIndex = 0; batchIndex < MAX_BATCHES_PER_RUN; batchIndex++) {
       const batchStocks = pending.slice(batchIndex * stocksPerCall, (batchIndex + 1) * stocksPerCall);
       if (batchStocks.length === 0) break;
+      batches.push(batchStocks);
+    }
+
+    // A few LLM calls at once: free models take 10-40s each, so one at a time managed only 1-2 stocks per run.
+    for (let waveStart = 0; waveStart < batches.length && !budgetStopped && !outOfTime; waveStart += PARALLEL_CALLS) {
       if (!deadline.hasTimeFor(MIN_TIME_FOR_BATCH_MS)) {
         note = 'time limit reached; the next run continues';
         break;
       }
+      const wave = batches.slice(waveStart, waveStart + PARALLEL_CALLS);
+      const waveInputs = await Promise.all(
+        wave.map(async (batchStocks) => {
+          const built = await Promise.all(
+            batchStocks.map((stock) => buildStockInputs(stock, marketMood, aspiReturn20d, macroEvents, facts.byStock.get(stock.id) ?? null, facts.flows)),
+          );
+          return built.filter((inputs) => inputs.hasPrices);
+        }),
+      );
+      const outcomes = await Promise.all(waveInputs.map((inputsList) => (inputsList.length === 0 ? null : analyseBatch(inputsList, deadline, calibration))));
 
-      const inputsList: StockInputs[] = [];
-      for (const stock of batchStocks) {
-        const inputs = await buildStockInputs(stock, marketMood, aspiReturn20d, macroEvents, facts.byStock.get(stock.id) ?? null, facts.flows);
-        if (inputs.hasPrices) inputsList.push(inputs);
-      }
-      if (inputsList.length === 0) continue;
-
-      let llmResults = new Map<string, StockAnalysisOutput>();
-      let model = QUANT_ONLY_MODEL;
-      try {
-        llmCalls += 1;
-        // Models whose nudges helped in past results are tried first; ones that clearly hurt are skipped when others are free.
-        const reply = await askJson(ANALYST_SYSTEM, JSON.stringify({ stocks: inputsList.map((inputs) => inputs.prompt) }), stockAnalysisBatchSchema, deadline, {
-          prefer: calibration.nudge.preferredModels,
-          avoid: calibration.nudge.avoidModels,
-        });
-        llmResults = new Map(reply.data.results.map((result) => [result.symbol, result]));
-        model = reply.model;
-      } catch (error) {
-        // Out of time: stop without saving quant-only rows; these stocks get a real LLM try next run.
-        if (error instanceof OutOfTimeError) {
-          note = error.message;
-          break;
+      for (let index = 0; index < wave.length; index++) {
+        const inputsList = waveInputs[index];
+        const outcome = outcomes[index];
+        if (!outcome || inputsList.length === 0) continue;
+        if (outcome.called) llmCalls += 1;
+        if (outcome.outOfTime) {
+          // Out of time: no quant-only rows for these stocks; they get a real LLM try next run.
+          outOfTime = true;
+          note = outcome.note;
+          continue;
         }
-        budgetStopped = error instanceof BudgetExhaustedError;
-        note = budgetStopped ? 'LLM budget exhausted: saved quant-only signals' : `LLM failed: ${error instanceof Error ? error.message : 'unknown'}`.slice(0, 300);
-      }
-
-      for (const inputs of inputsList) {
-        const llmResult = llmResults.get(inputs.symbol) ?? null;
-        if (!llmResult && hasQuantOnly.has(inputs.stockId)) continue; // nothing new to save
-        const row = buildRow(inputs, today, llmResult, llmResult ? model : QUANT_ONLY_MODEL, calibration);
-        const { error } = await db.from('stock_analysis').upsert(row, { onConflict: 'stock_id,analysis_date' });
-        if (!error) {
-          processed += 1;
-          if (!llmResult) hasQuantOnly.add(inputs.stockId);
-          else doneWithLlm.add(inputs.stockId);
+        if (outcome.budgetStopped) budgetStopped = true;
+        if (outcome.note) note = outcome.note;
+        for (const inputs of inputsList) {
+          const llmResult = outcome.results.get(inputs.symbol) ?? null;
+          if (!llmResult && hasQuantOnly.has(inputs.stockId)) continue; // nothing new to save
+          const row = buildRow(inputs, today, llmResult, llmResult ? outcome.model : QUANT_ONLY_MODEL, calibration);
+          const { error } = await db.from('stock_analysis').upsert(row, { onConflict: 'stock_id,analysis_date' });
+          if (!error) {
+            processed += 1;
+            if (!llmResult) hasQuantOnly.add(inputs.stockId);
+            else doneWithLlm.add(inputs.stockId);
+          }
         }
       }
     }

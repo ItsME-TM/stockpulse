@@ -1,28 +1,25 @@
 // Loads holdings with prices, volumes and sectors for the risk page (and the screener rows).
 import { SupabaseClient } from '@supabase/supabase-js';
-import { todaySLT } from '@/lib/dates';
+import { addDays, todaySLT } from '@/lib/dates';
+import { loadCloseBars } from '@/lib/db/history';
 import { loadScreenerSourcesCached } from '@/lib/fundamentals/load';
 import { buildScreenerRow, ScreenerRow } from '@/lib/fundamentals/screener';
 import { RiskPositionInput } from './portfolio';
 
 const VOLUME_DAYS = 30; // trading days used for the average daily volume
+const VOLUME_CALENDAR_DAYS = 60; // enough calendar days to hold 30 trading days, holidays included
 
-// Average shares traded per day over the last 30 trading days, from our own daily prices.
-// One small query per holding keeps each under Supabase's 1000-row limit however many holdings there are.
+// Average shares traded per day over the last 30 trading days, from our own daily prices (one paged read for all holdings).
 async function averageVolumes(client: SupabaseClient, stockIds: number[]): Promise<Map<number, number>> {
   const averages = new Map<number, number>();
-  await Promise.all(
-    stockIds.map(async (stockId) => {
-      const { data } = await client
-        .from('price_daily')
-        .select('volume')
-        .eq('stock_id', stockId)
-        .order('trade_date', { ascending: false })
-        .limit(VOLUME_DAYS);
-      const volumes = (data ?? []).map((row) => Number(row.volume)).filter((volume) => Number.isFinite(volume));
-      if (volumes.length > 0) averages.set(stockId, volumes.reduce((sum, volume) => sum + volume, 0) / volumes.length);
-    }),
-  );
+  const bars = await loadCloseBars(client, stockIds, addDays(todaySLT(), -VOLUME_CALENDAR_DAYS));
+  for (const [stockId, stockBars] of bars) {
+    const volumes = stockBars
+      .slice(-VOLUME_DAYS)
+      .map((bar) => Number(bar.volume))
+      .filter((volume) => Number.isFinite(volume));
+    if (volumes.length > 0) averages.set(stockId, volumes.reduce((sum, volume) => sum + volume, 0) / volumes.length);
+  }
   return averages;
 }
 

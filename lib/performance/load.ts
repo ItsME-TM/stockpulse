@@ -1,6 +1,7 @@
 // Loads trades, prices, the ASPI and settings, and builds your performance numbers.
 import { SupabaseClient } from '@supabase/supabase-js';
 import { todaySLT } from '@/lib/dates';
+import { loadCloseBars } from '@/lib/db/history';
 import { computePerformance, PerformanceResult, TransactionRow } from './returns';
 import { buildJournal, JournalEntry, JournalTrade } from './journal';
 import { SavedGoal } from './goal';
@@ -89,24 +90,11 @@ function savedGoal(settings: Record<string, unknown> | null): SavedGoal | null {
   return { goalRs, years, monthlyRs: numberOrNull(settings?.goal_monthly_rs) ?? 0, expectedPct: numberOrNull(settings?.goal_expected_pct) };
 }
 
-// Daily closes since the start date, one query per stock so each stays under Supabase's 1000-row limit.
+// Daily closes since the start date for every stock, in a few paged requests instead of one per stock.
 export async function loadCloses(client: SupabaseClient, stockIds: number[], startDate: string): Promise<Map<number, [string, number][]>> {
+  const bars = await loadCloseBars(client, stockIds, startDate);
   const closes = new Map<number, [string, number][]>();
-  await Promise.all(
-    stockIds.map(async (stockId) => {
-      const { data } = await client
-        .from('price_daily')
-        .select('trade_date, close')
-        .eq('stock_id', stockId)
-        .gte('trade_date', startDate)
-        .order('trade_date', { ascending: true })
-        .limit(1000);
-      closes.set(
-        stockId,
-        (data ?? []).map((row) => [row.trade_date as string, Number(row.close)]),
-      );
-    }),
-  );
+  for (const stockId of stockIds) closes.set(stockId, (bars.get(stockId) ?? []).map((bar) => [bar.trade_date, bar.close]));
   return closes;
 }
 

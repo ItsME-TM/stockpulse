@@ -1,7 +1,7 @@
 import { getServiceClient } from '@/lib/db/server';
 import { todaySLT } from '@/lib/dates';
 
-// Hardcoded for now: LLM_DAILY_BUDGET is ignored until the env setup is sorted out.
+// The daily limit of AI calls, set here (there is no environment variable for it).
 // OpenRouter allows ~1,000 free-model calls/day after a $10 credit purchase; 600 leaves a safe margin.
 const DAILY_BUDGET = 600;
 

@@ -44,6 +44,7 @@ export const COMMANDS: BotCommand[] = [
   { name: 'directors', description: 'Director share purchases and sales: your stocks and the biggest in the market (30 days)' },
   { name: 'activity', description: 'Unusual trading in your stocks over the last 3 days' },
   { name: 'health', description: 'Is the app working? Failed jobs, stale prices, AI calls left today' },
+  { name: 'ask', args: 'QUESTION', description: 'Ask in plain words, answered by the AI from your own app data (or just send the question)', example: '/ask why did my portfolio fall today?' },
   { name: 'help', description: 'Show this list of commands' },
 ];
 
@@ -75,5 +76,5 @@ export function helpText(): string {
     const example = command.example ? ` (e.g. ${command.example})` : '';
     return `${usage}\n   ${command.description}${example}`;
   });
-  return ['StockPulse LK commands', '', ...lines, '', 'Numbers update once a day after the market closes. Not financial advice.'].join('\n');
+  return ['StockPulse LK commands', '', ...lines, '', 'You can also just type a question, like "how are my dividends looking?".', 'Numbers update once a day after the market closes. Not financial advice.'].join('\n');
 }

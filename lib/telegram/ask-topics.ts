@@ -47,8 +47,12 @@ export function contextCommands(question: string): string[] {
 export function symbolCandidates(question: string): string[] {
   const words = question.match(/\b[A-Za-z]{2,5}(?:\.[A-Za-z]\d{4})?\b/g) ?? [];
   const usable = (word: string) => !COMMON_WORDS.has(word.split('.')[0].toUpperCase());
-  // Symbols are usually typed in capitals; lower-case words count only when nothing is in capitals.
-  const capitals = words.filter((word) => word === word.toUpperCase() && usable(word));
-  const picked = capitals.length > 0 ? capitals : words.filter((word) => word.length >= 3 && usable(word));
+  // Symbols are usually typed in capitals. Lower-case words count only when nothing at all is
+  // typed in capitals, so 'is the AI right about my CSE stocks?' doesn't look up RIGHT.
+  const inCapitals = words.filter((word) => word === word.toUpperCase());
+  const picked =
+    inCapitals.length > 0
+      ? inCapitals.filter(usable)
+      : words.filter((word) => word.length >= 3 && usable(word));
   return Array.from(new Set(picked.map((word) => word.toUpperCase())));
 }

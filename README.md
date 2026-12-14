@@ -77,7 +77,7 @@ you can also ask the Telegram bot.
 - **Splits, bonus, scrip and rights issues**: record one from its announcement and your holding, chart and signals stay right
   (older prices are adjusted); a **rights issue calculator** (take up / sell the rights / do nothing, in rupees); warnings when a
   price jump looks like an unrecorded split.
-- **Backtest**: replay a rule (momentum, trend, low volatility, dividend yield) over past CSE prices with fees, a liquidity filter
+- **Backtest**: replay a rule (momentum, trend, low volatility, dividend yield, or the app's own saved BUY signals) over past CSE prices with fees, a liquidity filter
   and dividends, against the ASPI.
 - **Is the market cheap?**: the market P/E against its own history, and what shares earn (earnings yield) against T-bills.
 - **Market breadth**: how many stocks rose vs fell, how many are above their 50- and 200-day averages, new 52-week highs vs lows
@@ -534,7 +534,7 @@ curl -H "x-cron-secret: $CRON_SECRET" "https://your-app.vercel.app/api/jobs/mark
 | `/portfolio` | Holdings (with Buy / Sell buttons), add/remove, CSV import and download, watchlist, **Coming up** (XD / payment dates with your dividend, AGMs), **Dividend income** plan |
 | `/risk` | Summary, warnings, **Before you buy** (pre-trade check + position size), **Your rules**, **Rebalance to your targets**, concentration bars, **Hidden links between your holdings**, how easily you can sell, **stress tests** |
 | `/performance` | Your return vs ASPI vs T-bill (cards, chart, table), **after inflation and in US dollars**, money summary, record a trade, T-bill and inflation rates, **import trade history**, **Profit: banked vs on paper** (calendar and Sri Lankan tax years) + CSV downloads, **Wealth goal**, **decision journal**, trade history |
-| `/backtest` | **Backtest**: pick a rule, how many stocks and how often to rebalance; return vs the ASPI after fees, worst fall, dividends, chart, what it bought each time, and what a backtest can't tell you |
+| `/backtest` | **Backtest**: pick a rule, how many stocks and how often to rebalance; return vs the ASPI after fees, worst fall, dividends, chart, what it bought each time, and what a backtest can't tell you. Also **Are the signals getting better?**: the old fixed signal rules vs the learned ones, learned on the older 70% of scored signals and tested on the newest 30% |
 | `/accuracy` | **Did following the AI pay?** (paper portfolio vs ASPI), **How the signals tune themselves**, and how past signals performed after 1, 5 and 20 trading days |
 | `/stocks/[symbol]` | **Record a trade**, price chart with past signals, compare box, today's analysis and why (in plain words), **Key numbers** vs sector (with source report and correction form), **Worth more than a T-bill?**, **Latest results**, economy exposure, unusual activity, **Quality and red flags**, **Splits, bonus and rights issues** (record, apply to your holding, rights calculator), **Director dealings**, **Big holders** (top-20 list, concentration, free float, investors you follow, business group), **Connections** (map + list), signal history, news |
 | `/admin` | **App health**, LLM usage today, Run now buttons, Connect Telegram bot, source health, job runs, economy events (add/remove), news-matching aliases |

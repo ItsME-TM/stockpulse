@@ -16,13 +16,13 @@ function numberOrNull(value: unknown): number | null {
 
 // Every scored signal with the score parts it was built from. JSON paths keep the big snapshot (news text) out of the reply.
 // Hits and returns are taken against the ASPI here (not the stored hit), so older raw-graded rows count the same way.
-async function loadSamples(db: SupabaseClient): Promise<CalibrationSample[]> {
+export async function loadSamples(db: SupabaseClient): Promise<CalibrationSample[]> {
   const samples: CalibrationSample[] = [];
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const { data } = await db
       .from('prediction_outcomes')
       .select(
-        'analysis_id, ret_5d, aspi_ret_5d, stock_analysis!inner(signal, confidence, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close, model, quant_score, final_score, technical:inputs_snapshot->computed_scores->technical_score, news:inputs_snapshot->computed_scores->news_score, mood:inputs_snapshot->computed_scores->market_mood, facts:inputs_snapshot->computed_scores->facts_score, raw_confidence:inputs_snapshot->computed_scores->raw_confidence, llm_adjustment:inputs_snapshot->computed_scores->llm_adjustment)',
+        'analysis_id, ret_5d, aspi_ret_5d, stock_analysis!inner(analysis_date, signal, confidence, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close, model, quant_score, final_score, technical:inputs_snapshot->computed_scores->technical_score, news:inputs_snapshot->computed_scores->news_score, mood:inputs_snapshot->computed_scores->market_mood, facts:inputs_snapshot->computed_scores->facts_score, raw_confidence:inputs_snapshot->computed_scores->raw_confidence, llm_adjustment:inputs_snapshot->computed_scores->llm_adjustment)',
       )
       .not('ret_5d', 'is', null)
       .order('analysis_id')
@@ -49,6 +49,7 @@ async function loadSamples(db: SupabaseClient): Promise<CalibrationSample[]> {
         model: analysis?.model ?? null,
         holdBand,
         final,
+        date: analysis?.analysis_date ?? null,
       });
     }
     if ((data ?? []).length < PAGE_SIZE) break;

@@ -17,6 +17,7 @@ export interface BacktestData {
   stocks: StockSeries[];
   aspi: [string, number][];
   dividends: Map<number, [string, number][]>;
+  signals: Map<number, [string, number, boolean][]>;
   firstDate: string | null;
   lastDate: string | null;
   error: string | null;
@@ -44,7 +45,32 @@ export async function loadBacktestData(client: SupabaseClient): Promise<Backtest
     dividends.set(Number(row.stock_id), list);
   }
 
-  return { stocks: series.stocks, aspi, dividends, firstDate: series.firstDate, lastDate: series.lastDate, error: series.error };
+  return { stocks: series.stocks, aspi, dividends, signals: await loadSignals(client, from), firstDate: series.firstDate, lastDate: series.lastDate, error: series.error };
+}
+
+const SIGNAL_PAGE = 1000;
+const MAX_SIGNAL_PAGES = 30;
+const BUY_SIGNALS = ['BUY', 'STRONG_BUY'];
+
+// Every saved signal since `from`, per stock, oldest first: for the "app's signals" rule.
+async function loadSignals(client: SupabaseClient, from: string): Promise<Map<number, [string, number, boolean][]>> {
+  const signals = new Map<number, [string, number, boolean][]>();
+  for (let page = 0; page < MAX_SIGNAL_PAGES; page += 1) {
+    const { data } = await client
+      .from('stock_analysis')
+      .select('stock_id, analysis_date, final_score, signal')
+      .gte('analysis_date', from)
+      .order('analysis_date', { ascending: true })
+      .order('stock_id', { ascending: true })
+      .range(page * SIGNAL_PAGE, (page + 1) * SIGNAL_PAGE - 1);
+    for (const row of data ?? []) {
+      const list = signals.get(Number(row.stock_id)) ?? [];
+      list.push([row.analysis_date, Number(row.final_score ?? 0), BUY_SIGNALS.includes(row.signal)]);
+      signals.set(Number(row.stock_id), list);
+    }
+    if ((data ?? []).length < SIGNAL_PAGE) break;
+  }
+  return signals;
 }
 
 export interface BacktestOptions {
@@ -69,11 +95,11 @@ async function runOnce(strategy: StrategyKey, topN: number, rebalance: Rebalance
   // Service client: public market tables, and a cached result must not depend on who asked.
   const data = await loadBacktestData(getServiceClient());
   if (data.error) throw new BacktestDataError(data.error);
-  const result = runBacktest({ stocks: data.stocks, aspi: data.aspi, dividends: data.dividends, strategy, topN, rebalance, capitalRs });
+  const result = runBacktest({ stocks: data.stocks, aspi: data.aspi, dividends: data.dividends, signals: data.signals, strategy, topN, rebalance, capitalRs });
   return { result, stockCount: data.stocks.length, firstDate: data.firstDate, lastDate: data.lastDate, error: null };
 }
 
-// The arguments are part of the cache key: one entry per choice (128 at most), each small.
+// The arguments are part of the cache key: one entry per choice (160 at most), each small.
 const runCached = unstable_cache(runOnce, ['backtest-run'], {
   revalidate: ANALYSIS_CACHE_SECONDS,
   tags: [MARKET_DATA_TAG],

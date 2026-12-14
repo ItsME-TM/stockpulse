@@ -6,6 +6,8 @@ import ReturnsChart from '@/components/ReturnsChart';
 import { formatNumber, formatRupeesShort } from '@/lib/db/queries';
 import { BacktestResult, RebalanceEvery, STRATEGIES, StrategyKey } from '@/lib/backtest/engine';
 import { loadBacktestRun } from '@/lib/backtest/load';
+import { RuleComparisonCard } from '@/components/RuleComparisonCard';
+import { loadRuleComparison } from '@/lib/scoring/validate-load';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Backtest' };
@@ -66,7 +68,7 @@ export default async function BacktestPage({ searchParams }: { searchParams: Pro
   const capitalRs = pickNumber(params.capital, CAPITAL_CHOICES, DEFAULT_CAPITAL);
 
   // Cached per choice until the price data changes (signed-in check: middleware sends visitors to /login).
-  const data = await loadBacktestRun({ strategy, topN, rebalance, capitalRs });
+  const [data, comparison] = await Promise.all([loadBacktestRun({ strategy, topN, rebalance, capitalRs }), loadRuleComparison().catch(() => null)]);
   const result = data.result;
   const info = STRATEGIES.find((item) => item.key === strategy) ?? STRATEGIES[0];
 
@@ -176,6 +178,8 @@ export default async function BacktestPage({ searchParams }: { searchParams: Pro
           </section>
         </>
       )}
+
+      <RuleComparisonCard comparison={comparison} />
 
       <details className="card text-sm">
         <summary className="cursor-pointer font-semibold">What a backtest can and cannot tell you</summary>

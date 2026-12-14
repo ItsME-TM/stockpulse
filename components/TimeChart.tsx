@@ -5,6 +5,7 @@
 // Used for foreign flow, market breadth and big-holder history.
 import { useState } from 'react';
 import { useElementWidth } from './useElementWidth';
+import { axisDate, dateTickIndexes, tickAnchor } from './chartAxis';
 
 export type ValueFormat = 'rupeesShort' | 'pct' | 'pctSigned' | 'number' | 'integer';
 
@@ -92,7 +93,11 @@ export function TimeChart({ points, panels, ariaLabel }: { points: TimePoint[]; 
     top += height + PANEL_GAP;
     return { panel, height, top: panelTop, low, high, yFor };
   });
-  const totalHeight = top - PANEL_GAP + 18;
+  const axisY = top - PANEL_GAP + 4; // just under the last panel
+  const totalHeight = axisY + 18;
+  const firstDate = String(points[0].date);
+  const lastDate = String(points[points.length - 1].date);
+  const dateIndexes = dateTickIndexes(points.length, plotWidth);
 
   function onMove(event: React.PointerEvent<SVGRectElement>) {
     const box = event.currentTarget.getBoundingClientRect();
@@ -173,13 +178,21 @@ export function TimeChart({ points, panels, ariaLabel }: { points: TimePoint[]; 
             </g>
           );
         })}
-        <text x={PAD_LEFT} y={totalHeight - 3} fontSize="10" fill="var(--muted)">
-          {String(points[0].date)}
-        </text>
-        <text x={width - PAD_RIGHT} y={totalHeight - 3} fontSize="10" fill="var(--muted)" textAnchor="end">
-          {String(points[points.length - 1].date)}
-        </text>
-        {hovered && hoverIndex !== null && <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={10} y2={totalHeight - 16} stroke="var(--muted)" strokeWidth="1" />}
+        {/* Date axis under the last panel: evenly spaced dates with a small tick each, so the time span is always readable. */}
+        <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={axisY} y2={axisY} stroke="var(--line)" strokeWidth="1" />
+        {dateIndexes.map((index, position) => {
+          const anchor = tickAnchor(position, dateIndexes.length);
+          const labelX = anchor === 'start' ? PAD_LEFT : anchor === 'end' ? width - PAD_RIGHT : xFor(index);
+          return (
+            <g key={index}>
+              <line x1={xFor(index)} x2={xFor(index)} y1={axisY} y2={axisY + 3} stroke="var(--muted)" strokeWidth="1" />
+              <text x={labelX} y={totalHeight - 3} fontSize="10" fill="var(--muted)" textAnchor={anchor}>
+                {axisDate(String(points[index].date), firstDate, lastDate)}
+              </text>
+            </g>
+          );
+        })}
+        {hovered && hoverIndex !== null && <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={10} y2={axisY} stroke="var(--muted)" strokeWidth="1" />}
         <rect
           x={PAD_LEFT}
           y={0}

@@ -52,7 +52,7 @@ function CommodityCard({ trend, usdLkr }: { trend: CommodityTrend; usdLkr: numbe
         1 day {formatPercent(trend.change1dPct)} · 20 days {formatPercent(trend.change20dPct)}
         {trend.latestDate ? ` · ${trend.latestDate}` : ''}
       </div>
-      <PriceChart points={trend.points} compact />
+      <PriceChart points={trend.points} compact valueLabel={commodity.unit} />
       {localView && <p className="text-sm">{localView}.</p>}
       <p className="text-xs muted">{commodity.whyItMatters}</p>
       {commodity.factorKey && effects.length === 0 && (

@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import type { TechnicalPoint } from '@/lib/indicators/series';
 import { useElementWidth } from './useElementWidth';
+import { axisDate, dateTickIndexes, tickAnchor } from './chartAxis';
 
 interface SignalMarker {
   date: string;
@@ -71,7 +72,8 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
   const priceTop = 6;
   const volumeTop = priceTop + priceHeight + PANEL_GAP;
   const rsiTop = volumeTop + volumeHeight + PANEL_GAP;
-  const height = rsiTop + rsiHeight + 4;
+  const axisY = rsiTop + rsiHeight + 4; // date axis under the RSI panel
+  const height = axisY + 18;
 
   const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
   const step = plotWidth / (points.length - 1);
@@ -104,6 +106,9 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
 
   const indexByDate = new Map(points.map((point, index) => [point.date, index]));
   const priceTicks = [priceLow, priceLow + priceRange / 2, priceHigh];
+  const firstDate = points[0].date;
+  const lastDate = points[points.length - 1].date;
+  const dateIndexes = dateTickIndexes(points.length, plotWidth);
 
   function onMove(event: React.PointerEvent<SVGRectElement>) {
     const box = event.currentTarget.getBoundingClientRect();
@@ -115,7 +120,7 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
   const hoveredSignal = hovered ? markers.find((marker) => marker.date === hovered.date) : undefined;
   const last = points[points.length - 1];
   const legend = [
-    { label: 'Price', color: PRICE_COLOR, dash: undefined },
+    { label: 'Price (Rs)', color: PRICE_COLOR, dash: undefined },
     { label: 'SMA20', color: SMA20_COLOR, dash: '5 3' },
     { label: 'SMA50', color: SMA50_COLOR, dash: '2 3' },
   ];
@@ -168,7 +173,11 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
           })}
 
           {/* Volume panel */}
+          {/* Volume scale: the busiest day at the top, "Vol" at the bottom (bars start at 0). */}
           <text x={width - PAD_RIGHT + 6} y={volumeTop + 9} fontSize="10" fill="var(--muted)">
+            {fmtVolume(volumeMax)}
+          </text>
+          <text x={width - PAD_RIGHT + 6} y={volumeTop + volumeHeight - 1} fontSize="10" fill="var(--muted)">
             Vol
           </text>
           {points.map((point, index) =>
@@ -205,10 +214,21 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
             </g>
           )}
 
+          {/* Date axis under all three panels */}
+          <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={axisY} y2={axisY} stroke="var(--line)" strokeWidth="1" />
+          {dateIndexes.map((index, position) => (
+            <g key={`date-${index}`}>
+              <line x1={xFor(index)} x2={xFor(index)} y1={axisY} y2={axisY + 3} stroke="var(--muted)" strokeWidth="1" />
+              <text x={xFor(index)} y={height - 3} fontSize="10" fill="var(--muted)" textAnchor={tickAnchor(position, dateIndexes.length)}>
+                {axisDate(points[index].date, firstDate, lastDate)}
+              </text>
+            </g>
+          ))}
+
           {/* Crosshair across all panels */}
           {hovered && hoverIndex !== null && (
             <g>
-              <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={priceTop} y2={height - 4} stroke="var(--muted)" strokeWidth="1" />
+              <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={priceTop} y2={axisY} stroke="var(--muted)" strokeWidth="1" />
               <circle cx={xFor(hoverIndex)} cy={yPrice(hovered.close)} r="4" fill={PRICE_COLOR} stroke="var(--card)" strokeWidth="2" />
               {hovered.rsi14 !== null && <circle cx={xFor(hoverIndex)} cy={yRsi(hovered.rsi14)} r="3.5" fill={RSI_COLOR} stroke="var(--card)" strokeWidth="2" />}
             </g>

@@ -3,6 +3,7 @@
 // Chart: your % return vs the ASPI and T-bills over time, with a hover / touch tooltip.
 import { useState } from 'react';
 import { useElementWidth } from './useElementWidth';
+import { axisDate, dateTickIndexes, tickAnchor } from './chartAxis';
 
 export interface ReturnsPoint {
   date: string;
@@ -31,6 +32,7 @@ const NARROW_HEIGHT = 200;
 const PAD_LEFT = 44;
 const PAD_RIGHT = 56; // room for the end labels
 const PAD_Y = 14;
+const DATE_ROW = 6; // extra room under the plot for the dates (they also use the bottom padding)
 const GRID_LINES = 4;
 
 function formatPct(value: number | null): string {
@@ -55,7 +57,8 @@ export default function ReturnsChart({
 }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const { ref: frameRef, width } = useElementWidth<HTMLDivElement>(DEFAULT_WIDTH);
-  const height = width < NARROW_WIDTH ? NARROW_HEIGHT : HEIGHT;
+  const height = (width < NARROW_WIDTH ? NARROW_HEIGHT : HEIGHT) + DATE_ROW;
+  const plotBottom = height - DATE_ROW; // the dates sit under this line
   const labelOf = (key: SeriesKey, fallback: string) => labels[key] ?? fallback;
   if (points.length < 2) return <p className="text-sm muted">The chart appears after the next trading day&apos;s prices arrive.</p>;
 
@@ -64,7 +67,10 @@ export default function ReturnsChart({
   const high = Math.max(0, ...allValues);
   const range = high - low || 1;
   const xFor = (index: number) => PAD_LEFT + (index / (points.length - 1)) * (width - PAD_LEFT - PAD_RIGHT);
-  const yFor = (value: number) => height - PAD_Y - ((value - low) / range) * (height - PAD_Y * 2);
+  const yFor = (value: number) => plotBottom - PAD_Y - ((value - low) / range) * (plotBottom - PAD_Y * 2);
+  const firstDate = points[0].date;
+  const lastDate = points[points.length - 1].date;
+  const dateIndexes = dateTickIndexes(points.length, width - PAD_LEFT - PAD_RIGHT);
   const gridValues = Array.from({ length: GRID_LINES + 1 }, (_, step) => low + (range * step) / GRID_LINES);
 
   function linePoints(key: SeriesKey): string {
@@ -110,6 +116,15 @@ export default function ReturnsChart({
             </g>
           ))}
           <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={yFor(0)} y2={yFor(0)} stroke="var(--muted)" strokeWidth="1" />
+          {/* Date axis: evenly spaced dates under the plot, so the time span is always readable. */}
+          {dateIndexes.map((index, position) => (
+            <g key={`date-${index}`}>
+              <line x1={xFor(index)} x2={xFor(index)} y1={plotBottom - PAD_Y + 2} y2={plotBottom - PAD_Y + 5} stroke="var(--muted)" strokeWidth="1" />
+              <text x={xFor(index)} y={plotBottom - PAD_Y + 16} fontSize="10" fill="var(--muted)" textAnchor={tickAnchor(position, dateIndexes.length)}>
+                {axisDate(points[index].date, firstDate, lastDate)}
+              </text>
+            </g>
+          ))}
           {shownSeries.map((series) => (
             <polyline
               key={series.key}
@@ -133,7 +148,7 @@ export default function ReturnsChart({
           )}
           {hovered && hoverIndex !== null && (
             <g>
-              <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={PAD_Y} y2={height - PAD_Y} stroke="var(--muted)" strokeWidth="1" />
+              <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={PAD_Y} y2={plotBottom - PAD_Y} stroke="var(--muted)" strokeWidth="1" />
               {shownSeries.map((series) =>
                 hovered[series.key] === null ? null : (
                   <circle key={series.key} cx={xFor(hoverIndex)} cy={yFor(hovered[series.key] as number)} r="4" fill={series.color} stroke="var(--card)" strokeWidth="2" />

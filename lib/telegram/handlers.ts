@@ -474,6 +474,8 @@ async function replyText(command: ParsedCommand, ctx: Context): Promise<string> 
       return whalesReply(ctx, command.rawArgs.join(' '));
     case 'activity':
       return activityReply(ctx);
+    case 'ask':
+      return 'Send your question as a normal message, for example: why did my portfolio fall today?';
     default:
       return `I do not know /${command.name}.\n\n${helpText()}`;
   }

@@ -1,6 +1,7 @@
 // Job: checks old signals against what the price did vs the ASPI (5 and 20 days) -> prediction_outcomes, then re-learns the score weights and the AI nudge.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
+import { loadCloseBars } from '@/lib/db/history';
 import { addDays, todaySLT } from '@/lib/dates';
 import { gradeSignal, holdBandPct } from '@/lib/scoring/scores';
 import { refreshCalibration } from '@/lib/scoring/calibration-store';
@@ -8,6 +9,8 @@ import { refreshCalibration } from '@/lib/scoring/calibration-store';
 export const maxDuration = 60;
 
 const LOOKBACK_DAYS = 45;
+const ANALYSIS_PAGE_SIZE = 1000;
+const MAX_ANALYSIS_PAGES = 20;
 const HORIZONS = { oneDay: 1, fiveDay: 5, twentyDay: 20 };
 
 interface CloseRow {
@@ -29,26 +32,30 @@ const handler = createJobRoute('evaluate', async () => {
   const db = getServiceClient();
   const since = addDays(todaySLT(), -LOOKBACK_DAYS);
 
-  const { data: analyses } = await db
-    .from('stock_analysis')
-    .select('id, stock_id, analysis_date, signal, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close, prediction_outcomes(ret_20d)')
-    .gte('analysis_date', since);
+  // Paged: 45 days of signals passes Supabase's 1000-row limit once about 30 stocks are tracked.
+  const analyses: any[] = [];
+  for (let page = 0; page < MAX_ANALYSIS_PAGES; page++) {
+    const { data } = await db
+      .from('stock_analysis')
+      .select('id, stock_id, analysis_date, signal, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close, prediction_outcomes(ret_20d)')
+      .gte('analysis_date', since)
+      .order('id', { ascending: true })
+      .range(page * ANALYSIS_PAGE_SIZE, (page + 1) * ANALYSIS_PAGE_SIZE - 1);
+    analyses.push(...(data ?? []));
+    if (!data || data.length < ANALYSIS_PAGE_SIZE) break;
+  }
 
-  const open = (analyses ?? []).filter((analysis: any) => {
+  const open = analyses.filter((analysis: any) => {
     const outcome = Array.isArray(analysis.prediction_outcomes) ? analysis.prediction_outcomes[0] : analysis.prediction_outcomes;
     return !outcome || outcome.ret_20d === null;
   });
   if (open.length === 0) return { processed: 0 };
 
   const stockIds = Array.from(new Set(open.map((analysis: any) => analysis.stock_id as number)));
+  // One paged read for every stock instead of one request per stock.
+  const bars = await loadCloseBars(db, stockIds, since);
   const closesByStock = new Map<number, CloseRow[]>();
-  // In parallel: one small query per stock instead of one after another.
-  await Promise.all(
-    stockIds.map(async (stockId) => {
-      const { data } = await db.from('price_daily').select('trade_date, close').eq('stock_id', stockId).gte('trade_date', since).order('trade_date', { ascending: true });
-      closesByStock.set(stockId, (data ?? []).map((row) => ({ trade_date: row.trade_date, close: Number(row.close) })));
-    }),
-  );
+  for (const [stockId, stockBars] of bars) closesByStock.set(stockId, stockBars.map((bar) => ({ trade_date: bar.trade_date, close: bar.close })));
   const { data: aspiData } = await db.from('index_daily').select('trade_date, value').eq('index_code', 'ASPI').gte('trade_date', since).order('trade_date', { ascending: true });
   const aspiCloses = (aspiData ?? []).map((row) => ({ trade_date: row.trade_date, close: Number(row.value) }));
 

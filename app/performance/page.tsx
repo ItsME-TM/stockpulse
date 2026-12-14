@@ -228,8 +228,9 @@ function TbillForm({ rate }: { rate: number | null }) {
     <form action={saveTbillRate} className="card space-y-2">
       <h2 className="font-semibold">T-bill rate to beat</h2>
       <p className="text-xs muted">
-        The 1-year (364-day) T-bill yield from the latest CBSL weekly auction, or your fixed deposit rate. This is what your money would
-        have earned with no risk; it is compared before tax.
+        The 1-year (364-day) T-bill yield from the latest CBSL weekly auction. It fills in by itself every morning from the auction news,
+        so a rate you type here lasts until the next auction. This is what your money would have earned with no risk; it is compared
+        before tax.
       </p>
       <div className="flex gap-2">
         <input name="tbill_rate_pct" type="number" step="any" min="0" className="input" placeholder="Yearly %, e.g. 8.5" defaultValue={rate ?? ''} required />

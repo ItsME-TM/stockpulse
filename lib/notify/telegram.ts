@@ -18,3 +18,12 @@ export async function sendTelegram(text: string): Promise<void> {
 export async function sendTelegramMessages(messages: string[]): Promise<void> {
   for (const message of messages) await sendTelegram(message);
 }
+
+// Shows "typing..." in the chat while a slow answer (the AI) is being prepared. Best effort.
+export async function sendTyping(): Promise<void> {
+  await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendChatAction`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, action: 'typing' }),
+  }).catch(() => undefined);
+}

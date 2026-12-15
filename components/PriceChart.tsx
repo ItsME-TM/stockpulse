@@ -3,7 +3,7 @@
 // Line chart of closing prices, with optional coloured dots where signals were given.
 import { useId } from 'react';
 import { useElementWidth } from './useElementWidth';
-import { axisDate, axisNumber, dateTickIndexes, tickAnchor } from './chartAxis';
+import { axisDate, axisNumber, dateTickIndexes, niceScale, tickAnchor, tickCountFor, tickNumber } from './chartAxis';
 
 interface PricePoint {
   date: string;
@@ -58,8 +58,12 @@ export function PriceChart({
   const plotRight = width - axisWidth;
 
   const closes = points.map((point) => point.close);
-  const low = Math.min(...closes);
-  const high = Math.max(...closes);
+  const dataLow = Math.min(...closes);
+  const dataHigh = Math.max(...closes);
+  // Round-number scale (e.g. 140, 150, 160), one label about every 32px. The small cards keep the line filling the card
+  // and put 2 or 3 round values inside its range.
+  const scale = niceScale(dataLow, dataHigh, compact ? 3 : tickCountFor(plotHeight - PADDING * 2), compact);
+  const { low, high } = scale;
   const range = high - low || 1;
   const xFor = (index: number) => PADDING + (index / (points.length - 1)) * (plotRight - PADDING * 2);
   const yFor = (value: number) => plotHeight - PADDING - ((value - low) / range) * (plotHeight - PADDING * 2);
@@ -68,13 +72,10 @@ export function PriceChart({
   // The same line closed along the bottom edge, filled with a fading tint.
   const areaPoints = `${xFor(0)},${plotHeight} ${linePoints} ${xFor(points.length - 1)},${plotHeight}`;
   const indexByDate = new Map(points.map((point, index) => [point.date, index]));
-  // Small cards: highest and lowest only. Full size: a middle line too.
-  const valueTicks = compact || high === low ? [high, low] : [high, (high + low) / 2, low];
-  const uniqueTicks = valueTicks.filter((value, index) => valueTicks.indexOf(value) === index);
   const first = points[0].date;
   const last = points[points.length - 1].date;
   const dateIndexes = dateTickIndexes(points.length, plotRight - PADDING);
-  const summary = `${valueLabel ? `${valueLabel}, ` : ''}from ${axisDate(first, first, last)} to ${axisDate(last, first, last)}, between ${axisNumber(low, range)} and ${axisNumber(high, range)}`;
+  const summary = `${valueLabel ? `${valueLabel}, ` : ''}from ${axisDate(first, first, last)} to ${axisDate(last, first, last)}, between ${axisNumber(dataLow, dataHigh - dataLow)} and ${axisNumber(dataHigh, dataHigh - dataLow)}`;
 
   return (
     <div ref={frameRef}>
@@ -85,11 +86,11 @@ export function PriceChart({
             <stop offset="100%" stopColor={LINE_COLOR} stopOpacity={0} />
           </linearGradient>
         </defs>
-        {uniqueTicks.map((value) => (
+        {scale.ticks.map((value) => (
           <g key={value}>
             <line x1={PADDING} x2={plotRight} y1={yFor(value)} y2={yFor(value)} stroke="var(--line)" strokeWidth="1" />
             <text x={plotRight + 6} y={yFor(value) + 3} fontSize="10" fill="var(--muted)">
-              {axisNumber(value, range)}
+              {tickNumber(value, scale.step)}
             </text>
           </g>
         ))}

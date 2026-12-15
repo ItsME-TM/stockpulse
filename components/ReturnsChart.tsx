@@ -3,7 +3,7 @@
 // Chart: your % return vs the ASPI and T-bills over time, with a hover / touch tooltip.
 import { useState } from 'react';
 import { useElementWidth } from './useElementWidth';
-import { axisDate, dateTickIndexes, tickAnchor } from './chartAxis';
+import { axisDate, dateTickIndexes, niceScale, tickAnchor, tickCountFor, tickNumber } from './chartAxis';
 
 export interface ReturnsPoint {
   date: string;
@@ -33,7 +33,6 @@ const PAD_LEFT = 44;
 const PAD_RIGHT = 56; // room for the end labels
 const PAD_Y = 14;
 const DATE_ROW = 6; // extra room under the plot for the dates (they also use the bottom padding)
-const GRID_LINES = 4;
 
 function formatPct(value: number | null): string {
   if (value === null) return '-';
@@ -63,15 +62,15 @@ export default function ReturnsChart({
   if (points.length < 2) return <p className="text-sm muted">The chart appears after the next trading day&apos;s prices arrive.</p>;
 
   const allValues = SERIES.flatMap((series) => valuesOf(points, series.key)).filter((value): value is number => value !== null);
-  const low = Math.min(0, ...allValues);
-  const high = Math.max(0, ...allValues);
-  const range = high - low || 1;
+  // Round-number % scale that always includes 0 (e.g. -2%, 0%, 2%, 4%), about one label every 32px.
+  const scale = niceScale(Math.min(0, ...allValues), Math.max(0, ...allValues), tickCountFor(plotBottom - PAD_Y * 2));
+  const { low } = scale;
+  const range = scale.high - scale.low || 1;
   const xFor = (index: number) => PAD_LEFT + (index / (points.length - 1)) * (width - PAD_LEFT - PAD_RIGHT);
   const yFor = (value: number) => plotBottom - PAD_Y - ((value - low) / range) * (plotBottom - PAD_Y * 2);
   const firstDate = points[0].date;
   const lastDate = points[points.length - 1].date;
   const dateIndexes = dateTickIndexes(points.length, width - PAD_LEFT - PAD_RIGHT);
-  const gridValues = Array.from({ length: GRID_LINES + 1 }, (_, step) => low + (range * step) / GRID_LINES);
 
   function linePoints(key: SeriesKey): string {
     return points
@@ -107,11 +106,11 @@ export default function ReturnsChart({
       </div>
       <div ref={frameRef} className="relative">
         <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block" role="img" aria-label={ariaLabel}>
-          {gridValues.map((value) => (
+          {scale.ticks.map((value) => (
             <g key={value}>
               <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={yFor(value)} y2={yFor(value)} stroke="var(--line)" strokeWidth="1" />
               <text x={PAD_LEFT - 6} y={yFor(value) + 3} textAnchor="end" fontSize="10" fill="var(--muted)">
-                {value.toFixed(1)}%
+                {tickNumber(value, scale.step)}%
               </text>
             </g>
           ))}

@@ -1,12 +1,16 @@
 'use client';
-// Full-screen view of the connections map for phones. It covers the whole screen, the right way up, with a close (✕)
-// button. Drag the map in any direction; pinch or use + and − to zoom, and Fit to see all of it.
+// Full-screen view of the connections map for phones. It covers the whole screen with a close (✕) button. With the
+// phone held upright the view is turned sideways, so the wide map gets the long side of the screen: turn the phone to
+// read it, and the whole map fits. With the phone already sideways it shows as is. Drag to move the map; pinch or use
+// + and − to zoom, and Fit to see all of it again.
 // The view is drawn straight into <body> (a portal): the stock page's sections are animated in with a transform, and
 // a position: fixed box inside a transformed one is held inside that section instead of covering the screen.
-import { ReactNode, TouchEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+// Dragging and pinching are handled here rather than by the browser's own scrolling, because the browser doesn't
+// reliably turn finger movements round with a turned view.
+import { MouseEvent, PointerEvent, ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { lockScroll } from '@/lib/ui/scroll-lock';
-import { ZoomLimits, clampWidth, scrollAfterZoom, zoomLimits } from '@/lib/ui/map-zoom';
+import { Point, ZoomLimits, clampOffset, clampWidth, offsetAfterZoom, screenDeltaToView, screenPointToView, zoomLimits } from '@/lib/ui/map-zoom';
 
 interface ConnectionsFullViewProps {
   title: string;
@@ -16,157 +20,195 @@ interface ConnectionsFullViewProps {
 }
 
 const BUTTON_STEP = 1.4;
-const MAP_PADDING = 8; // matches .conn-full-map's padding, on each side
+const FIT_MARGIN = 8; // space left round the map at Fit, on each side
+const TAP_SLOP = 6; // a finger that moves less than this is a tap, so a stock link still opens
+const TURNED_QUERY = '(orientation: portrait)'; // must match the media query that turns .conn-full-stage
 
-interface Pinch {
-  distance: number;
+interface View {
   width: number;
-}
-
-function touchDistance(event: TouchEvent): number {
-  const [a, b] = [event.touches[0], event.touches[1]];
-  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  x: number;
+  y: number;
 }
 
 function FullViewPanel({ title, mapWidth, mapHeight, children, onClose }: ConnectionsFullViewProps & { onClose: () => void }) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<View | null>(null);
   const [limits, setLimits] = useState<ZoomLimits | null>(null);
-  const [width, setWidth] = useState<number | null>(null);
-  const pendingScroll = useRef<{ left: number; top: number } | 'center' | null>(null);
-  const pinch = useRef<Pinch | null>(null);
-  const widthRef = useRef<number | null>(null);
-  widthRef.current = width;
+  const viewRef = useRef<View | null>(null);
+  const limitsRef = useRef<ZoomLimits | null>(null);
+  const turned = useRef(false);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const travelled = useRef(0);
+  viewRef.current = view;
+  limitsRef.current = limits;
 
-  // Measure the space the map has, now and whenever the phone is turned.
+  const mapHeightAt = useCallback((width: number) => (width * mapHeight) / mapWidth, [mapWidth, mapHeight]);
+
+  // Moves and sizes the map, kept inside the view.
+  const show = useCallback(
+    (next: View) => {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      const offset = clampOffset(
+        { x: next.x, y: next.y },
+        { width: next.width, height: mapHeightAt(next.width) },
+        { width: viewport.clientWidth, height: viewport.clientHeight },
+      );
+      const shown = { width: next.width, ...offset };
+      viewRef.current = shown; // so the next finger movement builds on this one before React redraws
+      setView(shown);
+    },
+    [mapHeightAt],
+  );
+
+  const zoomTo = useCallback(
+    (nextWidth: number, focus?: Point) => {
+      const viewport = viewportRef.current;
+      const current = viewRef.current;
+      const currentLimits = limitsRef.current;
+      if (!viewport || !current || !currentLimits) return;
+      const width = clampWidth(nextWidth, currentLimits);
+      const point = focus ?? { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
+      show({ width, ...offsetAfterZoom(current, point, current.width, width) });
+    },
+    [show],
+  );
+
+  // Measure the space the map has (inside the turned view, so not turned itself), now and whenever the phone turns.
+  // The map opens at Fit, and stays at Fit across a turn if it was there.
   useLayoutEffect(() => {
-    const scroller = scrollRef.current;
-    if (!scroller) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const query = window.matchMedia(TURNED_QUERY);
     const measure = () => {
-      const next = zoomLimits(scroller.clientWidth - 2 * MAP_PADDING, scroller.clientHeight - 2 * MAP_PADDING, mapWidth, mapHeight);
+      turned.current = query.matches;
+      const next = zoomLimits(viewport.clientWidth - 2 * FIT_MARGIN, viewport.clientHeight - 2 * FIT_MARGIN, mapWidth, mapHeight);
+      const previous = limitsRef.current;
+      const current = viewRef.current;
+      limitsRef.current = next;
       setLimits(next);
-      setWidth((current) => {
-        if (current === null) {
-          pendingScroll.current = 'center';
-          return next.start;
-        }
-        return clampWidth(current, next);
-      });
+      const wasAtFit = !current || !previous || current.width <= previous.fit + 0.5;
+      show(wasAtFit ? { width: next.fit, x: 0, y: 0 } : { ...current, width: clampWidth(current.width, next) });
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [mapWidth, mapHeight]);
-
-  // After the map changes size, scroll so the same spot stays under the fingers (or open on the company in the middle).
-  useLayoutEffect(() => {
-    const scroller = scrollRef.current;
-    const target = pendingScroll.current;
-    if (!scroller || target === null) return;
-    pendingScroll.current = null;
-    if (target === 'center') {
-      scroller.scrollLeft = (scroller.scrollWidth - scroller.clientWidth) / 2;
-      scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2;
-    } else {
-      scroller.scrollLeft = target.left;
-      scroller.scrollTop = target.top;
-    }
-  }, [width]);
-
-  const zoomTo = useCallback(
-    (nextWidth: number, focus?: { x: number; y: number }) => {
-      const scroller = scrollRef.current;
-      const current = widthRef.current;
-      if (!scroller || !limits || current === null) return;
-      const clamped = clampWidth(nextWidth, limits);
-      if (Math.abs(clamped - current) < 0.5) return;
-      const point = focus ?? { x: scroller.clientWidth / 2, y: scroller.clientHeight / 2 };
-      pendingScroll.current = scrollAfterZoom({ left: scroller.scrollLeft, top: scroller.scrollTop }, point, current, clamped);
-      setWidth(clamped);
-    },
-    [limits],
-  );
+    observer.observe(viewport);
+    query.addEventListener('change', measure);
+    return () => {
+      observer.disconnect();
+      query.removeEventListener('change', measure);
+    };
+  }, [mapWidth, mapHeight, show]);
 
   // Lock the page behind, put the keyboard on Close, close on Escape, and keep Safari from zooming the whole page
-  // when you pinch the map (the map zooms itself instead).
+  // when you pinch (the map zooms itself instead).
   useEffect(() => {
     const unlockScroll = lockScroll(document.documentElement.style);
     closeRef.current?.focus({ preventScroll: true });
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') onClose();
     }
-    const scroller = scrollRef.current;
+    const panel = panelRef.current;
     const stopPageZoom = (event: Event) => event.preventDefault();
     window.addEventListener('keydown', onKey);
-    scroller?.addEventListener('gesturestart', stopPageZoom, { passive: false });
+    panel?.addEventListener('gesturestart', stopPageZoom, { passive: false });
     return () => {
       window.removeEventListener('keydown', onKey);
-      scroller?.removeEventListener('gesturestart', stopPageZoom);
+      panel?.removeEventListener('gesturestart', stopPageZoom);
       unlockScroll();
     };
   }, [onClose]);
 
-  function onTouchStart(event: TouchEvent<HTMLDivElement>) {
-    if (event.touches.length === 2 && widthRef.current !== null) {
-      pinch.current = { distance: touchDistance(event), width: widthRef.current };
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (pointers.current.size === 0) travelled.current = 0;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const before = pointers.current.get(event.pointerId);
+    const viewport = viewportRef.current;
+    const current = viewRef.current;
+    if (!before || !viewport || !current) return;
+    const others = [...pointers.current.entries()].filter(([id]) => id !== event.pointerId).map(([, point]) => point);
+    const after = { x: event.clientX, y: event.clientY };
+    pointers.current.set(event.pointerId, after);
+
+    if (others.length === 0) {
+      // One finger: drag.
+      const delta = screenDeltaToView(after.x - before.x, after.y - before.y, turned.current);
+      travelled.current += Math.hypot(delta.x, delta.y);
+      show({ ...current, x: current.x + delta.x, y: current.y + delta.y });
+      return;
+    }
+
+    // Two fingers: zoom round the point between them, and move with them.
+    travelled.current = Infinity;
+    const other = others[0];
+    const oldDistance = Math.hypot(before.x - other.x, before.y - other.y);
+    const newDistance = Math.hypot(after.x - other.x, after.y - other.y);
+    const box = viewport.getBoundingClientRect();
+    const oldMiddle = screenPointToView((before.x + other.x) / 2, (before.y + other.y) / 2, box, turned.current);
+    const newMiddle = screenPointToView((after.x + other.x) / 2, (after.y + other.y) / 2, box, turned.current);
+    const currentLimits = limitsRef.current;
+    const width = currentLimits ? clampWidth((current.width * newDistance) / Math.max(oldDistance, 1), currentLimits) : current.width;
+    const zoomed = offsetAfterZoom(current, oldMiddle, current.width, width);
+    show({ width, x: zoomed.x + newMiddle.x - oldMiddle.x, y: zoomed.y + newMiddle.y - oldMiddle.y });
+  }
+
+  function onPointerEnd(event: PointerEvent<HTMLDivElement>) {
+    pointers.current.delete(event.pointerId);
+  }
+
+  // After a drag or a pinch, the lifted finger isn't a tap on a stock.
+  function onClickCapture(event: MouseEvent<HTMLDivElement>) {
+    if (travelled.current > TAP_SLOP) {
+      event.preventDefault();
+      event.stopPropagation();
     }
   }
 
-  function onTouchMove(event: TouchEvent<HTMLDivElement>) {
-    const start = pinch.current;
-    const scroller = scrollRef.current;
-    if (!start || event.touches.length !== 2 || !scroller) return;
-    const box = scroller.getBoundingClientRect();
-    const focus = {
-      x: (event.touches[0].clientX + event.touches[1].clientX) / 2 - box.left,
-      y: (event.touches[0].clientY + event.touches[1].clientY) / 2 - box.top,
-    };
-    zoomTo((start.width * touchDistance(event)) / Math.max(start.distance, 1), focus);
-  }
-
-  function onTouchEnd(event: TouchEvent<HTMLDivElement>) {
-    if (event.touches.length < 2) pinch.current = null;
-  }
-
-  const height = width === null ? 0 : (width * mapHeight) / mapWidth;
-  const atFit = !!limits && width !== null && width <= limits.fit + 0.5;
-  const atMax = !!limits && width !== null && width >= limits.max - 0.5;
+  const atFit = !!limits && !!view && view.width <= limits.fit + 0.5;
+  const atMax = !!limits && !!view && view.width >= limits.max - 0.5;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} className="conn-full">
-      <div className="conn-full-bar">
-        <h2 className="min-w-0 truncate font-semibold">{title}</h2>
-        <div className="flex shrink-0 items-center gap-2">
-          <button type="button" className="btn conn-full-zoom" aria-label="Zoom out" disabled={atFit} onClick={() => zoomTo((width ?? 0) / BUTTON_STEP)}>
-            −
-          </button>
-          <button type="button" className="btn conn-full-zoom" aria-label="Zoom in" disabled={atMax} onClick={() => zoomTo((width ?? 0) * BUTTON_STEP)}>
-            +
-          </button>
-          <button type="button" className="btn" disabled={atFit} onClick={() => limits && zoomTo(limits.fit)}>
-            Fit
-          </button>
-          <button ref={closeRef} type="button" className="btn conn-full-close" aria-label="Close full view" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-      </div>
-      <div
-        ref={scrollRef}
-        className="conn-full-scroll"
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
-        onTouchCancel={onTouchEnd}
-      >
-        {width !== null && (
-          <div className="conn-full-map" style={{ width, height }}>
-            {children}
+    <div ref={panelRef} role="dialog" aria-modal="true" aria-label={title} className="conn-full">
+      <div className="conn-full-stage">
+        <div className="conn-full-bar">
+          <h2 className="min-w-0 truncate font-semibold">{title}</h2>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" className="btn conn-full-zoom" aria-label="Zoom out" disabled={atFit} onClick={() => view && zoomTo(view.width / BUTTON_STEP)}>
+              −
+            </button>
+            <button type="button" className="btn conn-full-zoom" aria-label="Zoom in" disabled={atMax} onClick={() => view && zoomTo(view.width * BUTTON_STEP)}>
+              +
+            </button>
+            <button type="button" className="btn" disabled={atFit} onClick={() => limits && show({ width: limits.fit, x: 0, y: 0 })}>
+              Fit
+            </button>
+            <button ref={closeRef} type="button" className="btn conn-full-close" aria-label="Close full view" onClick={onClose}>
+              ✕
+            </button>
           </div>
-        )}
+        </div>
+        <div
+          ref={viewportRef}
+          className="conn-full-view"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerEnd}
+          onPointerCancel={onPointerEnd}
+          onClickCapture={onClickCapture}
+        >
+          {view && (
+            <div className="conn-full-map" style={{ width: view.width, height: mapHeightAt(view.width), transform: `translate3d(${view.x}px, ${view.y}px, 0)` }}>
+              {children}
+            </div>
+          )}
+        </div>
+        <p className="conn-full-hint text-xs muted">Drag to move, pinch to zoom, tap a stock to open it.</p>
       </div>
-      <p className="conn-full-hint text-xs muted">Drag to move, pinch to zoom, tap a stock to open it.</p>
     </div>
   );
 }

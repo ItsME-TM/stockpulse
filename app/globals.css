@@ -412,16 +412,39 @@ main a.underline:hover {
     background: var(--field);
     overscroll-behavior-x: contain;
   }
-  /* Full view: drawn into <body>, covers the whole screen the right way up, with its own scrolling map. */
+  /* Full view: drawn into <body> and covers the whole screen. Phone held upright: the stage is turned a quarter turn
+     clockwise so the wide map gets the long side of the screen (turn the phone to read it). Phone already sideways:
+     shown as is. ConnectionsFullView turns finger movements to match, using the same media query. */
   .conn-full {
-    @apply fixed inset-0 z-[70] flex flex-col;
+    @apply fixed inset-0 z-[70] overflow-hidden;
     background: var(--page);
+  }
+  .conn-full-stage {
+    @apply flex flex-col;
+    width: 100vw;
     height: 100dvh;
+    --edge-top: env(safe-area-inset-top);
+    --edge-right: env(safe-area-inset-right);
+    --edge-bottom: env(safe-area-inset-bottom);
+    --edge-left: env(safe-area-inset-left);
+  }
+  @media (orientation: portrait) {
+    .conn-full-stage {
+      width: 100dvh;
+      height: 100vw;
+      transform-origin: top left;
+      transform: translateX(100vw) rotate(90deg);
+      /* Turned: the stage's top is the screen's right edge, its left the screen's top, and so on. */
+      --edge-top: env(safe-area-inset-right);
+      --edge-right: env(safe-area-inset-bottom);
+      --edge-bottom: env(safe-area-inset-left);
+      --edge-left: env(safe-area-inset-top);
+    }
   }
   .conn-full-bar {
     @apply flex shrink-0 items-center justify-between gap-3 border-b;
     border-color: var(--line);
-    padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+    padding: max(8px, var(--edge-top)) max(12px, var(--edge-right)) 8px max(12px, var(--edge-left));
   }
   .conn-full-zoom {
     @apply w-10 px-0 text-lg leading-none;
@@ -429,22 +452,22 @@ main a.underline:hover {
   .conn-full-close {
     @apply h-10 w-10 px-0 text-lg leading-none;
   }
-  /* The map scrolls both ways inside this box. Pinching zooms the map (see ConnectionsFullView), not the page. */
-  .conn-full-scroll {
-    @apply flex min-h-0 flex-1 overflow-auto;
-    overscroll-behavior: contain;
-    touch-action: pan-x pan-y;
-    -webkit-overflow-scrolling: touch;
+  /* The map moves inside this box by drag and pinch (handled in ConnectionsFullView, not by the browser). */
+  .conn-full-view {
+    @apply relative min-h-0 flex-1 overflow-hidden;
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
   .conn-full-map {
-    @apply shrink-0;
-    margin: auto; /* centred while smaller than the screen; from the top-left edge once bigger, so nothing is cut off */
-    padding: 8px;
-    box-sizing: content-box;
+    @apply absolute left-0 top-0;
+    will-change: transform;
   }
   .conn-full-hint {
     @apply shrink-0 text-center;
-    padding: 8px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    padding: 4px max(12px, var(--edge-right)) max(6px, var(--edge-bottom)) max(12px, var(--edge-left));
   }
 
   /* Connections tree (phones): a spine runs down from the company, with a short tick into each branch box. */

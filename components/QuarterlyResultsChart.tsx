@@ -1,5 +1,6 @@
 // Stock page chart: revenue and profit for each of the last quarters, next to the same quarter a year earlier.
 import type { QuarterFigures } from '@/lib/fundamentals/quarters';
+import { niceScale, rupeeTick } from './chartAxis';
 
 // Dataviz palette slots 1 and 2 (dark steps), checked on the card. "Last year" is the second colour, not a faded
 // first one, so the pair stays apart for colour-blind readers too; the order (last year left) never changes.
@@ -27,9 +28,12 @@ const PLOT_HEIGHT = 96; // px for the whole bar area (split above / below zero w
 function Metric({ title, quarters, nowOf, priorOf }: { title: string; quarters: QuarterFigures[]; nowOf: (q: QuarterFigures) => number | null; priorOf: (q: QuarterFigures) => number | null }) {
   const values = quarters.flatMap((quarter) => [nowOf(quarter), priorOf(quarter)]).filter((value): value is number => value !== null);
   if (values.length === 0) return null;
-  const high = Math.max(0, ...values);
-  const low = Math.min(0, ...values);
+  // Round-number rupee scale that always includes 0 (e.g. Rs 0, Rs 500 mn, Rs 1 bn).
+  const scale = niceScale(Math.min(0, ...values), Math.max(0, ...values), 4);
+  const { high, low } = scale;
   const span = high - low || 1;
+  const biggest = Math.max(...scale.ticks.map(Math.abs));
+  const topFor = (value: number) => ((high - value) / span) * PLOT_HEIGHT; // px from the top of the plot
   const abovePx = (high / span) * PLOT_HEIGHT;
   const belowPx = (-low / span) * PLOT_HEIGHT;
   const latest = quarters[quarters.length - 1];
@@ -49,13 +53,19 @@ function Metric({ title, quarters, nowOf, priorOf }: { title: string; quarters: 
         </span>
       </div>
       <div className="flex gap-2">
-        <div className="flex min-w-0 flex-1 gap-2" role="img" aria-label={`${title} by quarter, this year and a year earlier, from ${rupeesShort(low)} to ${rupeesShort(high)}`}>
+        <div className="relative flex min-w-0 flex-1 gap-2" role="img" aria-label={`${title} by quarter, this year and a year earlier, from ${rupeesShort(low)} to ${rupeesShort(high)}`}>
+          {/* Grid lines at each round step, behind the bars (0 is drawn by the base line itself). */}
+          {scale.ticks
+            .filter((value) => value !== 0)
+            .map((value) => (
+              <div key={value} className="pointer-events-none absolute inset-x-0" style={{ top: topFor(value) + (value < 0 ? 1 : 0), height: 1, background: 'var(--line)' }} aria-hidden="true" />
+            ))}
           {quarters.map((quarter) => {
             const bars = [bar(priorOf(quarter), PRIOR_COLOR, 'A year earlier'), bar(nowOf(quarter), NOW_COLOR, 'This year')];
             return (
               <div
                 key={quarter.periodEnd}
-                className="flex min-w-0 flex-1 flex-col items-center"
+                className="relative flex min-w-0 flex-1 flex-col items-center"
                 title={`Quarter to ${quarter.label}: ${rupeesShort(nowOf(quarter))}, a year earlier ${rupeesShort(priorOf(quarter))}`}
               >
                 <div className="flex w-full items-end justify-center gap-0.5" style={{ height: abovePx }}>
@@ -76,13 +86,13 @@ function Metric({ title, quarters, nowOf, priorOf }: { title: string; quarters: 
             );
           })}
         </div>
-        {/* Value scale on the right: the biggest figure at the top, 0 at the base line, the biggest loss at the bottom. */}
-        <div className="relative w-14 shrink-0 text-[10px] leading-none tabular-nums muted" style={{ height: abovePx + 1 + belowPx }} aria-hidden="true">
-          {abovePx >= 16 && <span className="absolute left-0 top-0">{rupeesShort(high)}</span>}
-          <span className="absolute left-0" style={{ top: Math.max(0, abovePx - 5) }}>
-            0
-          </span>
-          {belowPx >= 16 && <span className="absolute bottom-0 left-0">{rupeesShort(low)}</span>}
+        {/* Value scale on the right: a label at each round step, level with its grid line. */}
+        <div className="relative w-16 shrink-0 text-[10px] leading-none tabular-nums muted" style={{ height: abovePx + 1 + belowPx }} aria-hidden="true">
+          {scale.ticks.map((value) => (
+            <span key={value} className="absolute left-0 whitespace-nowrap" style={{ top: Math.min(abovePx + 1 + belowPx - 10, Math.max(0, topFor(value) + (value < 0 ? 1 : 0) - 5)) }}>
+              {value === 0 ? '0' : rupeeTick(value, scale.step, biggest)}
+            </span>
+          ))}
         </div>
       </div>
     </div>

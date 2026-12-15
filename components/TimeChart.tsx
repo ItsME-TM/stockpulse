@@ -5,7 +5,7 @@
 // Used for foreign flow, market breadth and big-holder history.
 import { useState } from 'react';
 import { useElementWidth } from './useElementWidth';
-import { axisDate, dateTickIndexes, tickAnchor } from './chartAxis';
+import { axisDate, dateTickIndexes, niceScale, rupeeTick, tickAnchor, tickCountFor, tickNumber } from './chartAxis';
 
 export type ValueFormat = 'rupeesShort' | 'pct' | 'pctSigned' | 'number' | 'integer';
 
@@ -57,6 +57,20 @@ export function formatValue(value: number | null, format: ValueFormat): string {
   }
 }
 
+// A label on a panel's value scale: like formatValue, but with exactly the decimals the round step needs.
+export function formatTick(value: number, format: ValueFormat, step: number, biggest: number): string {
+  switch (format) {
+    case 'rupeesShort':
+      return rupeeTick(value, step, biggest);
+    case 'pct':
+      return `${tickNumber(value, step)}%`;
+    case 'pctSigned':
+      return `${value > 0 ? '+' : ''}${tickNumber(value, step)}%`;
+    default:
+      return tickNumber(value, step);
+  }
+}
+
 function numberAt(point: TimePoint, key: string): number | null {
   const value = point[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -87,11 +101,15 @@ export function TimeChart({ points, panels, ariaLabel }: { points: TimePoint[]; 
       low = 0;
       high = 1;
     }
+    // Round-number scale, about one label every 28px; a fixed range (e.g. 0 to 100%) keeps its ends and gets round ticks inside.
+    const scale = niceScale(low, high, tickCountFor(height, 28), Boolean(panel.range));
+    low = scale.low;
+    high = scale.high;
     const range = high - low || 1;
     const panelTop = top;
     const yFor = (value: number) => panelTop + height - ((value - low) / range) * height;
     top += height + PANEL_GAP;
-    return { panel, height, top: panelTop, low, high, yFor };
+    return { panel, height, top: panelTop, low, high, yFor, scale };
   });
   const axisY = top - PANEL_GAP + 4; // just under the last panel
   const totalHeight = axisY + 18;
@@ -109,11 +127,9 @@ export function TimeChart({ points, panels, ariaLabel }: { points: TimePoint[]; 
   return (
     <div ref={frameRef} className="relative">
       <svg viewBox={`0 0 ${width} ${totalHeight}`} width="100%" height={totalHeight} className="block" role="img" aria-label={ariaLabel}>
-        {layout.map(({ panel, height, top: panelTop, low, high, yFor }) => {
-          // Zero first so it wins; a tick closer than 14px to one already kept is dropped so labels never overlap.
-          const candidates = panel.zeroLine || panel.kind === 'bars' ? [0, high, low] : [high, (high + low) / 2, low];
-          const ticks: number[] = [];
-          for (const value of candidates) if (ticks.every((kept) => Math.abs(yFor(kept) - yFor(value)) >= 14)) ticks.push(value);
+        {layout.map(({ panel, top: panelTop, yFor, scale }) => {
+          const ticks = scale.ticks;
+          const biggest = Math.max(...ticks.map(Math.abs));
           return (
             <g key={panel.title}>
               <text x={PAD_LEFT} y={panelTop - 5} fontSize="11" fill="var(--muted)">
@@ -123,7 +139,7 @@ export function TimeChart({ points, panels, ariaLabel }: { points: TimePoint[]; 
                 <g key={value}>
                   <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={yFor(value)} y2={yFor(value)} stroke={value === 0 ? 'var(--muted)' : 'var(--line)'} strokeWidth="1" />
                   <text x={width - PAD_RIGHT + 6} y={yFor(value) + 3} fontSize="10" fill="var(--muted)">
-                    {formatValue(value, panel.format)}
+                    {formatTick(value, panel.format, scale.step, biggest)}
                   </text>
                 </g>
               ))}

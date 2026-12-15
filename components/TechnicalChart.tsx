@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import type { TechnicalPoint } from '@/lib/indicators/series';
 import { useElementWidth } from './useElementWidth';
-import { axisDate, dateTickIndexes, tickAnchor } from './chartAxis';
+import { axisDate, dateTickIndexes, niceScale, tickAnchor, tickCountFor, tickNumber } from './chartAxis';
 
 interface SignalMarker {
   date: string;
@@ -48,8 +48,9 @@ function fmt(value: number | null, digits = 2): string {
 
 function fmtVolume(value: number | null): string {
   if (value === null) return '-';
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(0)}k`;
+  // Up to two decimals, trailing zeros dropped, so round scale steps read exactly (1.25M, 2.5k).
+  if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(2))}M`;
+  if (value >= 1_000) return `${Number((value / 1_000).toFixed(1))}k`;
   return String(Math.round(value));
 }
 
@@ -81,13 +82,16 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
 
   // Price panel: scale covers the price, both averages and the bands, so nothing runs off the top.
   const priceValues = points.flatMap((point) => [point.close, point.sma20, point.sma50, point.bbUpper, point.bbLower]).filter((value): value is number => value !== null);
-  const priceLow = Math.min(...priceValues);
-  const priceHigh = Math.max(...priceValues);
-  const priceRange = priceHigh - priceLow || 1;
+  // Round-number price scale (e.g. 140, 150, 160), about one label every 32px.
+  const priceScale = niceScale(Math.min(...priceValues), Math.max(...priceValues), tickCountFor(priceHeight));
+  const priceLow = priceScale.low;
+  const priceRange = priceScale.high - priceScale.low || 1;
   const yPrice = (value: number) => priceTop + priceHeight - ((value - priceLow) / priceRange) * priceHeight;
 
   const volumes = points.map((point) => point.volume ?? 0);
-  const volumeMax = Math.max(...volumes) || 1;
+  // Volume scale from 0 to a round number above the busiest day, with a labelled middle step when the panel has room.
+  const volumeScale = niceScale(0, Math.max(...volumes) || 1, narrow ? 2 : 3);
+  const volumeMax = volumeScale.high;
   const yVolume = (value: number) => volumeTop + volumeHeight - (value / volumeMax) * volumeHeight;
   const barWidth = Math.max(1, Math.min(8, step - 2)); // 2px gap between bars where there is room
 
@@ -105,7 +109,6 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
       : null;
 
   const indexByDate = new Map(points.map((point, index) => [point.date, index]));
-  const priceTicks = [priceLow, priceLow + priceRange / 2, priceHigh];
   const firstDate = points[0].date;
   const lastDate = points[points.length - 1].date;
   const dateIndexes = dateTickIndexes(points.length, plotWidth);
@@ -150,11 +153,11 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
       <div ref={frameRef} className="relative">
         <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block" role="img" aria-label="Price with moving averages, Bollinger bands, volume and RSI">
           {/* Price panel */}
-          {priceTicks.map((value) => (
+          {priceScale.ticks.map((value) => (
             <g key={value}>
               <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={yPrice(value)} y2={yPrice(value)} stroke="var(--line)" strokeWidth="1" />
               <text x={width - PAD_RIGHT + 6} y={yPrice(value) + 3} fontSize="10" fill="var(--muted)">
-                {fmt(value)}
+                {tickNumber(value, priceScale.step)}
               </text>
             </g>
           ))}
@@ -173,10 +176,17 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
           })}
 
           {/* Volume panel */}
-          {/* Volume scale: the busiest day at the top, "Vol" at the bottom (bars start at 0). */}
-          <text x={width - PAD_RIGHT + 6} y={volumeTop + 9} fontSize="10" fill="var(--muted)">
-            {fmtVolume(volumeMax)}
-          </text>
+          {/* Volume scale on the right: round steps from 0 ("Vol" marks the panel) up to just above the busiest day. */}
+          {volumeScale.ticks.map((value) =>
+            value === 0 ? null : (
+              <g key={`vol-${value}`}>
+                <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={yVolume(value)} y2={yVolume(value)} stroke="var(--line)" strokeWidth="1" strokeDasharray="2 3" />
+                <text x={width - PAD_RIGHT + 6} y={yVolume(value) + (value === volumeMax ? 8 : 3)} fontSize="10" fill="var(--muted)">
+                  {fmtVolume(value)}
+                </text>
+              </g>
+            ),
+          )}
           <text x={width - PAD_RIGHT + 6} y={volumeTop + volumeHeight - 1} fontSize="10" fill="var(--muted)">
             Vol
           </text>

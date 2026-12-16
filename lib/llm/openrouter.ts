@@ -51,9 +51,9 @@ export function extractJson(text: string): unknown {
   }
 }
 
-function callTimeoutMs(deadline?: Deadline): number {
-  if (!deadline) return LLM_CALL_TIMEOUT_MS;
-  return Math.min(LLM_CALL_TIMEOUT_MS, deadline.msLeft() - WRITE_RESERVE_MS);
+function callTimeoutMs(deadline?: Deadline, limitMs: number = LLM_CALL_TIMEOUT_MS): number {
+  if (!deadline) return limitMs;
+  return Math.min(limitMs, deadline.msLeft() - WRITE_RESERVE_MS);
 }
 
 // A timeout or network error says which model it was, so "all models failed" shows what to fix in OPENROUTER_MODELS.
@@ -69,8 +69,8 @@ interface Reply {
   model: string; // the model that actually answered (openrouter/free picks one for us)
 }
 
-async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadline): Promise<Reply> {
-  const timeoutMs = callTimeoutMs(deadline);
+async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadline, limitMs?: number, cancel?: AbortSignal): Promise<Reply> {
+  const timeoutMs = callTimeoutMs(deadline, limitMs);
   if (timeoutMs < MIN_USEFUL_CALL_MS) throw new OutOfTimeError(); // checked before using the budget
   if (!(await consumeBudget())) throw new BudgetExhaustedError();
 
@@ -83,7 +83,7 @@ async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadl
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ model, messages, temperature: 0.2, response_format: { type: 'json_object' } }),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: cancel ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancel]) : AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     throw new Error(fetchErrorMessage(model, error, timeoutMs));
@@ -151,6 +151,85 @@ export async function askJson<T>(
     }
   }
   throw new Error(`all models failed: ${errors.join(' | ')}`);
+}
+
+// For one important answer (the market brief): asks the first few models AT THE SAME TIME and keeps the first valid
+// answer, cancelling the others. One slow or stuck free model then can't use up the whole time limit, which is what
+// made the brief fail on 2026-12-16. Costs up to `parallel` calls from the daily budget instead of one.
+// If every model in the race fails, the remaining models are tried one by one while time is left.
+export async function askJsonRace<T>(
+  systemPrompt: string,
+  userPrompt: string,
+  schema: JsonSchema<T>,
+  deadline: Deadline,
+  options: { parallel?: number; callLimitMs?: number } = {},
+): Promise<LlmResult<T>> {
+  const parallel = options.parallel ?? 3;
+  const callLimitMs = options.callLimitMs ?? LLM_CALL_TIMEOUT_MS;
+  const messages: ChatMessage[] = [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userPrompt },
+  ];
+  const models = (await loadModels()).filter((model) => !goneModels.has(model));
+  const racers = models.slice(0, parallel);
+  const errors: string[] = [];
+  const cancel = new AbortController();
+
+  let budgetHit = false;
+  const attempt = async (model: string): Promise<LlmResult<T>> => {
+    let reply: Reply;
+    try {
+      reply = await callOnce(model, messages, deadline, callLimitMs, cancel.signal);
+    } catch (error) {
+      if (error instanceof BudgetExhaustedError) budgetHit = true;
+      throw error;
+    }
+    const parsed = parseWithSchema(reply.content, schema);
+    if (!parsed.ok) throw new Error(`${model}: invalid JSON (${parsed.error})`);
+    return { data: parsed.value, model: reply.model };
+  };
+
+  const winner = await firstSuccess(racers.map((model) => attempt(model)), errors);
+  if (winner) {
+    cancel.abort(); // the other models' answers are no longer needed
+    return winner;
+  }
+  if (budgetHit) throw new BudgetExhaustedError();
+
+  for (const model of models.slice(parallel)) {
+    try {
+      return await attempt(model);
+    } catch (error) {
+      if (error instanceof BudgetExhaustedError || error instanceof OutOfTimeError) throw error;
+      errors.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  if (!deadline.hasTimeFor(MIN_USEFUL_CALL_MS + WRITE_RESERVE_MS)) throw new OutOfTimeError();
+  throw new Error(`all models failed: ${errors.join(' | ')}`);
+}
+
+// Resolves with the first promise that succeeds, or null when all fail (their messages go into `errors`).
+export async function firstSuccess<T>(attempts: Promise<T>[], errors: string[]): Promise<T | null> {
+  if (attempts.length === 0) return null;
+  return new Promise((resolve) => {
+    let pending = attempts.length;
+    let done = false;
+    for (const attempt of attempts) {
+      attempt.then(
+        (value) => {
+          if (!done) {
+            done = true;
+            resolve(value);
+          }
+        },
+        (error: unknown) => {
+          errors.push(error instanceof Error ? error.message : String(error));
+          pending -= 1;
+          if (pending === 0 && !done) resolve(null);
+        },
+      );
+    }
+  });
 }
 
 function parseWithSchema<T>(text: string, schema: JsonSchema<T>): { ok: true; value: T } | { ok: false; error: string } {

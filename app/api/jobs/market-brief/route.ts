@@ -3,7 +3,7 @@ import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { addDays, minutesOfDaySLT, todaySLT } from '@/lib/dates';
-import { askJson } from '@/lib/llm/openrouter';
+import { askJsonRace } from '@/lib/llm/openrouter';
 import { Deadline } from '@/lib/jobs/deadline';
 import { BRIEF_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { marketBriefSchema } from '@/lib/llm/schemas';
@@ -11,7 +11,12 @@ import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { eventLabel } from '@/lib/macro/factors';
 import { postCloseStartIso } from '@/lib/jobs/catch-up';
 
-export const maxDuration = 60;
+// Longer than the other jobs: the brief is one answer that has to arrive, and free models can take a minute when busy.
+// Vercel allows up to 300 s even on the free plan; that leaves room for a slow model and a backup.
+export const maxDuration = 300; // the most Vercel's free plan allows
+const BRIEF_JOB_TIME_MS = 285_000; // ~15 s of the 300 s kept for startup and saving
+const BRIEF_PARALLEL_MODELS = 3; // asked at once; the first valid answer wins
+const BRIEF_CALL_LIMIT_MS = 120_000; // each model gets up to 2 minutes, leaving time for a backup model
 
 const MOOD_BASE: Record<string, number> = { bullish: 0.5, neutral: 0, bearish: -0.5 };
 const MAX_INDEX_NUDGE = 0.3;
@@ -66,7 +71,7 @@ async function hasPostCloseBrief(today: string): Promise<boolean> {
 // ?catchup=1 : the evening catch-up pass; only writes the post-close brief if the earlier try didn't.
 // Running out of time (slow free AI) is handled by the job runner: it logs 'incomplete' and asks to be called again.
 const handler = createJobRoute('market-brief', async (request) => {
-  const deadline = new Deadline();
+  const deadline = new Deadline(BRIEF_JOB_TIME_MS);
   const db = getServiceClient();
   const today = todaySLT();
   const mode = request.nextUrl.searchParams.get('mode') === 'pre' ? 'pre-open' : 'post-close';
@@ -110,7 +115,10 @@ const handler = createJobRoute('market-brief', async (request) => {
     macro_events: macroEvents.map((event) => ({ date: event.event_date, event: eventLabel(event.factor_key, event.direction), source_title: event.title })),
   });
 
-  const { data, model } = await askJson(BRIEF_SYSTEM, userPrompt, marketBriefSchema, deadline);
+  const { data, model } = await askJsonRace(BRIEF_SYSTEM, userPrompt, marketBriefSchema, deadline, {
+    parallel: BRIEF_PARALLEL_MODELS,
+    callLimitMs: BRIEF_CALL_LIMIT_MS,
+  });
 
   const aspiToday = (indexRows ?? []).find((row) => row.index_code === 'ASPI');
   const nudge = Math.max(-MAX_INDEX_NUDGE, Math.min(MAX_INDEX_NUDGE, Number(aspiToday?.change_pct ?? 0) / 4));

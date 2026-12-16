@@ -25,7 +25,8 @@ bad_responses=0
 rounds_without_progress=0
 
 for round in $(seq 1 "$MAX_ROUNDS"); do
-  RESPONSE=$(curl -sS --max-time 90 -H "x-cron-secret: ${CRON_SECRET}" "$URL") || RESPONSE=""
+  # --max-time stays above the longest job limit (market-brief: 120 s)
+  RESPONSE=$(curl -sS --max-time 150 -H "x-cron-secret: ${CRON_SECRET}" "$URL") || RESPONSE=""
   echo "${JOB} round ${round}: ${RESPONSE}"
 
   if ! echo "$RESPONSE" | jq -e 'type == "object"' >/dev/null 2>&1; then

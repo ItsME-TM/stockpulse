@@ -4,8 +4,10 @@
 // measures with different units never share an axis (they sit one above the other instead).
 // Used for foreign flow, market breadth and big-holder history.
 import { useState } from 'react';
+import { filterByRange, indexAtShare, pointerShare, RangeKey, rangeOptions, runningTotal, scaleHeights } from '@/lib/ui/chart-range';
 import { useElementWidth } from './useElementWidth';
 import { axisDate, dateTickIndexes, niceScale, rupeeTick, tickAnchor, tickCountFor, tickNumber } from './chartAxis';
+import { ChartFill, ChartFullView, ChartToolbar, RangeChips, SeriesChips, useFullView } from './ChartFullView';
 
 export type ValueFormat = 'rupeesShort' | 'pct' | 'pctSigned' | 'number' | 'integer';
 
@@ -14,6 +16,9 @@ export interface TimeSeries {
   label: string;
   color: string;
   dash?: string;
+  // A running total of another series (e.g. foreign net buying), worked out again from the first day shown when the
+  // full view narrows the range.
+  runningTotalOf?: string;
 }
 
 export interface TimePanel {
@@ -76,10 +81,78 @@ function numberAt(point: TimePoint, key: string): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-export function TimeChart({ points, panels, ariaLabel }: { points: TimePoint[]; panels: TimePanel[]; ariaLabel: string }) {
+// fullTitle: adds a Full view button above the chart, with a time range and the lines to show.
+export function TimeChart({ points, panels, ariaLabel, fullTitle }: { points: TimePoint[]; panels: TimePanel[]; ariaLabel: string; fullTitle?: string }) {
+  if (!fullTitle || points.length < 2) return <TimePlot points={points} panels={panels} ariaLabel={ariaLabel} />;
+  return (
+    <div className="space-y-1">
+      <ChartToolbar>
+        <TimeFullView title={fullTitle} points={points} panels={panels} ariaLabel={ariaLabel} />
+      </ChartToolbar>
+      <TimePlot points={points} panels={panels} ariaLabel={ariaLabel} />
+    </div>
+  );
+}
+
+// Points from the start of a range, with running totals counted again from that start.
+export function pointsInRange(points: TimePoint[], panels: TimePanel[], range: RangeKey): TimePoint[] {
+  const kept = filterByRange(points, (point) => String(point.date), range);
+  if (range === 'All') return kept;
+  const totals = panels.flatMap((panel) => panel.series).filter((series) => series.runningTotalOf);
+  if (totals.length === 0) return kept;
+  const copies = kept.map((point) => ({ ...point }));
+  for (const series of totals) {
+    const summed = runningTotal(copies.map((point) => numberAt(point, series.runningTotalOf as string)));
+    copies.forEach((point, index) => {
+      point[series.key] = summed[index];
+    });
+  }
+  return copies;
+}
+
+// Panels with only the lines left on; a panel with none left on is dropped.
+export function panelsShown(panels: TimePanel[], hidden: Record<string, boolean>): TimePanel[] {
+  return panels
+    .map((panel) => ({ ...panel, series: panel.series.filter((series) => !hidden[`${panel.title}|${series.key}`]) }))
+    .filter((panel) => panel.series.length > 0);
+}
+
+function TimeFullView({ title, points, panels, ariaLabel }: { title: string; points: TimePoint[]; panels: TimePanel[]; ariaLabel: string }) {
+  const options = rangeOptions(points.map((point) => String(point.date)));
+  const [range, setRange] = useState<RangeKey>('All');
+  const [hidden, setHidden] = useState<Record<string, boolean>>({});
+  const chosen = options.includes(range) ? range : 'All';
+  const shownPanels = panelsShown(panels, hidden);
+  const shownPoints = pointsInRange(points, panels, chosen);
+  const chips = panels.flatMap((panel) =>
+    panel.series.map((series) => ({ key: `${panel.title}|${series.key}`, label: series.label, color: series.color })),
+  );
+  return (
+    <ChartFullView
+      title={title}
+      hint="Drag along the chart to read each day."
+      controls={
+        <>
+          <RangeChips options={options} value={chosen} onChange={setRange} />
+          <SeriesChips series={chips} shown={(key) => !hidden[key]} onToggle={(key) => setHidden((current) => ({ ...current, [key]: !current[key] }))} />
+        </>
+      }
+    >
+      <TimeLegend panels={shownPanels} />
+      <ChartFill>{(height) => <TimePlot points={shownPoints} panels={shownPanels} ariaLabel={ariaLabel} fillHeight={height} />}</ChartFill>
+    </ChartFullView>
+  );
+}
+
+// fillHeight: draw at this total height (the full view), sharing it between the panels in their usual proportions.
+export function TimePlot({ points, panels, ariaLabel, fillHeight }: { points: TimePoint[]; panels: TimePanel[]; ariaLabel: string; fillHeight?: number }) {
+  const fullView = useFullView();
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const { ref: frameRef, width } = useElementWidth<HTMLDivElement>(DEFAULT_WIDTH);
   if (points.length < 2) return <p className="text-sm muted">Not enough history yet.</p>;
+  const usualHeights = panels.map((panel) => panel.height ?? 120);
+  // Room the chart needs besides the panels: the first title, the gaps (with the next titles) and the date axis.
+  const heights = fillHeight ? scaleHeights(usualHeights, fillHeight - (38 + PANEL_GAP * (panels.length - 1))) : usualHeights;
 
   const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
   const step = plotWidth / (points.length - 1);
@@ -88,8 +161,8 @@ export function TimeChart({ points, panels, ariaLabel }: { points: TimePoint[]; 
   const xFor = (index: number) => PAD_LEFT + barWidth / 2 + index * ((plotWidth - barWidth) / (points.length - 1));
 
   let top = 16;
-  const layout = panels.map((panel) => {
-    const height = panel.height ?? 120;
+  const layout = panels.map((panel, panelIndex) => {
+    const height = heights[panelIndex];
     const values = points.flatMap((point) => panel.series.map((series) => numberAt(point, series.key))).filter((value): value is number => value !== null);
     let low = panel.range ? panel.range[0] : Math.min(...values);
     let high = panel.range ? panel.range[1] : Math.max(...values);
@@ -118,11 +191,10 @@ export function TimeChart({ points, panels, ariaLabel }: { points: TimePoint[]; 
   const dateIndexes = dateTickIndexes(points.length, plotWidth);
 
   function onMove(event: React.PointerEvent<SVGRectElement>) {
-    const box = event.currentTarget.getBoundingClientRect();
-    const ratio = (event.clientX - box.left) / box.width;
-    setHoverIndex(Math.max(0, Math.min(points.length - 1, Math.round(ratio * (points.length - 1)))));
+    const share = pointerShare(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect(), Boolean(fullView?.turned));
+    setHoverIndex(indexAtShare(share, points.length));
   }
-  const hovered = hoverIndex === null ? null : points[hoverIndex];
+  const hovered = hoverIndex === null ? null : (points[hoverIndex] ?? null);
 
   return (
     <div ref={frameRef} className="relative">
@@ -215,7 +287,7 @@ export function TimeChart({ points, panels, ariaLabel }: { points: TimePoint[]; 
           width={plotWidth}
           height={totalHeight}
           fill="transparent"
-          style={{ touchAction: 'pan-y' }}
+          style={{ touchAction: fullView ? 'none' : 'pan-y' }}
           onPointerDown={onMove}
           onPointerMove={onMove}
           onPointerLeave={() => setHoverIndex(null)}

@@ -470,6 +470,26 @@ main a.underline:hover {
     padding: 4px max(12px, var(--edge-right)) max(6px, var(--edge-bottom)) max(12px, var(--edge-left));
   }
 
+  /* Full view of a chart (ChartFullView): the same turned stage as the connections map, with a row of filters and the
+     chart drawn to fill the rest. */
+  .chart-full-open {
+    @apply min-h-8 shrink-0 rounded-lg px-2.5 py-1 text-xs;
+  }
+  .chart-full-controls {
+    @apply flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b;
+    border-color: var(--line);
+    padding: 6px max(12px, var(--edge-right)) 6px max(12px, var(--edge-left));
+  }
+  .chart-full-body {
+    @apply flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto;
+    padding: 8px max(12px, var(--edge-right)) 4px max(12px, var(--edge-left));
+    overscroll-behavior: contain;
+  }
+  .chart-full-fill {
+    @apply relative min-h-0;
+    flex: 1 1 0;
+  }
+
   /* Connections tree (phones): a spine runs down from the company, with a short tick into each branch box. */
   .conn-node {
     @apply rounded-xl px-4 py-3 text-center;

@@ -2,8 +2,10 @@
 
 // Chart: your % return vs the ASPI and T-bills over time, with a hover / touch tooltip.
 import { useState } from 'react';
+import { filterByRange, indexAtShare, pointerShare, RangeKey, rangeOptions, rebaseReturns } from '@/lib/ui/chart-range';
 import { useElementWidth } from './useElementWidth';
 import { axisDate, dateTickIndexes, niceScale, tickAnchor, tickCountFor, tickNumber } from './chartAxis';
+import { ChartFill, ChartFullView, RangeChips, SeriesChips, useFullView } from './ChartFullView';
 
 export interface ReturnsPoint {
   date: string;
@@ -44,24 +46,133 @@ function valuesOf(points: ReturnsPoint[], key: SeriesKey): (number | null)[] {
   return points.map((point) => point[key]);
 }
 
-// One % axis for all three lines (they share the same unit and start at 0), crosshair tooltip on hover.
+// The three lines restated from the first day shown, so each starts at 0% at the start of the chosen range.
+export function rebasePoints(points: ReturnsPoint[]): ReturnsPoint[] {
+  const columns = Object.fromEntries(SERIES.map((series) => [series.key, rebaseReturns(valuesOf(points, series.key))])) as Record<SeriesKey, (number | null)[]>;
+  return points.map((point, index) => ({ date: point.date, portfolioPct: columns.portfolioPct[index] ?? 0, aspiPct: columns.aspiPct[index], tbillPct: columns.tbillPct[index] }));
+}
+
+// One % axis for all three lines (they share the same unit and start at 0), crosshair tooltip on hover, and a full view
+// with a time range (the lines start again at 0% at the start of the range) and the lines to show.
 export default function ReturnsChart({
   points,
   labels = {},
   ariaLabel = 'Your return compared with the ASPI and T-bills',
+  fullTitle,
 }: {
   points: ReturnsPoint[];
   labels?: SeriesLabels;
   ariaLabel?: string;
+  fullTitle?: string; // title of the full view (defaults to the chart's description)
 }) {
+  return (
+    <ReturnsDrawing
+      points={points}
+      labels={labels}
+      ariaLabel={ariaLabel}
+      fullViewButton={points.length >= 2 ? <ReturnsFullView title={fullTitle ?? ariaLabel} points={points} labels={labels} ariaLabel={ariaLabel} /> : undefined}
+    />
+  );
+}
+
+function ReturnsFullView({ title, points, labels, ariaLabel }: { title: string; points: ReturnsPoint[]; labels: SeriesLabels; ariaLabel: string }) {
+  const options = rangeOptions(points.map((point) => point.date));
+  const [range, setRange] = useState<RangeKey>('All');
+  const [hidden, setHidden] = useState<Partial<Record<SeriesKey, boolean>>>({});
+  const chosen = options.includes(range) ? range : 'All';
+  const inRange = filterByRange(points, (point) => point.date, chosen);
+  const shown = chosen === 'All' ? inRange : rebasePoints(inRange);
+  const available = SERIES.filter((series) => points.some((point) => point[series.key] !== null));
+  return (
+    <ChartFullView
+      title={title}
+      hint={chosen === 'All' ? 'Drag along the chart to read each day.' : 'Each line starts at 0% on the first day of the range. Drag along the chart to read each day.'}
+      controls={
+        <>
+          <RangeChips options={options} value={chosen} onChange={setRange} />
+          <SeriesChips
+            series={available.map((series) => ({ key: series.key, label: labels[series.key] ?? series.label, color: series.color }))}
+            shown={(key) => !hidden[key as SeriesKey]}
+            onToggle={(key) => setHidden((current) => ({ ...current, [key]: !current[key as SeriesKey] }))}
+          />
+        </>
+      }
+    >
+      <ReturnsDrawing points={shown} labels={labels} ariaLabel={ariaLabel} hidden={hidden} fill />
+    </ChartFullView>
+  );
+}
+
+function ReturnsDrawing({
+  points,
+  labels = {},
+  ariaLabel,
+  hidden = {},
+  fill = false,
+  fullViewButton,
+}: {
+  points: ReturnsPoint[];
+  labels?: SeriesLabels;
+  ariaLabel: string;
+  hidden?: Partial<Record<SeriesKey, boolean>>;
+  fill?: boolean; // in the full view: fill the height left under the legend
+  fullViewButton?: React.ReactNode;
+}) {
+  if (!fill) return <ReturnsPlot points={points} labels={labels} ariaLabel={ariaLabel} hidden={hidden} fullViewButton={fullViewButton} />;
+  return (
+    <>
+      <Legend points={points} labels={labels} hidden={hidden} />
+      <ChartFill>{(height) => <ReturnsPlot points={points} labels={labels} ariaLabel={ariaLabel} hidden={hidden} fillHeight={height} noLegend />}</ChartFill>
+    </>
+  );
+}
+
+function shownSeriesOf(points: ReturnsPoint[], hidden: Partial<Record<SeriesKey, boolean>>) {
+  return SERIES.filter((series) => !hidden[series.key] && points.some((point) => point[series.key] !== null));
+}
+
+function Legend({ points, labels, hidden, children }: { points: ReturnsPoint[]; labels: SeriesLabels; hidden: Partial<Record<SeriesKey, boolean>>; children?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-4 text-xs" aria-label="Legend">
+      {shownSeriesOf(points, hidden).map((series) => (
+        <span key={series.key} className="flex items-center gap-1.5">
+          <svg width="18" height="6" aria-hidden="true">
+            <line x1="0" y1="3" x2="18" y2="3" stroke={series.color} strokeWidth="2" strokeDasharray={series.dash} />
+          </svg>
+          {labels[series.key] ?? series.label}
+        </span>
+      ))}
+      {children && <span className="ml-auto">{children}</span>}
+    </div>
+  );
+}
+
+function ReturnsPlot({
+  points,
+  labels = {},
+  ariaLabel,
+  hidden = {},
+  fillHeight,
+  noLegend = false,
+  fullViewButton,
+}: {
+  points: ReturnsPoint[];
+  labels?: SeriesLabels;
+  ariaLabel: string;
+  hidden?: Partial<Record<SeriesKey, boolean>>;
+  fillHeight?: number;
+  noLegend?: boolean;
+  fullViewButton?: React.ReactNode;
+}) {
+  const fullView = useFullView();
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const { ref: frameRef, width } = useElementWidth<HTMLDivElement>(DEFAULT_WIDTH);
-  const height = (width < NARROW_WIDTH ? NARROW_HEIGHT : HEIGHT) + DATE_ROW;
+  const height = fillHeight ?? (width < NARROW_WIDTH ? NARROW_HEIGHT : HEIGHT) + DATE_ROW;
   const plotBottom = height - DATE_ROW; // the dates sit under this line
   const labelOf = (key: SeriesKey, fallback: string) => labels[key] ?? fallback;
   if (points.length < 2) return <p className="text-sm muted">The chart appears after the next trading day&apos;s prices arrive.</p>;
 
-  const allValues = SERIES.flatMap((series) => valuesOf(points, series.key)).filter((value): value is number => value !== null);
+  const allValues = shownSeriesOf(points, hidden).flatMap((series) => valuesOf(points, series.key)).filter((value): value is number => value !== null);
   // Round-number % scale that always includes 0 (e.g. -2%, 0%, 2%, 4%), about one label every 32px.
   const scale = niceScale(Math.min(0, ...allValues), Math.max(0, ...allValues), tickCountFor(plotBottom - PAD_Y * 2));
   const { low } = scale;
@@ -82,28 +193,23 @@ export default function ReturnsChart({
   // The hover area covers exactly the plotted span, so the pointer's share of its width is the share of the dates.
   // Pointer events: works for the mouse, and a finger dragging along the chart on a phone.
   function onMove(event: React.PointerEvent<SVGRectElement>) {
-    const box = event.currentTarget.getBoundingClientRect();
-    const ratio = (event.clientX - box.left) / box.width;
-    setHoverIndex(Math.max(0, Math.min(points.length - 1, Math.round(ratio * (points.length - 1)))));
+    const share = pointerShare(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect(), Boolean(fullView?.turned));
+    setHoverIndex(indexAtShare(share, points.length));
   }
 
-  const hovered = hoverIndex === null ? null : points[hoverIndex];
+  const hovered = hoverIndex === null ? null : (points[hoverIndex] ?? null);
   const last = points[points.length - 1];
-  // A line with no values at all (e.g. no T-bill rate set) is left out of the legend and tooltip too.
-  const shownSeries = SERIES.filter((series) => points.some((point) => point[series.key] !== null));
+  // A line with no values at all (e.g. no T-bill rate set) is left out of the legend and tooltip too, and so is a line
+  // turned off in the full view.
+  const shownSeries = shownSeriesOf(points, hidden);
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-4 text-xs" aria-label="Legend">
-        {shownSeries.map((series) => (
-          <span key={series.key} className="flex items-center gap-1.5">
-            <svg width="18" height="6" aria-hidden="true">
-              <line x1="0" y1="3" x2="18" y2="3" stroke={series.color} strokeWidth="2" strokeDasharray={series.dash} />
-            </svg>
-            {labelOf(series.key, series.label)}
-          </span>
-        ))}
-      </div>
+      {!noLegend && (
+        <Legend points={points} labels={labels} hidden={hidden}>
+          {fullViewButton}
+        </Legend>
+      )}
       <div ref={frameRef} className="relative">
         <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block" role="img" aria-label={ariaLabel}>
           {scale.ticks.map((value) => (
@@ -162,7 +268,7 @@ export default function ReturnsChart({
             height={height}
             fill="transparent"
             // pan-y: a sideways drag reads the chart, an up/down swipe still scrolls the page.
-            style={{ touchAction: 'pan-y' }}
+            style={{ touchAction: fullView ? 'none' : 'pan-y' }}
             onPointerDown={onMove}
             onPointerMove={onMove}
             onPointerLeave={() => setHoverIndex(null)}

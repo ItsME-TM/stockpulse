@@ -2,62 +2,11 @@
 import { formatNumber } from '@/lib/db/queries';
 import { DIVIDEND_TAX_PCT, IncomePlan, xdSentence } from '@/lib/events/income';
 import type { ReceivedMonth } from '@/lib/events/received';
-import { niceScale, NiceScale, rupeeTick } from '@/components/chartAxis';
-
-const RECEIVED_COLOR = '#00a888'; // dataviz slot 3: kept apart from the blue of the months ahead
-
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+import { niceScale } from '@/components/chartAxis';
+import { BAR_AREA_PX, DividendFullView, monthLabel, MonthBars, RECEIVED_COLOR } from '@/components/DividendBars';
 
 function rupees(value: number): string {
   return `Rs ${formatNumber(value, 0)}`;
-}
-
-function monthLabel(month: string): string {
-  return `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(2, 4)}`;
-}
-
-const BAR_AREA_PX = 88; // height of the bars' plot area
-
-// A row of monthly bars with a rupee scale on the right: grid lines at round steps behind the bars, month names under them.
-function MonthBars({ months, scale, ariaLabel }: { months: { key: string; label: string; title: string; parts: { px: number; className?: string; color?: string; round: boolean }[] }[]; scale: NiceScale; ariaLabel: string }) {
-  const biggest = scale.high;
-  return (
-    <div className="flex gap-2">
-      <div className="min-w-0 flex-1" role="img" aria-label={ariaLabel}>
-        <div className="relative flex items-end gap-1" style={{ height: BAR_AREA_PX }}>
-          {scale.ticks.map((value) => (
-            <div
-              key={value}
-              className="pointer-events-none absolute inset-x-0"
-              style={{ bottom: (value / biggest) * BAR_AREA_PX, height: 1, background: value === 0 ? 'var(--muted)' : 'var(--line)' }}
-              aria-hidden="true"
-            />
-          ))}
-          {months.map((month) => (
-            <div key={month.key} className="relative flex h-full flex-1 flex-col justify-end" title={month.title}>
-              {month.parts.map((part, index) =>
-                part.px > 0 ? <div key={index} className={`w-full ${part.round ? 'rounded-t' : ''} ${part.className ?? ''}`} style={{ height: part.px, background: part.color }} /> : null,
-              )}
-            </div>
-          ))}
-        </div>
-        <div className="mt-1 flex gap-1">
-          {months.map((month) => (
-            <span key={month.key} className="flex-1 truncate text-center text-[10px] muted">
-              {month.label}
-            </span>
-          ))}
-        </div>
-      </div>
-      <div className="relative w-16 shrink-0 text-[10px] leading-none tabular-nums muted" style={{ height: BAR_AREA_PX }} aria-hidden="true">
-        {scale.ticks.map((value) => (
-          <span key={value} className="absolute left-0 whitespace-nowrap" style={{ top: Math.min(BAR_AREA_PX - 10, Math.max(0, BAR_AREA_PX - (value / biggest) * BAR_AREA_PX - 5)) }}>
-            {value === 0 ? 'Rs 0' : rupeeTick(value, scale.step, biggest)}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 const STEADY_TEXT: Record<string, string> = {
@@ -80,7 +29,8 @@ export function DividendIncomeCard({ plan, received = [] }: { plan: IncomePlan; 
     <section className="card space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-semibold">{receivedTotal > 0 ? 'Dividend income' : 'Dividend income, next 12 months'}</h2>
-        <span className="text-sm">
+        <DividendFullView months={plan.months} received={received} />
+        <span className="w-full text-sm">
           {receivedTotal > 0 ? 'next 12 months ' : ''}about <span className="font-semibold">{rupees(plan.nextYearRs)}</span>{' '}
           <span className="muted">
             ({rupees(plan.nextYearAfterTaxRs)} after {DIVIDEND_TAX_PCT}% tax)

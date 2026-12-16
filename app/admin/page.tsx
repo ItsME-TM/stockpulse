@@ -158,7 +158,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                 return (
                   <tr key={source} className="row-hover">
                     <td className="table-cell">{source}</td>
-                    <td className="table-cell">{new Date(entry.last).toLocaleString('en-LK')}</td>
+                    <td className="table-cell">{new Date(entry.last).toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })}</td>
                     <td className={`table-cell ${stale ? 'font-semibold text-down' : ''}`}>{stale ? '0 (stale)' : entry.recent}</td>
                   </tr>
                 );
@@ -187,7 +187,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               {(runs ?? []).map((run) => (
                 <tr key={run.id} className="row-hover">
                   <td className="table-cell">{run.job}</td>
-                  <td className="table-cell">{new Date(run.started_at).toLocaleString('en-LK')}</td>
+                  <td className="table-cell">{new Date(run.started_at).toLocaleString('en-LK', { timeZone: 'Asia/Colombo' })}</td>
                   <td className="table-cell">{run.status}</td>
                   <td className="table-cell">{run.items_processed ?? '-'}</td>
                   <td className="table-cell">{run.llm_calls ?? '-'}</td>

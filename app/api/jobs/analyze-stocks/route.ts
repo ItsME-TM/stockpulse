@@ -16,6 +16,7 @@ import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { loadCalibration } from '@/lib/scoring/calibration-store';
 import { loadFactsContext } from '@/lib/scoring/facts-load';
 import { calibrateConfidence, Calibration, QUANT_ONLY_MODEL, scaleForModel } from '@/lib/scoring/calibration';
+import { noSignalFirst } from '@/lib/jobs/catch-up';
 
 export const maxDuration = 60;
 
@@ -121,9 +122,12 @@ async function analyseBatch(inputsList: StockInputs[], deadline: Deadline, calib
 }
 
 // Hybrid: deterministic quant score first, then a bounded (+-15) LLM adjustment, scaled by how well past nudges worked.
+// ?final=1 : the evening catch-up pass. If the AI is still too slow, stocks that would otherwise have no signal
+// today get a quant-only one (no AI nudge) instead of nothing.
 const handler = createJobRoute(
   'analyze-stocks',
-  async () => {
+  async (request) => {
+    const finalPass = request.nextUrl.searchParams.get('final') === '1';
     const deadline = new Deadline();
     const db = getServiceClient();
     const today = todaySLT();
@@ -132,7 +136,10 @@ const handler = createJobRoute(
     const { data: existing } = await db.from('stock_analysis').select('stock_id, model').eq('analysis_date', today);
     const doneWithLlm = new Set((existing ?? []).filter((row) => row.model !== QUANT_ONLY_MODEL).map((row) => row.stock_id));
     const hasQuantOnly = new Set((existing ?? []).filter((row) => row.model === QUANT_ONLY_MODEL).map((row) => row.stock_id));
-    const pending = tracked.filter((stock) => !doneWithLlm.has(stock.id));
+    const pending = noSignalFirst(
+      tracked.filter((stock) => !doneWithLlm.has(stock.id)),
+      hasQuantOnly,
+    );
 
     const [marketMood, aspiReturn20d, macroEvents, calibration, facts] = await Promise.all([
       loadMarketMood(),
@@ -179,10 +186,11 @@ const handler = createJobRoute(
         if (!outcome || inputsList.length === 0) continue;
         if (outcome.called) llmCalls += 1;
         if (outcome.outOfTime) {
-          // Out of time: no quant-only rows for these stocks; they get a real LLM try next run.
           outOfTime = true;
           note = outcome.note;
-          continue;
+          // Main run: no quant-only rows for these stocks; they get a real LLM try in the catch-up pass.
+          // Catch-up pass: this was the last try today, so save quant-only rows rather than leave them blank.
+          if (!finalPass) continue;
         }
         if (outcome.budgetStopped) budgetStopped = true;
         if (outcome.note) note = outcome.note;

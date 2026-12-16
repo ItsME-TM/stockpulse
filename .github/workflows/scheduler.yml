@@ -9,6 +9,7 @@ name: StockPulse scheduler
 #   intraday  09:35-14:35 every 15 min, Mon-Fri   live price alerts (Telegram only when something triggers;
 #             the route itself only works 09:30-14:40, so a call outside that returns in a second)
 #   evening   15:15 Mon-Fri   EOD prices, activity, news, analysis, post-close brief, evaluate -> evening digest -> reports
+#                             -> catch-up pass for anything slow AI left undone
 #   saturday  10:00 Sat       evidence + weekly report + cleanup + read quarterly reports + top-20 lists
 #
 # These runs do NOT add force=1, so the routes still skip CSE holidays (market_holidays), and a late morning run
@@ -136,7 +137,12 @@ jobs:
               # Slow PDF/report reading after the digest, so it never holds it up.
               run_job fundamentals
               run_job shareholders
-              run_job market-data "backfill=all&force=1" ;;  # weekend run needs force; new listings' history for the backtester (quick once done)
+              run_job market-data "backfill=all&force=1"  # weekend run needs force; new listings' history for the backtester (quick once done)
+              # Catch-up: slow free AI models can leave summaries, signals or the brief undone above. Try once more
+              # a few minutes later. Each is quick when its work is already done.
+              run_job summarize
+              run_job analyze-stocks "final=1"    # last try today: stocks still without a signal get a quant-only one
+              run_job market-brief "catchup=1" ;; # only if the post-close brief wasn't saved earlier
             saturday)
               run_job evidence
               run_job notify "mode=weekly"

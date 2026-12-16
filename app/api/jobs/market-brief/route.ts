@@ -9,6 +9,7 @@ import { BRIEF_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { marketBriefSchema } from '@/lib/llm/schemas';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { eventLabel } from '@/lib/macro/factors';
+import { postCloseStartIso } from '@/lib/jobs/catch-up';
 
 export const maxDuration = 60;
 
@@ -48,15 +49,34 @@ async function loadBreadth(): Promise<{ advancers: number; decliners: number; un
 // GitHub can start the morning run hours late; a "what to expect today" brief after 10:00 SLT is stale.
 const PRE_OPEN_CUTOFF_MINUTES = 10 * 60;
 
+async function hasPostCloseBrief(today: string): Promise<boolean> {
+  const db = getServiceClient();
+  const { data } = await db
+    .from('job_runs')
+    .select('id')
+    .eq('job', 'market-brief')
+    .eq('status', 'ok')
+    .gte('items_processed', 1)
+    .gte('started_at', postCloseStartIso(today))
+    .limit(1);
+  return (data ?? []).length > 0;
+}
+
 // ?mode=pre : "what to expect today" before the open. Default: post-close brief.
+// ?catchup=1 : the evening catch-up pass; only writes the post-close brief if the earlier try didn't.
+// Running out of time (slow free AI) is handled by the job runner: it logs 'incomplete' and asks to be called again.
 const handler = createJobRoute('market-brief', async (request) => {
   const deadline = new Deadline();
   const db = getServiceClient();
   const today = todaySLT();
   const mode = request.nextUrl.searchParams.get('mode') === 'pre' ? 'pre-open' : 'post-close';
   const force = request.nextUrl.searchParams.get('force') === '1';
+  const catchUp = request.nextUrl.searchParams.get('catchup') === '1';
   if (mode === 'pre-open' && !force && minutesOfDaySLT() > PRE_OPEN_CUTOFF_MINUTES) {
     return { processed: 0, note: 'pre-open brief skipped: the market is already open' };
+  }
+  if (catchUp && mode === 'post-close' && (await hasPostCloseBrief(today))) {
+    return { processed: 0, note: 'catch-up skipped: the post-close brief is already saved' };
   }
 
   const { data: indexRows } = await db

@@ -12,11 +12,11 @@ import { eventLabel } from '@/lib/macro/factors';
 import { postCloseStartIso } from '@/lib/jobs/catch-up';
 
 // Longer than the other jobs: the brief is one answer that has to arrive, and free models can take a minute when busy.
-// Vercel allows up to 300 s with Fluid compute; 120 s leaves room for a slow model and a fallback.
-export const maxDuration = 120;
-const BRIEF_JOB_TIME_MS = 110_000; // ~10 s of the 120 s kept for startup and saving
+// Vercel allows up to 300 s even on the free plan; that leaves room for a slow model and a backup.
+export const maxDuration = 300; // the most Vercel's free plan allows
+const BRIEF_JOB_TIME_MS = 285_000; // ~15 s of the 300 s kept for startup and saving
 const BRIEF_PARALLEL_MODELS = 3; // asked at once; the first valid answer wins
-const BRIEF_CALL_LIMIT_MS = 90_000;
+const BRIEF_CALL_LIMIT_MS = 120_000; // each model gets up to 2 minutes, leaving time for a backup model
 
 const MOOD_BASE: Record<string, number> = { bullish: 0.5, neutral: 0, bearish: -0.5 };
 const MAX_INDEX_NUDGE = 0.3;

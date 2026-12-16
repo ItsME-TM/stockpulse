@@ -29,3 +29,11 @@ describe('lateBriefMessage', () => {
     expect(text).toContain('after the evening digest');
   });
 });
+
+describe('msToWaitBeforeRace with waves of races', () => {
+  it('doubles the gap when two races start together, keeping requests under ~20 a minute', () => {
+    expect(msToWaitBeforeRace(10_000, 13_000, 200_000, 20_000, 2)).toBe(2 * MIN_RACE_GAP_MS - 3_000);
+    // 2 races x 3 models = 6 requests per wave; at most 60 s / 18 s waves a minute -> 20 requests
+    expect((60_000 / (2 * MIN_RACE_GAP_MS)) * 6).toBeLessThanOrEqual(20);
+  });
+});

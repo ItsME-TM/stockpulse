@@ -81,7 +81,17 @@ export function sectorMoves(
     if (PERIODS.every((period) => changes[period.key] === null)) continue;
     moves.push({ sector, stocks: stockIds.length, changes, risingShare: counted > 0 ? (rising / counted) * 100 : null, isYours: heldKeys.has(key) });
   }
-  return moves.sort((a, b) => (b.changes.month ?? -Infinity) - (a.changes.month ?? -Infinity));
+  // Best month first; while months are missing (or level), the best week decides.
+  return moves.sort(
+    (a, b) => (b.changes.month ?? -Infinity) - (a.changes.month ?? -Infinity) || (b.changes.week ?? -Infinity) - (a.changes.week ?? -Infinity),
+  );
+}
+
+// Every trading day in a window: the ASPI's days plus the days stocks have prices for. The ASPI is only saved from the
+// day the app started, while stock prices are loaded a year back, so the ASPI alone would leave the month and
+// 3-month comparisons empty for the first months.
+export function mergeTradingDates(...lists: string[][]): string[] {
+  return Array.from(new Set(lists.flat())).sort();
 }
 
 // Diverging colour step for a cell: two hues (blue up, orange down) with a neutral grey middle.

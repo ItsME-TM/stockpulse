@@ -14,6 +14,7 @@ import { buildWeeklyBlocks, journalDueThisWeek, weekFromCloses } from '@/lib/not
 import { JournalEntry } from '@/lib/performance/journal';
 import { formatGoal } from '@/lib/telegram/format';
 import { COMMANDS } from '@/lib/telegram/commands';
+import { toPlainText } from '@/lib/telegram/layout';
 
 describe('goal maths', () => {
   it('compounds monthly saving', () => {
@@ -55,8 +56,9 @@ describe('goal maths', () => {
   it('answers /goal', () => {
     expect(COMMANDS.some((command) => command.name === 'goal')).toBe(true);
     expect(formatGoal(null, 0, [])).toContain('No goal set yet');
-    const text = formatGoal({ goalRs: 5_000_000, years: 5, monthlyRs: 50_000, expectedPct: 12 }, 1_000_000, [{ label: 'Your expected return', yearlyPct: 12 }]);
-    expect(text).toContain('- Your expected return (12.0%)');
+    const text = toPlainText(formatGoal({ goalRs: 5_000_000, years: 5, monthlyRs: 50_000, expectedPct: 12 }, 1_000_000, [{ label: 'Your expected return', yearlyPct: 12 }]));
+    expect(text).toContain('▸ Your expected return (12.0%)\n   ');
+    expect(text).toContain('Goal in ');
   });
 });
 

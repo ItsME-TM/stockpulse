@@ -5,6 +5,7 @@ import { buildDigestBlocks } from '@/lib/notify/digest';
 import { formatDirectorDealings } from '@/lib/telegram/format';
 import { COMMANDS } from '@/lib/telegram/commands';
 import { formatRupeesShort } from '@/lib/db/queries';
+import { toPlainText } from '@/lib/telegram/layout';
 
 // Trimmed real replies from CSE getAnnouncementById (2026-11-25).
 const OWN_PURCHASE = {
@@ -148,8 +149,8 @@ describe('director dealings in Telegram', () => {
 
   it('answers /directors with your stocks first', () => {
     expect(COMMANDS.some((command) => command.name === 'directors')).toBe(true);
-    const text = formatDirectorDealings([purchase, sale], new Set([2]), 30);
-    expect(text).toContain('Your stocks:\n- MADU:');
-    expect(text).toContain('Biggest director buying elsewhere:\n- RFL: directors bought Rs 1.5 mn');
+    const text = toPlainText(formatDirectorDealings([purchase, sale], new Set([2]), 30));
+    expect(text).toContain('Your stocks\n• MADU:');
+    expect(text).toContain('Biggest director buying elsewhere\n• RFL: directors bought Rs 1.5 mn');
   });
 });

@@ -6,6 +6,7 @@ import { formatNumber, formatRupeesShort } from '@/lib/db/queries';
 import { GroupMembership } from '@/lib/groups/groups';
 import { isReliableKey } from './directors';
 import { Correlated } from './correlation';
+import { blocks, bold, bullet, note, section, title } from '@/lib/telegram/layout';
 
 export type LinkKind = 'group' | 'directors' | 'owners' | 'peers' | 'moves';
 
@@ -280,15 +281,11 @@ export function connectedEventLines(heldIds: number[], events: StockEvent[], inp
 
 // The /links SYMBOL reply.
 export function formatConnections(symbol: string, groups: LinkGroup[]): string {
-  const lines = [`🔗 ${shortSymbol(symbol)}: connections`];
-  if (groups.length === 0) {
-    lines.push('No links on file yet (boards are read by the sector sync; group and owner links need the top-20 lists).');
-    return lines.join('\n');
-  }
-  for (const group of groups) {
-    lines.push('', `${group.label}:`);
-    for (const link of group.links.slice(0, PEERS_SHOWN)) lines.push(`• ${shortSymbol(link.symbol)}: ${link.reason}`);
-  }
-  lines.push('', 'From public filings and prices. "Shared directors" means the same initials and surname on both boards.');
-  return lines.join('\n');
+  const heading = title('🔗', `${shortSymbol(symbol)}: connections`);
+  if (groups.length === 0) return blocks(heading, 'No links on file yet (boards are read by the sector sync; group and owner links need the top-20 lists).');
+  return blocks(
+    heading,
+    ...groups.map((group) => [section(`${group.label}:`), ...group.links.slice(0, PEERS_SHOWN).map((link) => bullet(`${bold(shortSymbol(link.symbol))}: ${link.reason}`))].join('\n')),
+    note('From public filings and prices. "Shared directors" means the same initials and surname on both boards.'),
+  );
 }

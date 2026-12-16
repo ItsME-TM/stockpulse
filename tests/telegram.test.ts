@@ -5,6 +5,7 @@ import { formatPerformance, formatPortfolio, formatScreenerList, formatStressLis
 import { analysePortfolio } from '@/lib/risk/portfolio';
 import { runScenario, SCENARIOS } from '@/lib/risk/scenarios';
 import { buildScreenerRow } from '@/lib/fundamentals/screener';
+import { toPlainText } from '@/lib/telegram/layout';
 
 describe('commands', () => {
   it('parses commands, bot mentions and arguments', () => {
@@ -28,14 +29,14 @@ describe('commands', () => {
 
 describe('replies', () => {
   it('sums up the portfolio with profit and loss', () => {
-    const text = formatPortfolio([
+    const text = toPlainText(formatPortfolio([
       { symbol: 'JKH.N0000', quantity: 100, avgCost: 20, price: 18.5, changePct: -0.5, signal: 'HOLD' },
       { symbol: 'COMB.N0000', quantity: 10, avgCost: 100, price: 213.5, changePct: 0.2, signal: null },
-    ]);
-    expect(text).toContain('JKH  Rs 18.50');
+    ]));
+    expect(text).toContain('▸ JKH\n   Rs 18.50 · ▼ -0.50% today');
     expect(text).toContain('HOLD');
     expect(text).toContain('no signal yet');
-    expect(text).toContain('Total Rs 3,985');
+    expect(text).toContain('Total: Rs 3,985');
     expect(formatPortfolio([])).toContain('No holdings yet');
   });
 
@@ -43,8 +44,9 @@ describe('replies', () => {
     const risk = analysePortfolio([
       { stockId: 1, symbol: 'AAA.N0000', name: 'A', sector: 'Banks', quantity: 100, avgCost: 10, price: 10, beta: 1, avgDailyVolume: 1000 },
     ]);
-    const text = formatStressList(SCENARIOS.map((scenario) => runScenario(scenario, risk.positions)));
-    for (const scenario of SCENARIOS) expect(text).toContain(`- ${scenario.key}:`);
+    const text = toPlainText(formatStressList(SCENARIOS.map((scenario) => runScenario(scenario, risk.positions))));
+    for (const scenario of SCENARIOS) expect(text).toContain(`▸ ${scenario.label}\n`);
+    for (const scenario of SCENARIOS) expect(text).toContain(`/stress ${scenario.key}`);
   });
 
   it('explains when tracking has not started', () => {
@@ -56,7 +58,7 @@ describe('replies', () => {
       { id: 1, symbol: 'AAA.N0000', name: 'A', sector: 'Banks', board: null, stats: { last_price: 10 }, fundamentals: null, ratios: null },
       '2026-11-24',
     );
-    expect(formatScreenerList('Cheap', [row], () => 'P/E 5')).toContain('1. AAA · P/E 5');
+    expect(toPlainText(formatScreenerList('Cheap', [row], () => 'P/E 5'))).toContain('1. AAA\n   P/E 5');
     expect(formatScreenerList('Cheap', [], () => '')).toContain('Nothing matches');
   });
 });

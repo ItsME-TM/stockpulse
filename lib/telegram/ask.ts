@@ -10,6 +10,7 @@ import { todaySLT } from '@/lib/dates';
 import { ParsedCommand } from './commands';
 import { answerCommand } from './handlers';
 import { contextCommands, symbolCandidates } from './ask-topics';
+import { toPlainText } from './layout';
 
 const MAX_QUESTION_CHARS = 500;
 const MAX_SYMBOLS = 2;
@@ -35,7 +36,7 @@ function command(name: string, args: string[] = []): ParsedCommand {
 
 async function section(title: string, parsed: ParsedCommand, db: SupabaseClient): Promise<string> {
   try {
-    const text = (await answerCommand(parsed, db)).join('\n\n');
+    const text = toPlainText((await answerCommand(parsed, db)).join('\n\n'));
     return `### ${title}\n${text.slice(0, MAX_SECTION_CHARS)}`;
   } catch {
     return `### ${title}\n(not available right now)`;

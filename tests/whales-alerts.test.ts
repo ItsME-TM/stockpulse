@@ -7,6 +7,7 @@ import { buildWeeklyBlocks } from '@/lib/notify/weekly';
 import { formatWhale, formatWhales } from '@/lib/telegram/format';
 import { COMMANDS, parseCommand } from '@/lib/telegram/commands';
 import type { FeedItem, WhaleWithHoldings } from '@/lib/whales/load';
+import { toPlainText } from '@/lib/telegram/layout';
 
 const whales = [{ id: 1, name: 'Dhammika Perera', aliases: ['W.D.D. Perera', 'Vallibel One PLC'] }];
 
@@ -93,16 +94,16 @@ describe('bot replies', () => {
   });
 
   it('/whales shows current holdings and moves', () => {
-    const text = formatWhales([whale], feed);
-    expect(text).toContain('Dhammika Perera: 1 stock(s) in the latest top-20 lists, about Rs 2.5 bn');
-    expect(text).toContain('- ABC 1.50% (list of 2026-09-30, +500,000 vs the list before, Rs 2.5 bn)');
+    const text = toPlainText(formatWhales([whale], feed));
+    expect(text).toContain('🐋 Dhammika Perera\n1 stock(s) in the latest top-20 lists, about Rs 2.5 bn');
+    expect(text).toContain('• ABC 1.50% · Rs 2.5 bn\n   list of 2026-09-30, +500,000 vs the list before');
     expect(text).not.toContain('XYZ');
-    expect(text).toContain('- 2026-11-12 Dhammika Perera · ABC: raised');
+    expect(text).toContain('• 2026-11-12 Dhammika Perera · ABC: raised');
     expect(formatWhales([], [])).toContain('not following any investors');
   });
 
   it('/whale shows every holding, including ones that left the top 20', () => {
-    expect(formatWhale(whale, feed, 'perera')).toContain('- XYZ 0.40% (list of 2026-06-30) (not in the 2026-09-30 top 20)');
+    expect(toPlainText(formatWhale(whale, feed, 'perera'))).toContain('• XYZ 0.40%\n   list of 2026-06-30\n   not in the 2026-09-30 top 20');
     expect(formatWhale(null, [], 'nobody')).toContain('not following anyone matching "nobody"');
   });
 });

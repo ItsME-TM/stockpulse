@@ -79,3 +79,19 @@ describe('askJsonRace', () => {
     expect(result.data.headline).toBe('router');
   });
 });
+
+describe('askJsonRace model choice', () => {
+  it('passes the learned prefer/avoid choice to the model list', async () => {
+    const models = await import('@/lib/llm/models');
+    const spy = vi.spyOn(models, 'loadModels');
+    fakeOpenRouter({
+      'slow/model:free': { delayMs: 5, content: JSON.stringify(BRIEF) },
+      'fast/model:free': { delayMs: 5, content: JSON.stringify(BRIEF) },
+      'broken/model:free': { delayMs: 5, content: JSON.stringify(BRIEF) },
+      'openrouter/free': { delayMs: 5, content: JSON.stringify(BRIEF) },
+    });
+    const choice = { prefer: ['fast/model:free'], avoid: ['broken/model:free'] };
+    await askJsonRace('sys', 'user', marketBriefSchema, new Deadline(60_000), { choice });
+    expect(spy).toHaveBeenCalledWith(choice);
+  });
+});

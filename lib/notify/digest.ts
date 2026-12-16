@@ -87,6 +87,21 @@ function briefBlock(input: DigestInput): string {
   ].join('\n');
 }
 
+// Sent by the evening catch-up pass when the brief was saved only after the digest had gone out without it.
+export function lateBriefMessage(date: string, brief: DigestBrief): string {
+  const mood = brief.mood ?? 'neutral';
+  return [
+    `🌙 StockPulse market brief, ${date}`,
+    '',
+    `${MOOD_ICONS[mood] ?? '⚪'} Market mood: ${MOOD_WORDS[mood] ?? mood.toUpperCase()}`,
+    brief.headline ?? '',
+    '',
+    brief.summary ?? '',
+    '',
+    'This came after the evening digest, which went out before the brief was ready.',
+  ].join('\n');
+}
+
 // Changed signals first (they need attention), then sells, buys, holds.
 export function sortForDigest(explanations: Explanation[]): Explanation[] {
   return [...explanations].sort((a, b) => {

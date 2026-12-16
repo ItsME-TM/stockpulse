@@ -3,6 +3,7 @@
 // (or rising). Breadth counts the stocks themselves.
 import { formatNumber, formatRupeesShort } from '@/lib/db/queries';
 import { StockSeries } from '@/lib/backtest/engine';
+import { blocks, bold, bullet, field, move, note, title } from '@/lib/telegram/layout';
 
 export const BREADTH_AVERAGE_DAYS = [50, 200];
 const YEAR_TRADING_DAYS = 250; // a 52-week window
@@ -248,17 +249,24 @@ export function breadthLine(breadth: MarketBreadth): string {
 // The /breadth reply.
 export function formatBreadth(breadth: MarketBreadth | null): string {
   if (!breadth) return 'No market breadth yet: it needs the price history of every stock (Admin → Price history, all stocks).';
+  const counts = [
+    `▲ ${field('Rising', String(breadth.rising))}`,
+    `▼ ${field('Falling', String(breadth.falling))}`,
+    `▪ ${field('Unchanged', String(breadth.unchanged))}`,
+    `of ${breadth.traded} that traded`,
+  ];
   const lines = [
-    `📶 Market breadth, ${breadth.date}`,
-    breadth.verdict,
-    '',
-    `Rising: ${breadth.rising} · Falling: ${breadth.falling} · Unchanged: ${breadth.unchanged} (of ${breadth.traded} that traded)`,
-    ...aboveText(breadth).map((text) => `Stocks ${text}`),
-    `New 52-week highs: ${breadth.newHighs} · New lows: ${breadth.newLows}`,
+    ...aboveText(breadth).map((text) => bullet(`Stocks ${text}`)),
+    bullet(`New 52-week highs: ${breadth.newHighs} · New lows: ${breadth.newLows}`),
   ];
   const turnover = turnoverText(breadth);
-  if (turnover) lines.push(turnover.charAt(0).toUpperCase() + turnover.slice(1));
-  if (breadth.aspiChangePct !== null) lines.push(`ASPI: ${breadth.aspiChangePct > 0 ? '+' : ''}${formatNumber(breadth.aspiChangePct, 2)}%`);
-  lines.push('', 'Why it matters: when the ASPI rises but most stocks fall, a few heavy shares are carrying it. Not financial advice.');
-  return lines.join('\n');
+  if (turnover) lines.push(bullet(turnover.charAt(0).toUpperCase() + turnover.slice(1)));
+  if (breadth.aspiChangePct !== null) lines.push(bullet(`ASPI: ${move(breadth.aspiChangePct)}`));
+  return blocks(
+    title('📶', 'Market breadth', breadth.date),
+    bold(breadth.verdict),
+    counts.join('\n'),
+    lines.join('\n'),
+    note('Why it matters: when the ASPI rises but most stocks fall, a few heavy shares are carrying it. Not financial advice.'),
+  );
 }

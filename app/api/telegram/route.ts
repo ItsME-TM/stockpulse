@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    if (command) await sendTelegramMessages(await answerCommand(command, getServiceClient()));
+    if (command) await sendTelegramMessages(await answerCommand(command, getServiceClient()), { formatted: true });
   } catch (error) {
     console.error('telegram command', error);
     await sendTelegram(`Sorry, that did not work: ${error instanceof Error ? error.message : 'unknown error'}`).catch(() => undefined);

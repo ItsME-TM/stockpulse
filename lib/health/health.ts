@@ -2,6 +2,7 @@
 // Everything depends on the scheduled jobs, so a job that keeps failing, or prices that stop updating, should reach
 // you on Telegram instead of waiting for you to open the Admin page.
 import { addDays, isWeekend } from '@/lib/dates';
+import { blocks, bullet, section, title } from '@/lib/telegram/layout';
 
 export const PRICES_READY_MINUTES = 16 * 60 + 30; // 16:30 SLT: the 15:15 end-of-day job (and its 15:30 backup) are done
 export const STUCK_RUN_MINUTES = 15; // a run still "running" after this was cut off (Vercel stops functions at 60 s)
@@ -111,6 +112,10 @@ export function checkHealth(input: HealthInput): HealthReport {
 }
 
 export function formatHealth(report: HealthReport): string {
-  if (report.problems.length === 0) return ['✅ App health: all good', ...report.fine.map((line) => `• ${line}`)].join('\n');
-  return ['⚠️ App health: needs a look', ...report.problems.map((line) => `• ${line}`), '', 'Fine:', ...report.fine.map((line) => `• ${line}`)].join('\n');
+  if (report.problems.length === 0) return blocks(title('✅', 'App health: all good'), report.fine.map(bullet).join('\n'));
+  return blocks(
+    title('⚠️', 'App health: needs a look'),
+    [section('Problems'), ...report.problems.map(bullet)].join('\n'),
+    report.fine.length > 0 ? [section('Fine'), ...report.fine.map(bullet)].join('\n') : null,
+  );
 }

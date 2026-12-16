@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { altmanZ, isFinancialSector, piotroski, qualityReport, qualitySummary, ReportFigures } from '@/lib/quality/scores';
 import { formatQuality, formatQualityList } from '@/lib/telegram/format';
+import { toPlainText } from '@/lib/telegram/layout';
 
 const M = 1_000_000;
 
@@ -152,7 +153,7 @@ describe('helpers', () => {
 
 describe('Telegram /quality', () => {
   it('lists failed checks and flags for one stock', () => {
-    const text = formatQuality('ABC', qualityReport(healthy({ operatingCashFlow: -40 * M }), null, 'Capital Goods'));
+    const text = toPlainText(formatQuality('ABC', qualityReport(healthy({ operatingCashFlow: -40 * M }), null, 'Capital Goods')));
     expect(text).toContain('Quality and red flags: ABC');
     expect(text).toContain('✗ Operations bring in cash');
     expect(text).toContain('⚠️ Reported a profit');
@@ -161,7 +162,10 @@ describe('Telegram /quality', () => {
   it('puts holdings with red flags first', () => {
     const clean = { symbol: 'GOOD', report: qualityReport(healthy(), null, 'Capital Goods') };
     const flagged = { symbol: 'BAD', report: qualityReport(healthy({ equity: -5 * M }), null, 'Capital Goods') };
-    const lines = formatQualityList([clean, flagged]).split('\n');
-    expect(lines[1]).toMatch(/^- BAD/);
+    const lines = toPlainText(formatQualityList([clean, flagged])).split('\n');
+    const bad = lines.findIndex((line) => line.includes('BAD'));
+    const good = lines.findIndex((line) => line.includes('GOOD'));
+    expect(lines[bad]).toMatch(/^⚠️ BAD/);
+    expect(bad).toBeLessThan(good);
   });
 });

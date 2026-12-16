@@ -4,6 +4,7 @@ import { afterInflation, fxForPeriod, inDollars, inflationOver, realReturns } fr
 import { marketValuation, MIN_HISTORY_DAYS, percentileOf } from '@/lib/market/valuation';
 import { formatPerformance, formatValuation } from '@/lib/telegram/format';
 import { COMMANDS } from '@/lib/telegram/commands';
+import { toPlainText } from '@/lib/telegram/layout';
 
 describe('real returns', () => {
   it('takes inflation out of the return', () => {
@@ -28,9 +29,10 @@ describe('real returns', () => {
     expect(real.afterInflationPct).toBeCloseTo((1.2 / 1.15 - 1) * 100, 9);
     expect(real.rupeeChangePct).toBeCloseTo(5, 9);
     const result = { startDate: '2025-11-25', points: [], invested: 100, withdrawn: 0, dividends: 0, currentValue: 120, gainRs: 20, portfolioPct: 20, aspiPct: 10, tbillPct: 9, days: 365 };
-    const text = formatPerformance(result, real);
-    expect(text).toContain('After inflation: +4.35%');
-    expect(text).toContain('In US dollars: +14.29%');
+    const text = toPlainText(formatPerformance(result, real));
+    expect(text).toContain('After inflation: ▲ +4.35%');
+    expect(text).toContain('In US dollars: ▲ +14.29%');
+    expect(text).toContain('ASPI: ▲ +10.00% (you are ahead by 10.00 points)');
   });
 });
 

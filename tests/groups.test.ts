@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BigHolderRow, buildGroups, companyLabel, exposureWarning, groupExposure, GroupStock, membershipSentence, parentLinks } from '@/lib/groups/groups';
 import { holderKey } from '@/lib/whales/names';
 import { formatGroups } from '@/lib/telegram/format';
+import { toPlainText } from '@/lib/telegram/layout';
 
 const STOCKS: GroupStock[] = [
   { id: 1, symbol: 'HOLD.N0000', name: 'BIG HOLDINGS PLC' },
@@ -95,8 +96,9 @@ describe('wording', () => {
 
 describe('Telegram /groups', () => {
   it('marks groups at 25% or more', () => {
-    const text = formatGroups([{ groupId: 1, groupName: 'Big Holdings', symbols: ['LEIS.N0000', 'HOTL.N0000'], valueRs: 500_000, weightPct: 50 }], 3);
+    const text = toPlainText(formatGroups([{ groupId: 1, groupName: 'Big Holdings', symbols: ['LEIS.N0000', 'HOTL.N0000'], valueRs: 500_000, weightPct: 50 }], 3));
     expect(text).toContain('⚠️ Big Holdings group: 50.0%');
+    expect(text).toContain('   LEIS, HOTL');
   });
 
   it('says so when no stocks share a group', () => {

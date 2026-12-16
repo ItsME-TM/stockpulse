@@ -5,6 +5,7 @@ import { compareLines, indexedSeries, returnOver } from '@/lib/fundamentals/comp
 import { ScreenerRow } from '@/lib/fundamentals/screener';
 import { formatSectors } from '@/lib/telegram/format';
 import { COMMANDS } from '@/lib/telegram/commands';
+import { toPlainText } from '@/lib/telegram/layout';
 
 function tradingDates(count: number): string[] {
   return Array.from({ length: count }, (_, index) => `2026-${String(Math.floor(index / 28) + 1).padStart(2, '0')}-${String((index % 28) + 1).padStart(2, '0')}`);
@@ -53,8 +54,10 @@ describe('sector heatmap', () => {
 
   it('answers /sectors', () => {
     expect(COMMANDS.some((command) => command.name === 'sectors')).toBe(true);
-    const text = formatSectors([{ sector: 'Banks', stocks: 12, changes: { week: 1, month: 4, quarter: 9 }, risingShare: 70, isYours: true }], '2026-11-25');
-    expect(text).toContain('- Banks (yours): week +1.00%, month +4.00%, 3 months +9.00%');
+    const text = toPlainText(formatSectors([{ sector: 'Banks', stocks: 12, changes: { week: 1, month: 4, quarter: 9 }, risingShare: 70, isYours: true }], '2026-11-25'));
+    expect(text).toContain('⭐ Banks\n   1W ▲ +1.00%   1M ▲ +4.00%   3M ▲ +9.00%');
+    expect(text).toContain('⭐ = you hold shares in it');
+    expect(text).not.toContain('not enough');
   });
 });
 

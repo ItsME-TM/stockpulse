@@ -4,6 +4,7 @@ import { maxWeightFromRules, positionSize, rebalance } from '@/lib/risk/sizing';
 import { analysePortfolio, RiskPositionInput } from '@/lib/risk/portfolio';
 import { formatSizing } from '@/lib/telegram/format';
 import { COMMANDS } from '@/lib/telegram/commands';
+import { toPlainText } from '@/lib/telegram/layout';
 
 function holding(stockId: number, symbol: string, quantity: number, price: number): RiskPositionInput {
   return { stockId, symbol, name: symbol, sector: 'Banks', quantity, avgCost: price, price, beta: 1, avgDailyVolume: 100_000 };
@@ -49,7 +50,7 @@ describe('position sizing', () => {
 
   it('answers /size', () => {
     expect(COMMANDS.some((command) => command.name === 'size')).toBe(true);
-    const text = formatSizing('JKH.N0000', 20, 17, 1, positionSize(base));
+    const text = toPlainText(formatSizing('JKH.N0000', 20, 17, 1, positionSize(base)));
     expect(text).toContain('Buy at most 2,928 shares');
     expect(text).toContain('/check JKH 2928');
   });

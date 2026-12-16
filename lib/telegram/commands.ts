@@ -1,5 +1,6 @@
 // The bot's commands: one list used for /help, for Telegram's command menu (setMyCommands) and for routing. Pure.
 // Telegram command names may only use lowercase letters, digits and underscores.
+import { blocks, bold, note, title } from './layout';
 
 export interface BotCommand {
   name: string;
@@ -70,11 +71,32 @@ export function isKnownCommand(name: string): boolean {
   return COMMANDS.some((command) => command.name === name);
 }
 
+// /help, grouped so the long list is easy to scan. A command missing from every group still shows, under "More".
+const HELP_GROUPS: { title: string; names: string[] }[] = [
+  { title: '💼 Your money', names: ['portfolio', 'performance', 'wealth', 'goal', 'income', 'calendar', 'results', 'groups'] },
+  { title: '🛡️ Risk and rules', names: ['risk', 'stress', 'rules', 'check', 'size'] },
+  { title: '✍️ Record trades', names: ['buy', 'sell', 'dividend', 'undo'] },
+  { title: '🏛️ Market', names: ['market', 'sectors', 'breadth', 'world', 'value'] },
+  { title: '🔎 Research', names: ['stock', 'links', 'quality', 'ideas', 'evidence', 'cheap', 'dividends', 'aitest'] },
+  { title: '🐳 Who is buying', names: ['whales', 'whale', 'directors', 'activity'] },
+  { title: '🤖 App', names: ['ask', 'health', 'help'] },
+];
+
+function helpLine(command: BotCommand): string {
+  const usage = command.args ? `/${command.name} ${command.args}` : `/${command.name}`;
+  const example = command.example ? `\n   e.g. ${command.example}` : '';
+  return `${usage}\n   ${command.description}${example}`;
+}
+
 export function helpText(): string {
-  const lines = COMMANDS.map((command) => {
-    const usage = command.args ? `/${command.name} ${command.args}` : `/${command.name}`;
-    const example = command.example ? ` (e.g. ${command.example})` : '';
-    return `${usage}\n   ${command.description}${example}`;
-  });
-  return ['StockPulse LK commands', '', ...lines, '', 'You can also just type a question, like "how are my dividends looking?".', 'Numbers update once a day after the market closes. Not financial advice.'].join('\n');
+  const grouped = new Set(HELP_GROUPS.flatMap((group) => group.names));
+  const groups = [...HELP_GROUPS, { title: 'More', names: COMMANDS.filter((command) => !grouped.has(command.name)).map((command) => command.name) }]
+    .map((group) => ({ title: group.title, commands: group.names.map((name) => COMMANDS.find((command) => command.name === name)).filter((command): command is BotCommand => Boolean(command)) }))
+    .filter((group) => group.commands.length > 0);
+  return blocks(
+    title('📖', 'StockPulse LK commands'),
+    ...groups.map((group) => [bold(group.title), ...group.commands.map(helpLine)].join('\n')),
+    'You can also just type a question, like "how are my dividends looking?".',
+    note('Numbers update once a day after the market closes. Not financial advice.'),
+  );
 }

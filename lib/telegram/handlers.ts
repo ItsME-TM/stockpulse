@@ -441,8 +441,8 @@ async function replyText(command: ParsedCommand, ctx: Context): Promise<string> 
     case 'evidence':
       return formatEvidence(await loadStudies(ctx.db));
     case 'sectors': {
-      const { moves, asOf } = await loadSectorMoves(ctx.db, ctx.userId ?? undefined);
-      return formatSectors(moves, asOf);
+      const { moves, asOf, tradingDays } = await loadSectorMoves(ctx.db, ctx.userId ?? undefined);
+      return formatSectors(moves, asOf, tradingDays);
     }
     case 'breadth':
       return formatBreadth(await loadBreadth());

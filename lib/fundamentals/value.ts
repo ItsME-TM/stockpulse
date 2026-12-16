@@ -4,6 +4,7 @@
 // number (a classic, conservative fair-value check). A rough guide for research, never a price target.
 import { formatNumber } from '@/lib/db/queries';
 import { DIVIDEND_TAX_PCT } from '@/lib/events/income';
+import { blocks, bold, bullet, note, title } from '@/lib/telegram/layout';
 
 export const GRAHAM_MULTIPLE = 22.5; // Benjamin Graham: at most 15x earnings x 1.5x book value
 const PERCENT = 100;
@@ -121,8 +122,10 @@ export const VALUE_LEVEL_LABELS: Record<ValueLevel, string> = {
 
 // The /value SYMBOL reply.
 export function formatStockValue(symbol: string, value: StockValue): string {
-  const lines = [`💰 ${symbol.split('.')[0]}: worth more than a T-bill?`, VALUE_LEVEL_LABELS[value.level], '', ...value.sentences.map((sentence) => `• ${sentence}`)];
-  if (value.sentences.length === 0) lines.push('No earnings or book value on file for this stock yet.');
-  lines.push('', 'A rough guide from the last 12 months of profit, not a price target. Not financial advice.');
-  return lines.join('\n');
+  return blocks(
+    title('💰', `${symbol.split('.')[0]}: worth more than a T-bill?`),
+    bold(VALUE_LEVEL_LABELS[value.level]),
+    value.sentences.length > 0 ? value.sentences.map(bullet).join('\n') : 'No earnings or book value on file for this stock yet.',
+    note('A rough guide from the last 12 months of profit, not a price target. Not financial advice.'),
+  );
 }

@@ -51,7 +51,7 @@ import { loadConnectionInputs } from '@/lib/connections/load';
 export const dynamic = 'force-dynamic';
 
 const CHART_DAYS = 180;
-const WARMUP_DAYS = 60; // extra older days so the 50-day average is already drawn at the left edge of the chart
+const WARMUP_DAYS = 200; // extra older days so the 50-day and 200-day averages are already drawn at the left edge of the chart
 const SIGNAL_ORDER = ['STRONG_BUY', 'BUY', 'HOLD', 'SELL', 'STRONG_SELL'];
 const NEWS_LIMIT = 30;
 const HISTORY_LIMIT = 30;

@@ -27,9 +27,54 @@ export const GENERAL_FEEDS: FeedSource[] = [
 
 const parser = new Parser();
 
+// HTML names that news sites use in RSS although XML does not define them (XML knows only amp, lt, gt, quot, apos).
+const HTML_ENTITIES: Record<string, string> = {
+  nbsp: '&#160;',
+  ndash: '&#8211;',
+  mdash: '&#8212;',
+  lsquo: '&#8216;',
+  rsquo: '&#8217;',
+  ldquo: '&#8220;',
+  rdquo: '&#8221;',
+  hellip: '&#8230;',
+  copy: '&#169;',
+  reg: '&#174;',
+  trade: '&#8482;',
+};
+const XML_ENTITIES = new Set(['amp', 'lt', 'gt', 'quot', 'apos']);
+const CDATA = /(<!\[CDATA\[[\s\S]*?\]\]>)/;
+const AMPERSAND = /&(#[0-9]+;|#x[0-9a-fA-F]+;|([A-Za-z][A-Za-z0-9]*);)?/g;
+
+// Repairs the common ways news sites break their RSS, so one bad headline does not lose the whole feed:
+// a bare "&" ("SEC & CSE ...", Daily Mirror, Dec 2026) and HTML-only names like &nbsp;. CDATA blocks are left alone,
+// because "&" is allowed inside them. Pure.
+export function repairFeedXml(xml: string): string {
+  return xml
+    .split(CDATA)
+    .map((part) =>
+      part.startsWith('<![CDATA[')
+        ? part
+        : part.replace(AMPERSAND, (match, entity: string | undefined, name: string | undefined) => {
+            if (!entity) return '&amp;'; // a bare "&"
+            if (!name || XML_ENTITIES.has(name)) return match; // numeric or a real XML entity
+            return HTML_ENTITIES[name] ?? `&amp;${name};`; // unknown names show as plain text instead of breaking the feed
+          }),
+    )
+    .join('');
+}
+
+// Parses as sent; only a feed that fails is repaired and parsed again, so good feeds are never touched.
+async function parseFeed(xml: string) {
+  try {
+    return await parser.parseString(xml);
+  } catch {
+    return parser.parseString(repairFeedXml(xml));
+  }
+}
+
 export async function readFeed(feedUrl: string): Promise<FeedItem[]> {
   const xml = await fetchText(feedUrl);
-  const feed = await parser.parseString(xml);
+  const feed = await parseFeed(xml);
   return feed.items
     .filter((item) => item.title && item.link)
     .map((item) => ({

@@ -7,7 +7,7 @@ import { ScreenerRow } from '@/lib/fundamentals/screener';
 import { PortfolioRisk } from '@/lib/risk/portfolio';
 import { ScenarioResult } from '@/lib/risk/scenarios';
 import { PerformanceResult } from '@/lib/performance/returns';
-import { CommodityTrend, formatPrice, trendWord } from '@/lib/commodities/trend';
+import { CommodityTrend, formatPrice, trendWindowLabel, trendWord } from '@/lib/commodities/trend';
 import { RuleCheck } from '@/lib/rules/rules';
 import { CalendarData } from '@/lib/events/load';
 import { PreTradeResult } from '@/lib/risk/pretrade';
@@ -222,7 +222,7 @@ export function formatWorld(trends: CommodityTrend[]): string {
   if (withPrice.length === 0) return 'No world prices yet.';
   const moving = withPrice.filter((trend) => trend.direction !== 0);
   const items = withPrice.map((trend) =>
-    item(trend.commodity.name, `${formatPrice(trend.latest as number)} ${trend.commodity.unit}`, `20 days ${move(trend.change20dPct)} · ${trendWord(trend)}`),
+    item(trend.commodity.name, `${formatPrice(trend.latest as number)} ${trend.commodity.unit}`, `${trendWindowLabel(trend.commodity)} ${move(trend.change20dPct)} · ${trendWord(trend)}`),
   );
   const headline = moving.length > 0 ? `${moving.length} moving a lot this month` : 'All steady this month';
   return blocks(title('🌍', 'World prices', headline), items.join('\n'), note('Effects on your stocks: World page in the app.'));

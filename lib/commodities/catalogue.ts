@@ -5,7 +5,10 @@ export type CommodityGroup = 'Energy' | 'Metals' | 'Food & farming' | 'Currency'
 
 export interface Commodity {
   code: string;
-  yahooSymbol: string;
+  yahooSymbol: string | null; // daily closes from Yahoo; null when the price comes from FRED instead
+  // Monthly average price from FRED (free CSV, no key), for prices Yahoo no longer quotes. Monthly prices compare
+  // this month with last month instead of 20 trading days.
+  fredSeries?: string;
   name: string;
   unit: string; // shown after the price
   priceScale: number; // Yahoo price x scale = display price (some futures are quoted in US cents)
@@ -70,13 +73,16 @@ export const COMMODITIES: Commodity[] = [
   },
   {
     code: 'coal',
-    yahooSymbol: 'MTF=F',
+    // Yahoo's coal future (MTF=F) stopped updating in February 2025 and now returns no prices. The IMF's monthly
+    // world coal price (Australian thermal coal, which is what Norochcholai burns) is free on FRED.
+    yahooSymbol: null,
+    fredSeries: 'PCOALAUUSDM',
     name: 'Coal',
     unit: 'USD per tonne',
     priceScale: 1,
     group: 'Energy',
     factorKey: 'coal_price',
-    trendThresholdPct: 10,
+    trendThresholdPct: 10, // a 10% move in one month
     whyItMatters: 'The Norochcholai power plant runs on imported coal, and cement kilns burn fuel. Dearer coal pushes power costs and tariffs up.',
     localView: (price, usdLkr) => `About ${rupees(price * usdLkr)} per tonne`,
   },
@@ -144,4 +150,9 @@ export const USD_LKR_CODE = 'usd_lkr';
 
 export function getCommodity(code: string): Commodity | undefined {
   return COMMODITIES.find((commodity) => commodity.code === code);
+}
+
+// True for prices that only come once a month (FRED), so their trend compares months, not trading days.
+export function isMonthly(commodity: Commodity): boolean {
+  return Boolean(commodity.fredSeries);
 }

@@ -44,12 +44,15 @@ function toArticles(items: FeedItem[], source: string, weight: number): NewArtic
 const handler = createJobRoute('scrape-news', async () => {
   const collected: NewArticle[] = [];
   const failures: string[] = [];
+  const mainSourceFailures: string[] = []; // news sites and CSE announcements; Google News misses for single stocks are routine
 
   for (const feed of GENERAL_FEEDS) {
     try {
       collected.push(...toArticles(await readFeed(feed.url), feed.key, feed.weight));
     } catch (error) {
-      failures.push(`${feed.key}: ${error instanceof Error ? error.message : 'failed'}`);
+      const reason = `${feed.key}: ${error instanceof Error ? error.message : 'failed'}`;
+      failures.push(reason);
+      mainSourceFailures.push(reason.split('\n')[0]);
     }
   }
 
@@ -77,7 +80,9 @@ const handler = createJobRoute('scrape-news', async () => {
       });
     }
   } catch (error) {
-    failures.push(`cse_announcement: ${error instanceof Error ? error.message : 'failed'}`);
+    const reason = `cse_announcement: ${error instanceof Error ? error.message : 'failed'}`;
+    failures.push(reason);
+    mainSourceFailures.push(reason.split('\n')[0]);
   }
 
   // Dedupe inside this batch by url hash and by title hash (same story from several outlets).
@@ -112,7 +117,11 @@ const handler = createJobRoute('scrape-news', async () => {
     inserted += data?.length ?? 0;
   }
 
-  return { processed: inserted, note: failures.length > 0 ? `sources failed: ${failures.join(' | ')}`.slice(0, 500) : undefined };
+  return {
+    processed: inserted,
+    note: failures.length > 0 ? `sources failed: ${failures.join(' | ')}`.slice(0, 500) : undefined,
+    warning: mainSourceFailures.length > 0 ? `news sources failed: ${mainSourceFailures.join(' | ')}` : undefined,
+  };
 });
 
 export { handler as GET, handler as POST };

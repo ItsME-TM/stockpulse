@@ -11,6 +11,9 @@ export interface JobResult {
   remaining?: number;
   llmCalls?: number;
   note?: string;
+  // Part of the job failed but the rest worked (a news feed or a world price could not be read). Saved in job_runs.error
+  // on an 'ok' run, so the health check reports it instead of it hiding in the note.
+  warning?: string;
 }
 
 interface JobOptions {
@@ -49,7 +52,7 @@ export function createJobRoute(jobName: string, handler: (request: NextRequest) 
           finished_at: new Date().toISOString(),
           items_processed: result.processed,
           llm_calls: result.llmCalls ?? 0,
-          error: status === 'incomplete' ? (result.note ?? INCOMPLETE_NOTE).slice(0, 1000) : null,
+          error: status === 'incomplete' ? (result.note ?? INCOMPLETE_NOTE).slice(0, 1000) : (result.warning?.slice(0, 1000) ?? null),
         })
         .eq('id', run?.id);
       return NextResponse.json({ job: jobName, remaining: 0, ...result });

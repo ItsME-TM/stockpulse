@@ -3,18 +3,19 @@ import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { getTrackedStocks } from '@/lib/db/tracked';
-import { BudgetExhaustedError, askJson } from '@/lib/llm/openrouter';
+import { BudgetExhaustedError, askJsonRace } from '@/lib/llm/openrouter';
 import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
+import { AI_JOB_TIME_MS, paceRace, RACE_CALL_LIMIT_MS, RACE_MODELS } from '@/lib/jobs/ai-pace';
 import { SUMMARIZER_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { ArticleSummary, articleSummaryBatchSchema } from '@/lib/llm/schemas';
 import { getFactor } from '@/lib/macro/factors';
 import { todaySLT } from '@/lib/dates';
 
-export const maxDuration = 60;
+export const maxDuration = 300; // the most Vercel's free plan allows; at 60 s free models left articles waiting (2026-12-15/16)
 
-// Smaller batches = shorter replies = each call finishes well inside the 60s function limit.
+// Smaller batches = shorter replies = each call finishes well inside a model's time.
 const ARTICLES_PER_CALL = 5;
-const MAX_BATCHES_PER_RUN = 6;
+const MAX_BATCHES_PER_RUN = 20;
 const MIN_TIME_FOR_BATCH_MS = 20_000;
 const BODY_CHARS_FOR_LLM = 1500;
 const LLM_STOCK_RELEVANCE = 0.7;
@@ -40,7 +41,7 @@ async function saveMacroEvents(result: ArticleSummary, title: string, publishedA
 }
 
 const handler = createJobRoute('summarize', async () => {
-  const deadline = new Deadline();
+  const deadline = new Deadline(AI_JOB_TIME_MS);
   const db = getServiceClient();
   const tracked = await getTrackedStocks();
   const stockIdBySymbol = new Map(tracked.map((stock) => [stock.symbol, stock.id]));
@@ -49,6 +50,7 @@ const handler = createJobRoute('summarize', async () => {
   let processed = 0;
   let llmCalls = 0;
   let note: string | undefined;
+  let lastRaceStartedAt: number | null = null;
 
   for (let batchIndex = 0; batchIndex < MAX_BATCHES_PER_RUN; batchIndex++) {
     if (!deadline.hasTimeFor(MIN_TIME_FOR_BATCH_MS)) {
@@ -78,8 +80,12 @@ const handler = createJobRoute('summarize', async () => {
       );
 
     try {
+      lastRaceStartedAt = await paceRace(lastRaceStartedAt, deadline, MIN_TIME_FOR_BATCH_MS);
       llmCalls += 1;
-      const { data, model } = await askJson(SUMMARIZER_SYSTEM, userPrompt, articleSummaryBatchSchema, deadline);
+      const { data, model } = await askJsonRace(SUMMARIZER_SYSTEM, userPrompt, articleSummaryBatchSchema, deadline, {
+        parallel: RACE_MODELS,
+        callLimitMs: RACE_CALL_LIMIT_MS,
+      });
       const articleById = new Map(articles.map((article) => [article.id, article]));
 
       for (const result of data.results) {

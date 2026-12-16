@@ -153,7 +153,7 @@ export async function askJson<T>(
   throw new Error(`all models failed: ${errors.join(' | ')}`);
 }
 
-// For one important answer (the market brief): asks the first few models AT THE SAME TIME and keeps the first valid
+// For answers that must arrive (market brief, news summaries, stock analysis): asks the first few models AT THE SAME TIME and keeps the first valid
 // answer, cancelling the others. One slow or stuck free model then can't use up the whole time limit, which is what
 // made the brief fail on 2026-12-16. Costs up to `parallel` calls from the daily budget instead of one.
 // If every model in the race fails, the remaining models are tried one by one while time is left.
@@ -162,7 +162,7 @@ export async function askJsonRace<T>(
   userPrompt: string,
   schema: JsonSchema<T>,
   deadline: Deadline,
-  options: { parallel?: number; callLimitMs?: number } = {},
+  options: { parallel?: number; callLimitMs?: number; choice?: ModelChoice } = {},
 ): Promise<LlmResult<T>> {
   const parallel = options.parallel ?? 3;
   const callLimitMs = options.callLimitMs ?? LLM_CALL_TIMEOUT_MS;
@@ -170,7 +170,7 @@ export async function askJsonRace<T>(
     { role: 'system', content: systemPrompt },
     { role: 'user', content: userPrompt },
   ];
-  const models = (await loadModels()).filter((model) => !goneModels.has(model));
+  const models = (await loadModels(options.choice ?? {})).filter((model) => !goneModels.has(model));
   const racers = models.slice(0, parallel);
   const errors: string[] = [];
   const cancel = new AbortController();

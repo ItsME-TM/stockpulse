@@ -9,6 +9,9 @@ import { addMacroEvent, connectTelegram, deleteMacroEvent, runJobNow, saveAliase
 import { eventLabel, MACRO_FACTORS } from '@/lib/macro/factors';
 import { loadHealth } from '@/lib/health/load';
 
+// The Run buttons wait for the job, and the AI jobs (brief, summaries, analysis) may take up to 300 s.
+export const maxDuration = 300;
+
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Admin' };
 
@@ -138,7 +141,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <SubmitButton pendingLabel="Connecting...">Connect Telegram bot</SubmitButton>
           <span className="text-xs muted">Once after deploying: lets you send commands like /portfolio to the bot.</span>
         </form>
-        <p className="mt-2 text-xs muted">Manual runs ignore the weekend/holiday skip. A job can take up to a minute: the button shows a spinner until it finishes. Jobs that return remaining &gt; 0 should be run again.</p>
+        <p className="mt-2 text-xs muted">Manual runs ignore the weekend/holiday skip. A job can take up to 5 minutes (the AI jobs wait on free models): the button shows a spinner until it finishes. Jobs that return remaining &gt; 0 should be run again.</p>
       </section>
 
       <section className="card">

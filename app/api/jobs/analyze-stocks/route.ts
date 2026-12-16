@@ -5,8 +5,9 @@ import { getServiceClient } from '@/lib/db/server';
 import { getTrackedStocks } from '@/lib/db/tracked';
 import { todaySLT } from '@/lib/dates';
 import { dailyBudget } from '@/lib/llm/budget';
-import { BudgetExhaustedError, askJson } from '@/lib/llm/openrouter';
+import { BudgetExhaustedError, askJsonRace } from '@/lib/llm/openrouter';
 import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
+import { AI_JOB_TIME_MS, paceRace, RACE_CALL_LIMIT_MS, RACE_MODELS } from '@/lib/jobs/ai-pace';
 import { ANALYST_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { StockAnalysisOutput, stockAnalysisBatchSchema } from '@/lib/llm/schemas';
 import { confidence, finalScore, holdBandPct, MAX_SCALED_ADJUSTMENT, quantScore, signalFromScore } from '@/lib/scoring/scores';
@@ -18,12 +19,14 @@ import { loadFactsContext } from '@/lib/scoring/facts-load';
 import { calibrateConfidence, Calibration, QUANT_ONLY_MODEL, scaleForModel } from '@/lib/scoring/calibration';
 import { noSignalFirst } from '@/lib/jobs/catch-up';
 
-export const maxDuration = 60;
+export const maxDuration = 300; // the most Vercel's free plan allows; at 60 s, 22 stocks were left unanalysed on 2026-12-16
 
 const BIG_BUDGET_THRESHOLD = 500; // after the $10 top-up: one stock per call for better quality
 const STOCKS_PER_CALL_SMALL_BUDGET = 4;
-const MAX_BATCHES_PER_RUN = 6;
-const PARALLEL_CALLS = 3; // LLM calls sent at once (OpenRouter's free tier allows about 20 a minute)
+const MAX_BATCHES_PER_RUN = 40; // with 300 s a run can cover every tracked stock
+// One batch at a time: each batch already asks 3 models at once (askJsonRace), which is what the free tier's
+// ~20 requests a minute allows. More batches at once would run into that limit.
+const PARALLEL_CALLS = 1;
 const MIN_TIME_FOR_BATCH_MS = 20_000;
 const ATR_BAND_MULTIPLIER = 2;
 
@@ -107,9 +110,10 @@ interface BatchOutcome {
 async function analyseBatch(inputsList: StockInputs[], deadline: Deadline, calibration: Calibration): Promise<BatchOutcome> {
   try {
     // Models whose nudges helped in past results are tried first; ones that clearly hurt are skipped when others are free.
-    const reply = await askJson(ANALYST_SYSTEM, JSON.stringify({ stocks: inputsList.map((inputs) => inputs.prompt) }), stockAnalysisBatchSchema, deadline, {
-      prefer: calibration.nudge.preferredModels,
-      avoid: calibration.nudge.avoidModels,
+    const reply = await askJsonRace(ANALYST_SYSTEM, JSON.stringify({ stocks: inputsList.map((inputs) => inputs.prompt) }), stockAnalysisBatchSchema, deadline, {
+      parallel: RACE_MODELS,
+      callLimitMs: RACE_CALL_LIMIT_MS,
+      choice: { prefer: calibration.nudge.preferredModels, avoid: calibration.nudge.avoidModels },
     });
     return { results: new Map(reply.data.results.map((result) => [result.symbol, result])), model: reply.model, called: true, outOfTime: false, budgetStopped: false };
   } catch (error) {
@@ -128,7 +132,7 @@ const handler = createJobRoute(
   'analyze-stocks',
   async (request) => {
     const finalPass = request.nextUrl.searchParams.get('final') === '1';
-    const deadline = new Deadline();
+    const deadline = new Deadline(AI_JOB_TIME_MS);
     const db = getServiceClient();
     const today = todaySLT();
     const tracked = await getTrackedStocks();
@@ -155,6 +159,7 @@ const handler = createJobRoute(
     let note: string | undefined;
     let budgetStopped = false;
     let outOfTime = false;
+    let lastRaceStartedAt: number | null = null;
 
     const batches: (typeof pending)[] = [];
     for (let batchIndex = 0; batchIndex < MAX_BATCHES_PER_RUN; batchIndex++) {
@@ -163,7 +168,7 @@ const handler = createJobRoute(
       batches.push(batchStocks);
     }
 
-    // A few LLM calls at once: free models take 10-40s each, so one at a time managed only 1-2 stocks per run.
+    // Free models take 10-40 s each; racing 3 models per batch keeps one stuck model from holding up the run.
     for (let waveStart = 0; waveStart < batches.length && !budgetStopped && !outOfTime; waveStart += PARALLEL_CALLS) {
       if (!deadline.hasTimeFor(MIN_TIME_FOR_BATCH_MS)) {
         note = 'time limit reached; the next run continues';
@@ -178,6 +183,7 @@ const handler = createJobRoute(
           return built.filter((inputs) => inputs.hasPrices);
         }),
       );
+      lastRaceStartedAt = await paceRace(lastRaceStartedAt, deadline, MIN_TIME_FOR_BATCH_MS);
       const outcomes = await Promise.all(waveInputs.map((inputsList) => (inputsList.length === 0 ? null : analyseBatch(inputsList, deadline, calibration))));
 
       for (let index = 0; index < wave.length; index++) {

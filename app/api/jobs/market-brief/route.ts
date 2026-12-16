@@ -10,6 +10,8 @@ import { marketBriefSchema } from '@/lib/llm/schemas';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { eventLabel } from '@/lib/macro/factors';
 import { postCloseStartIso } from '@/lib/jobs/catch-up';
+import { lateBriefMessage } from '@/lib/notify/digest';
+import { sendTelegram, telegramConfigured } from '@/lib/notify/telegram';
 
 // Longer than the other jobs: the brief is one answer that has to arrive, and free models can take a minute when busy.
 // Vercel allows up to 300 s even on the free plan; that leaves room for a slow model and a backup.
@@ -65,6 +67,17 @@ async function hasPostCloseBrief(today: string): Promise<boolean> {
     .gte('started_at', postCloseStartIso(today))
     .limit(1);
   return (data ?? []).length > 0;
+}
+
+// The brief is already saved, so a Telegram problem only goes in the note instead of failing the job.
+async function sendLateBrief(today: string, brief: { headline: string; summary: string; mood: string }): Promise<string> {
+  if (!telegramConfigured()) return 'Telegram not configured; brief not sent';
+  try {
+    await sendTelegram(lateBriefMessage(today, brief));
+    return 'brief sent to Telegram';
+  } catch (error) {
+    return `brief saved but not sent to Telegram: ${error instanceof Error ? error.message : 'unknown'}`.slice(0, 200);
+  }
 }
 
 // ?mode=pre : "what to expect today" before the open. Default: post-close brief.
@@ -136,6 +149,11 @@ const handler = createJobRoute('market-brief', async (request) => {
   });
   throwIfWriteFailed(briefError, 'Saving market brief');
 
+  // The catch-up pass runs after the evening digest, so a brief made here would otherwise never reach Telegram.
+  if (catchUp && mode === 'post-close') {
+    const sent = await sendLateBrief(today, { headline: data.headline, summary: data.summary, mood: data.mood });
+    return { processed: 1, llmCalls: 1, note: `${mode} (catch-up); ${sent}` };
+  }
   return { processed: 1, llmCalls: 1, note: mode };
 });
 

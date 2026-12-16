@@ -55,9 +55,10 @@ for round in $(seq 1 "$MAX_ROUNDS"); do
       echo "${JOB}: no progress for ${rounds_without_progress} rounds (remaining ${REMAINING}); the next scheduled run will continue"
       exit 0
     fi
-  else
-    rounds_without_progress=0
+    sleep 15 # nothing done (usually slow free AI): give the models a moment before the next try
+    continue
   fi
+  rounds_without_progress=0
   sleep 3
 done
 echo "${JOB}: still has remaining work after ${MAX_ROUNDS} rounds; the next run will continue"

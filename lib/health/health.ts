@@ -15,7 +15,7 @@ const SLT_OFFSET_MS = 330 * MS_PER_MINUTE; // UTC+5:30
 
 export interface JobRunRow {
   job: string;
-  status: string; // 'running' | 'ok' | 'error'
+  status: string; // 'running' | 'ok' | 'incomplete' | 'error'
   startedAt: string; // ISO timestamp
   error: string | null;
 }
@@ -67,6 +67,10 @@ function jobProblems(runs: JobRunRow[], nowMs: number): string[] {
     if (run.status === 'error') {
       const reason = (run.error ?? 'no message').slice(0, ERROR_TEXT_CHARS);
       problems.push(`The ${run.job} job failed at ${timeOf(run.startedAt)}: ${reason}`);
+      continue;
+    }
+    if (run.status === 'incomplete') {
+      problems.push(`The ${run.job} job ran out of time at ${timeOf(run.startedAt)} with nothing done (usually slow free AI); its work waits for the next run.`);
       continue;
     }
     const minutesRunning = (nowMs - Date.parse(run.startedAt)) / MS_PER_MINUTE;

@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { rejectIfNotCron } from '@/lib/auth/cron';
 import { getServiceClient } from '@/lib/db/server';
 import { isWeekend, todaySLT } from '@/lib/dates';
+import { OutOfTimeError } from '@/lib/jobs/deadline';
+import { finishedStatus, INCOMPLETE_NOTE } from '@/lib/jobs/status';
 
 export interface JobResult {
   processed: number;
@@ -39,17 +41,27 @@ export function createJobRoute(jobName: string, handler: (request: NextRequest) 
 
     try {
       const result = await handler(request);
+      const status = finishedStatus(result);
       await db
         .from('job_runs')
         .update({
-          status: 'ok',
+          status,
           finished_at: new Date().toISOString(),
           items_processed: result.processed,
           llm_calls: result.llmCalls ?? 0,
+          error: status === 'incomplete' ? (result.note ?? INCOMPLETE_NOTE).slice(0, 1000) : null,
         })
         .eq('id', run?.id);
       return NextResponse.json({ job: jobName, remaining: 0, ...result });
     } catch (error) {
+      // Ran out of time before finishing (slow AI): not a failure. Report work left so the scheduler calls again.
+      if (error instanceof OutOfTimeError) {
+        await db
+          .from('job_runs')
+          .update({ status: 'incomplete', finished_at: new Date().toISOString(), items_processed: 0, error: error.message })
+          .eq('id', run?.id);
+        return NextResponse.json({ job: jobName, processed: 0, remaining: 1, note: error.message });
+      }
       const message = error instanceof Error ? error.message : String(error);
       await db
         .from('job_runs')

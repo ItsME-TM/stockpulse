@@ -24,9 +24,9 @@ export const maxDuration = 300; // the most Vercel's free plan allows; at 60 s, 
 const BIG_BUDGET_THRESHOLD = 500; // after the $10 top-up: one stock per call for better quality
 const STOCKS_PER_CALL_SMALL_BUDGET = 4;
 const MAX_BATCHES_PER_RUN = 40; // with 300 s a run can cover every tracked stock
-// One batch at a time: each batch already asks 3 models at once (askJsonRace), which is what the free tier's
-// ~20 requests a minute allows. More batches at once would run into that limit.
-const PARALLEL_CALLS = 1;
+// Two batches (stocks) at once, each asking 3 models (askJsonRace): 6 requests per wave. Waves start at least
+// 18 s apart, so requests stay under the free tier's ~20 a minute. One at a time took ~1 minute a stock (2026-12-16).
+const PARALLEL_CALLS = 2;
 const MIN_TIME_FOR_BATCH_MS = 20_000;
 const ATR_BAND_MULTIPLIER = 2;
 
@@ -183,7 +183,7 @@ const handler = createJobRoute(
           return built.filter((inputs) => inputs.hasPrices);
         }),
       );
-      lastRaceStartedAt = await paceRace(lastRaceStartedAt, deadline, MIN_TIME_FOR_BATCH_MS);
+      lastRaceStartedAt = await paceRace(lastRaceStartedAt, deadline, MIN_TIME_FOR_BATCH_MS, PARALLEL_CALLS);
       const outcomes = await Promise.all(waveInputs.map((inputsList) => (inputsList.length === 0 ? null : analyseBatch(inputsList, deadline, calibration))));
 
       for (let index = 0; index < wave.length; index++) {

@@ -5,7 +5,7 @@ import { formatPercent } from '@/lib/db/queries';
 import { PriceChart } from '@/components/PriceChart';
 import { CommodityGroup, USD_LKR_CODE } from '@/lib/commodities/catalogue';
 import { loadCommodityTrends } from '@/lib/commodities/load';
-import { CommodityTrend, formatPrice, sectorEffects, stockCommodityEffect, trendWord } from '@/lib/commodities/trend';
+import { CommodityTrend, formatPrice, sectorEffects, stockCommodityEffect, trendWindowLabel, trendWord } from '@/lib/commodities/trend';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'World prices' };
@@ -49,7 +49,8 @@ function CommodityCard({ trend, usdLkr }: { trend: CommodityTrend; usdLkr: numbe
         <span className="ml-1 text-xs muted">{commodity.unit}</span>
       </div>
       <div className="text-xs muted">
-        1 day {formatPercent(trend.change1dPct)} · 20 days {formatPercent(trend.change20dPct)}
+        {trend.change1dPct !== null && `1 day ${formatPercent(trend.change1dPct)} · `}
+        {trendWindowLabel(commodity)} {formatPercent(trend.change20dPct)}
         {trend.latestDate ? ` · ${trend.latestDate}` : ''}
       </div>
       <PriceChart points={trend.points} compact valueLabel={commodity.unit} fullTitle={`${commodity.name} (${commodity.unit})`} />

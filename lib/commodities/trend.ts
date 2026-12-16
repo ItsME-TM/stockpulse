@@ -1,5 +1,5 @@
 // Pure functions: commodity price history in, trend and per-stock effects out.
-import { Commodity } from './catalogue';
+import { Commodity, isMonthly } from './catalogue';
 import { findImpact, getFactor } from '@/lib/macro/factors';
 import { exposureLabel } from '@/lib/macro/exposure';
 
@@ -12,13 +12,19 @@ export interface CommodityTrend {
   commodity: Commodity;
   latest: number | null;
   latestDate: string | null;
-  change1dPct: number | null;
-  change20dPct: number | null;
+  change1dPct: number | null; // null for monthly prices
+  change20dPct: number | null; // the trend window: 20 trading days, or one month for monthly prices
   direction: 1 | -1 | 0; // 0 = steady (move smaller than the commodity's threshold)
   points: PricePoint[];
 }
 
 export const TREND_LOOKBACK_POINTS = 20; // about one month of trading days
+const MONTHLY_LOOKBACK_POINTS = 1; // monthly prices: this month against last month
+
+// How the trend window reads in text: "20 days" for daily prices, "1 month" for monthly ones.
+export function trendWindowLabel(commodity: Commodity): string {
+  return isMonthly(commodity) ? '1 month' : '20 days';
+}
 
 function percentChange(from: number | undefined, to: number | undefined): number | null {
   if (from === undefined || to === undefined || from === 0) return null;
@@ -28,8 +34,10 @@ function percentChange(from: number | undefined, to: number | undefined): number
 // points must be sorted oldest first.
 export function commodityTrend(commodity: Commodity, points: PricePoint[]): CommodityTrend {
   const last = points.at(-1);
-  const change1dPct = percentChange(points.at(-2)?.close, last?.close);
-  const change20dPct = percentChange(points.at(-1 - TREND_LOOKBACK_POINTS)?.close, last?.close);
+  const monthly = isMonthly(commodity);
+  const change1dPct = monthly ? null : percentChange(points.at(-2)?.close, last?.close);
+  const lookback = monthly ? MONTHLY_LOOKBACK_POINTS : TREND_LOOKBACK_POINTS;
+  const change20dPct = percentChange(points.at(-1 - lookback)?.close, last?.close);
 
   let direction: 1 | -1 | 0 = 0;
   if (change20dPct !== null && change20dPct >= commodity.trendThresholdPct) direction = 1;
@@ -49,7 +57,8 @@ export function trendSentence(trend: CommodityTrend): string {
   const { commodity } = trend;
   if (trend.latest === null || trend.change20dPct === null) return `${commodity.name}: not enough price history yet`;
   const move = trend.change20dPct >= 0 ? 'up' : 'down';
-  return `${commodity.name} ${move} ${Math.abs(trend.change20dPct).toFixed(1)}% in ${TREND_LOOKBACK_POINTS} trading days to ${formatPrice(trend.latest)} ${commodity.unit}`;
+  const window = isMonthly(commodity) ? 'a month' : `${TREND_LOOKBACK_POINTS} trading days`;
+  return `${commodity.name} ${move} ${Math.abs(trend.change20dPct).toFixed(1)}% in ${window} to ${formatPrice(trend.latest)} ${commodity.unit}`;
 }
 
 export function formatPrice(price: number): string {

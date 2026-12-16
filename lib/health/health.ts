@@ -73,6 +73,11 @@ function jobProblems(runs: JobRunRow[], nowMs: number): string[] {
       problems.push(`The ${run.job} job ran out of time at ${timeOf(run.startedAt)} with nothing done (usually slow free AI); its work waits for the next run.`);
       continue;
     }
+    if (run.status === 'ok' && run.error) {
+      // Finished, but part of it failed (a news feed or a world price): see JobResult.warning.
+      problems.push(`The ${run.job} job at ${timeOf(run.startedAt)} worked, but part of it failed: ${run.error.slice(0, ERROR_TEXT_CHARS)}`);
+      continue;
+    }
     const minutesRunning = (nowMs - Date.parse(run.startedAt)) / MS_PER_MINUTE;
     if (run.status === 'running' && minutesRunning > STUCK_RUN_MINUTES) {
       problems.push(`The ${run.job} job started at ${timeOf(run.startedAt)} and never finished (probably cut off at the 60-second limit).`);

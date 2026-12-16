@@ -4,8 +4,9 @@ import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { addDays, todaySLT } from '@/lib/dates';
-import { fetchDailyCloses } from '@/lib/sources/yahoo';
-import { COMMODITIES } from '@/lib/commodities/catalogue';
+import { DailyClose, fetchDailyCloses } from '@/lib/sources/yahoo';
+import { fetchFredMonthly } from '@/lib/sources/fred';
+import { Commodity, COMMODITIES } from '@/lib/commodities/catalogue';
 import { loadCommodityTrends } from '@/lib/commodities/load';
 import { trendSentence } from '@/lib/commodities/trend';
 import { DAILY_RANGE, historyRange } from '@/lib/commodities/history';
@@ -13,7 +14,15 @@ import { refreshTbillRate } from '@/lib/macro/tbill';
 
 export const maxDuration = 60;
 
-const EVENT_REPEAT_DAYS = 7; // a big move that lasts for weeks becomes one economy event per week, not one a day
+const EVENT_REPEAT_DAYS = 7;
+const MONTHLY_HISTORY_DAYS = 730; // two years of monthly prices: about 24 rows, re-saved each run (upsert)
+
+// Daily closes from Yahoo, or monthly averages from FRED for prices Yahoo no longer quotes.
+async function fetchPrices(commodity: Commodity, range: string, today: string): Promise<DailyClose[]> {
+  if (commodity.fredSeries) return fetchFredMonthly(commodity.fredSeries, addDays(today, -MONTHLY_HISTORY_DAYS));
+  if (!commodity.yahooSymbol) throw new Error('no price source');
+  return fetchDailyCloses(commodity.yahooSymbol, range);
+} // a big move that lasts for weeks becomes one economy event per week, not one a day
 
 // World prices (oil, LP gas, gold ...) -> commodity_prices, then big 20-day moves -> market_events (source 'price'),
 // so stock analysis and the Telegram digest see them like any other economy event.
@@ -30,19 +39,19 @@ const handler = createJobRoute('commodities', async (request) => {
     try {
       const { data: first } = await db.from('commodity_prices').select('trade_date').eq('code', commodity.code).order('trade_date').limit(1);
       const range = historyRange((first?.[0]?.trade_date as string | undefined) ?? null, today, forceBackfill);
-      const closes = await fetchDailyCloses(commodity.yahooSymbol, range);
+      const closes = await fetchPrices(commodity, range, today);
       if (closes.length === 0) {
-        failed.push(commodity.code);
+        failed.push(`${commodity.code} (no prices returned)`);
         continue;
       }
       const rows = closes.map((point) => ({ code: commodity.code, trade_date: point.date, close: point.close * commodity.priceScale }));
       const { error } = await db.from('commodity_prices').upsert(rows);
       throwIfWriteFailed(error, `Saving ${commodity.code} prices`);
       saved += rows.length;
-      if (range !== DAILY_RANGE) backfilled.push(commodity.code);
+      if (range !== DAILY_RANGE && !commodity.fredSeries) backfilled.push(commodity.code);
     } catch (error) {
       // One bad symbol should not stop the others; the next run retries it.
-      failed.push(commodity.code);
+      failed.push(`${commodity.code} (${error instanceof Error ? error.message : 'failed'})`);
       console.error('commodities', commodity.code, error);
     }
   }
@@ -58,7 +67,9 @@ const handler = createJobRoute('commodities', async (request) => {
   ]
     .filter(Boolean)
     .join('; ');
-  return { processed: saved, note };
+  // A price that failed is logged as a warning, so the health check (Telegram digest, /health, Admin) shows it.
+  const warning = failed.length > 0 ? `world prices failed: ${failed.join(', ')}` : undefined;
+  return { processed: saved, note, warning };
 });
 
 async function saveBigMoves(): Promise<number> {

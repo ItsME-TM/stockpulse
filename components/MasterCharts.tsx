@@ -30,7 +30,8 @@ const RANGES = [
 // Colour follows the thing (oil is always orange), so turning lines on and off never repaints the others.
 const ASPI_COLOR = '#338ced';
 const STOCK_COLOR = '#0aac23';
-const WORLD_COLORS: Record<WorldCode, string> = { brent: '#e76624', usd_lkr: '#00a888', gold: '#d28e05', wheat: '#e24d8b', coal: '#9887ef' };
+const WORLD_COLORS: Record<WorldCode, string> = { brent: '#e76624', usd_lkr: '#00a888', gold: '#d28e05', wheat: '#e24d8b' };
+const USD_LINE_COLOR = '#9887ef';
 const WORLD_DASH: Partial<Record<WorldCode, string>> = { usd_lkr: '6 4' };
 const BUY_COLOR = '#338ced';
 const SELL_COLOR = '#eb6263';
@@ -42,7 +43,7 @@ const VIEWS: { key: ViewKey; tab: string; title: string; shows: string; read: st
     key: 'world',
     tab: 'World prices',
     title: 'ASPI vs world prices',
-    shows: 'The ASPI next to world prices that matter for Sri Lanka (oil, the US dollar, gold, wheat, coal), each as % change since the start of the range, so very different prices fit on one scale.',
+    shows: 'The ASPI next to world prices that matter for Sri Lanka (oil, the US dollar, gold, wheat), each as % change since the start of the range, so very different prices fit on one scale.',
     read: [
       'Every line starts at 0%. Above 0 means it went up since then, below 0 means it went down.',
       'Compare the shapes: if the ASPI dips when oil jumps, dearer oil is weighing on local shares.',
@@ -144,7 +145,7 @@ function LineChart({ dates, panels, columns, label, full = false }: { dates: str
 }
 
 function WorldView({ data, full = false }: { data: MasterData; full?: boolean }) {
-  const [shown, setShown] = useState<Record<string, boolean>>({ aspi: true, brent: true, usd_lkr: true, gold: true, wheat: false, coal: false });
+  const [shown, setShown] = useState<Record<string, boolean>>({ aspi: true, brent: true, usd_lkr: true, gold: true, wheat: false });
   const available = WORLD_CODES.filter((code) => hasValues(data.world[code]));
   const columns: Record<string, (number | null)[]> = { aspi: rebase(data.aspi) };
   for (const code of available) columns[code] = rebase(data.world[code]);
@@ -267,7 +268,7 @@ function RealView({ data, full = false }: { data: MasterData; full?: boolean }) 
   const columns = { aspi: rebase(data.aspi), usd: rebase(inUsd), gold: rebase(inGold) };
   const series = [
     { key: 'aspi', label: 'ASPI in rupees', color: ASPI_COLOR },
-    ...(hasValues(inUsd) ? [{ key: 'usd', label: 'ASPI in US dollars', color: WORLD_COLORS.coal, dash: '6 4' }] : []),
+    ...(hasValues(inUsd) ? [{ key: 'usd', label: 'ASPI in US dollars', color: USD_LINE_COLOR, dash: '6 4' }] : []),
     ...(hasValues(inGold) ? [{ key: 'gold', label: 'ASPI in gold', color: WORLD_COLORS.gold }] : []),
   ];
   const panels: TimePanel[] = [{ title: '% change over the range', kind: 'lines', format: 'pctSigned', height: 190, zeroLine: true, series }];

@@ -63,7 +63,7 @@ describe('sliceWindow and heatmap', () => {
     aspi: wave,
     sl20: wave.map((value) => value * 2),
     foreignNet: wave.map(() => null),
-    world: { brent: wave.map((value) => 200 - value), gold: wave, usd_lkr: wave.map(() => 300), wheat: wave, coal: wave },
+    world: { brent: wave.map((value) => 200 - value), gold: wave, usd_lkr: wave.map(() => 300), wheat: wave },
     stocks: [{ stockId: 1, symbol: 'ABC.N0000', sector: null, driver: 'usd_lkr', driverWhy: null, closes: wave }],
   };
   it('keeps only the last days of every series', () => {

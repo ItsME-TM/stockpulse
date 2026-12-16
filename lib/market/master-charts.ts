@@ -6,7 +6,7 @@ import { findImpact } from '@/lib/macro/factors';
 export type DatedValues = [string, number][]; // sorted by date
 
 // World prices shown on the master charts, in a fixed order (colour follows the price, never its position).
-export const WORLD_CODES = ['brent', 'usd_lkr', 'gold', 'wheat', 'coal'] as const;
+export const WORLD_CODES = ['brent', 'usd_lkr', 'gold', 'wheat'] as const;
 export type WorldCode = (typeof WORLD_CODES)[number];
 
 export const WORLD_LABELS: Record<WorldCode, string> = {
@@ -14,7 +14,6 @@ export const WORLD_LABELS: Record<WorldCode, string> = {
   usd_lkr: 'USD/LKR',
   gold: 'Gold',
   wheat: 'Wheat',
-  coal: 'Coal',
 };
 
 export interface MasterStock {

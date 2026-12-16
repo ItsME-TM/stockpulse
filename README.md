@@ -53,7 +53,7 @@ you can also ask the Telegram bot.
 - **Whale footprints**: unusual trading in a stock an investor you follow holds (top-20 lists), or in a company tied to one of
   theirs (same group, shared directors, shared big owner), noting when no news explains it. Evening digest and Activity page.
   The CSE does not show who bought: clues to research, not proof.
-- **World prices**: oil, LP gas, coal, gold, wheat, sugar, cotton and the US dollar, in local terms, and what the moves mean
+- **World prices**: oil, LP gas, gold, wheat, sugar, cotton and the US dollar, in local terms, and what the moves mean
   for your stocks.
 - **Foreign investor flow**: daily foreign buying minus selling for the whole market, plus the market P/E, P/BV and dividend yield.
 - **Sector heatmap**: how the typical stock in each sector moved over 1 week, 1 month and 3 months, with your sectors marked.

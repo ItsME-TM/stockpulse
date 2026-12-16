@@ -4,9 +4,8 @@ import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { addDays, todaySLT } from '@/lib/dates';
-import { DailyClose, fetchDailyCloses } from '@/lib/sources/yahoo';
-import { fetchFredMonthly } from '@/lib/sources/fred';
-import { Commodity, COMMODITIES } from '@/lib/commodities/catalogue';
+import { fetchDailyCloses } from '@/lib/sources/yahoo';
+import { COMMODITIES, RETIRED_COMMODITY_CODES } from '@/lib/commodities/catalogue';
 import { loadCommodityTrends } from '@/lib/commodities/load';
 import { trendSentence } from '@/lib/commodities/trend';
 import { DAILY_RANGE, historyRange } from '@/lib/commodities/history';
@@ -15,13 +14,16 @@ import { refreshTbillRate } from '@/lib/macro/tbill';
 export const maxDuration = 60;
 
 const EVENT_REPEAT_DAYS = 7;
-const MONTHLY_HISTORY_DAYS = 730; // two years of monthly prices: about 24 rows, re-saved each run (upsert)
+const RETIRED_FACTOR_KEYS = ['coal_price']; // price events of retired prices (see RETIRED_COMMODITY_CODES)
 
-// Daily closes from Yahoo, or monthly averages from FRED for prices Yahoo no longer quotes.
-async function fetchPrices(commodity: Commodity, range: string, today: string): Promise<DailyClose[]> {
-  if (commodity.fredSeries) return fetchFredMonthly(commodity.fredSeries, addDays(today, -MONTHLY_HISTORY_DAYS));
-  if (!commodity.yahooSymbol) throw new Error('no price source');
-  return fetchDailyCloses(commodity.yahooSymbol, range);
+// Deletes the saved prices and price events of prices that were dropped from the app. Never fails the job.
+async function removeRetiredPrices(): Promise<string> {
+  const db = getServiceClient();
+  const prices = await db.from('commodity_prices').delete({ count: 'exact' }).in('code', RETIRED_COMMODITY_CODES);
+  const events = await db.from('market_events').delete({ count: 'exact' }).in('factor_key', RETIRED_FACTOR_KEYS);
+  if (prices.error || events.error) return `removing retired prices failed: ${(prices.error ?? events.error)?.message}`;
+  const removed = (prices.count ?? 0) + (events.count ?? 0);
+  return removed > 0 ? `removed ${prices.count ?? 0} retired price row(s) and ${events.count ?? 0} event(s)` : '';
 } // a big move that lasts for weeks becomes one economy event per week, not one a day
 
 // World prices (oil, LP gas, gold ...) -> commodity_prices, then big 20-day moves -> market_events (source 'price'),
@@ -39,7 +41,7 @@ const handler = createJobRoute('commodities', async (request) => {
     try {
       const { data: first } = await db.from('commodity_prices').select('trade_date').eq('code', commodity.code).order('trade_date').limit(1);
       const range = historyRange((first?.[0]?.trade_date as string | undefined) ?? null, today, forceBackfill);
-      const closes = await fetchPrices(commodity, range, today);
+      const closes = await fetchDailyCloses(commodity.yahooSymbol, range);
       if (closes.length === 0) {
         failed.push(`${commodity.code} (no prices returned)`);
         continue;
@@ -48,7 +50,7 @@ const handler = createJobRoute('commodities', async (request) => {
       const { error } = await db.from('commodity_prices').upsert(rows);
       throwIfWriteFailed(error, `Saving ${commodity.code} prices`);
       saved += rows.length;
-      if (range !== DAILY_RANGE && !commodity.fredSeries) backfilled.push(commodity.code);
+      if (range !== DAILY_RANGE) backfilled.push(commodity.code);
     } catch (error) {
       // One bad symbol should not stop the others; the next run retries it.
       failed.push(`${commodity.code} (${error instanceof Error ? error.message : 'failed'})`);
@@ -56,12 +58,14 @@ const handler = createJobRoute('commodities', async (request) => {
     }
   }
 
+  const retiredNote = await removeRetiredPrices();
   const eventsAdded = await saveBigMoves();
   // The weekly T-bill auction yield, so the "beat the T-bill" numbers never use a stale rate. Never fails the job.
   const tbillNote = await refreshTbillRate(db).catch((error) => `T-bill rate failed: ${error instanceof Error ? error.message : 'unknown'}`);
   const note = [
     `${eventsAdded} economy event(s) added`,
     tbillNote,
+    retiredNote,
     backfilled.length > 0 ? `2 years loaded: ${backfilled.join(', ')}` : '',
     failed.length > 0 ? `failed: ${failed.join(', ')}` : '',
   ]

@@ -1,42 +1,28 @@
-// TEMPORARY: reproduces the coal fetch inside a job-like sequence from Vercel. Removed before review.
-import { NextResponse } from 'next/server';
-import https from 'node:https';
+// TEMPORARY: reproduces the coal fetch the way the job does it. Removed before review.
+import { NextRequest, NextResponse } from 'next/server';
+import { fetchFredMonthly } from '@/lib/sources/fred';
 import { politeFetch } from '@/lib/scraping/fetcher';
-import { COMMODITIES } from '@/lib/commodities/catalogue';
 
-export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 const URL_ = 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=PCOALAUUSDM';
-
-function http1Get(url: string): Promise<{ status: number; length: number }> {
-  return new Promise((resolve, reject) => {
-    const req = https.get(url, { headers: { 'User-Agent': 'StockPulseLK/0.1 (personal research)', Accept: 'text/csv' }, timeout: 15000 }, (res) => {
-      let body = '';
-      res.on('data', (c) => (body += c));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, length: body.length }));
-    });
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
-  });
-}
 
 async function attempt(label: string, run: () => Promise<unknown>) {
   const started = Date.now();
   try {
-    return { label, ok: true, ms: Date.now() - started, result: await run() };
+    const result = await run();
+    return { label, ok: true, ms: Date.now() - started, result };
   } catch (e: any) {
     return { label, ok: false, ms: Date.now() - started, error: String(e?.message), cause: String(e?.cause?.code ?? e?.cause?.message ?? '') };
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  void request.nextUrl.searchParams; // dynamic, like the job routes
   const out = [];
-  out.push(await attempt('fred politeFetch first', async () => (await politeFetch(URL_, { headers: { Accept: 'text/csv' }, retries: 0 })).status));
-  for (const c of COMMODITIES.filter((c) => c.yahooSymbol).slice(0, 4)) {
-    out.push(await attempt(`yahoo ${c.code}`, async () => (await politeFetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(c.yahooSymbol!)}?range=3mo&interval=1d`, { retries: 0 })).status));
-  }
-  out.push(await attempt('fred politeFetch after yahoo', async () => (await politeFetch(URL_, { headers: { Accept: 'text/csv' }, retries: 0 })).status));
-  out.push(await attempt('fred plain fetch', async () => (await fetch(URL_, { headers: { Accept: 'text/csv' } })).status));
-  out.push(await attempt('fred https.get (HTTP/1.1)', () => http1Get(URL_)));
-  return NextResponse.json({ region: process.env.VERCEL_REGION ?? null, node: process.version, out });
+  for (let i = 0; i < 3; i++) out.push(await attempt(`fetchFredMonthly #${i + 1}`, async () => (await fetchFredMonthly('PCOALAUUSDM', '2025-01-01')).length));
+  for (let i = 0; i < 2; i++)
+    out.push(await attempt(`politeFetch no-store + text #${i + 1}`, async () => (await (await politeFetch(URL_, { headers: { Accept: 'text/csv' }, cache: 'no-store', retries: 0 })).text()).length));
+  for (let i = 0; i < 2; i++)
+    out.push(await attempt(`politeFetch default + text #${i + 1}`, async () => (await (await politeFetch(URL_, { headers: { Accept: 'text/csv' }, retries: 0 })).text()).length));
+  return NextResponse.json({ region: process.env.VERCEL_REGION ?? null, out });
 }

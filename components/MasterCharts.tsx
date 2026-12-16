@@ -365,24 +365,7 @@ export function MasterCharts({ data }: { data: MasterData }) {
     <section className="card space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Market and world</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          {rangeChips}
-          <ChartFullView
-            title={`Market and world: ${current.title}`}
-            hint={view === 'links' ? 'Tap a cell to read it in words.' : 'Drag along the chart to read each day.'}
-            controls={
-              <>
-                <div className="flex shrink-0 items-center gap-1">
-                  <span className="mr-0.5 text-xs muted">Range</span>
-                  {rangeChips}
-                </div>
-                <ChoiceChips<ViewKey> label="Chart" options={VIEWS.map((item) => ({ key: item.key, label: item.tab }))} value={view} onChange={setView} />
-              </>
-            }
-          >
-            {windowed.dates.length < 2 ? <p className="text-sm muted">Not enough history yet.</p> : <ViewContent data={windowed} view={view} full />}
-          </ChartFullView>
-        </div>
+        {rangeChips}
       </div>
 
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Chart">
@@ -416,6 +399,22 @@ export function MasterCharts({ data }: { data: MasterData }) {
         >
           i
         </button>
+        <ChartFullView
+          buttonClassName="ml-auto"
+          title={`Market and world: ${current.title}`}
+          hint={view === 'links' ? 'Tap a cell to read it in words.' : 'Drag along the chart to read each day.'}
+          controls={
+            <>
+              <div className="flex shrink-0 items-center gap-1">
+                <span className="mr-0.5 text-xs muted">Range</span>
+                {rangeChips}
+              </div>
+              <ChoiceChips<ViewKey> label="Chart" options={VIEWS.map((item) => ({ key: item.key, label: item.tab }))} value={view} onChange={setView} />
+            </>
+          }
+        >
+          {windowed.dates.length < 2 ? <p className="text-sm muted">Not enough history yet.</p> : <ViewContent data={windowed} view={view} full />}
+        </ChartFullView>
       </div>
       {infoOpen && (
         <div className="space-y-2 rounded-xl border p-3 text-sm" style={{ borderColor: 'var(--line)', background: 'var(--field)' }}>

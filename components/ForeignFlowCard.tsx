@@ -26,10 +26,10 @@ const PANELS: TimePanel[] = [
     kind: 'bars',
     format: 'rupeesShort',
     height: 110,
-    series: [{ key: 'net', label: 'Net', color: BUY_COLOR }],
+    series: [{ key: 'net', label: 'Each day', color: BUY_COLOR }],
     signColors: { positive: BUY_COLOR, negative: SELL_COLOR, positiveLabel: 'Net bought', negativeLabel: 'Net sold' },
   },
-  { title: 'Running total over the period', kind: 'lines', format: 'rupeesShort', height: 70, zeroLine: true, series: [{ key: 'total', label: 'Running total', color: TOTAL_COLOR }] },
+  { title: 'Running total over the period', kind: 'lines', format: 'rupeesShort', height: 70, zeroLine: true, series: [{ key: 'total', label: 'Running total', color: TOTAL_COLOR, runningTotalOf: 'net' }] },
   { title: 'ASPI', kind: 'lines', format: 'integer', height: 60, series: [{ key: 'aspi', label: 'ASPI', color: ASPI_COLOR }] },
 ];
 
@@ -56,7 +56,7 @@ export function ForeignFlowCard({ days, aspi = [] }: { days: MarketDayRow[]; asp
       {flowDays.length > 0 && (
         <>
           <TimeLegend panels={panels} />
-          <TimeChart points={points} panels={panels} ariaLabel="Daily foreign net buying and selling, running total and the ASPI" />
+          <TimeChart points={points} panels={panels} ariaLabel="Daily foreign net buying and selling, running total and the ASPI" fullTitle="Foreign investors" />
           <p className="text-sm">{flowSentence(summary)}</p>
         </>
       )}

@@ -16,7 +16,8 @@ import {
   WORLD_LABELS,
   WorldCode,
 } from '@/lib/market/master-charts';
-import { TimeChart, TimeLegend, TimePanel, TimePoint } from './TimeChart';
+import { TimeChart, TimeLegend, TimePanel, TimePlot, TimePoint } from './TimeChart';
+import { ChartFill, ChartFullView, ChoiceChips } from './ChartFullView';
 
 const RANGES = [
   { label: '1M', days: 21 },
@@ -124,8 +125,16 @@ function pointsFrom(dates: string[], columns: Record<string, (number | null)[]>)
   });
 }
 
-function LineChart({ dates, panels, columns, label }: { dates: string[]; panels: TimePanel[]; columns: Record<string, (number | null)[]>; label: string }) {
+// full: in the full view, the legend goes on top and the chart fills the height left.
+function LineChart({ dates, panels, columns, label, full = false }: { dates: string[]; panels: TimePanel[]; columns: Record<string, (number | null)[]>; label: string; full?: boolean }) {
   if (panels.length === 0) return <p className="text-sm muted">No data for this chart yet.</p>;
+  if (full)
+    return (
+      <>
+        <TimeLegend panels={panels} />
+        <ChartFill>{(height) => <TimePlot points={pointsFrom(dates, columns)} panels={panels} ariaLabel={label} fillHeight={height} />}</ChartFill>
+      </>
+    );
   return (
     <>
       <TimeChart points={pointsFrom(dates, columns)} panels={panels} ariaLabel={label} />
@@ -134,7 +143,7 @@ function LineChart({ dates, panels, columns, label }: { dates: string[]; panels:
   );
 }
 
-function WorldView({ data }: { data: MasterData }) {
+function WorldView({ data, full = false }: { data: MasterData; full?: boolean }) {
   const [shown, setShown] = useState<Record<string, boolean>>({ aspi: true, brent: true, usd_lkr: true, gold: true, wheat: false, coal: false });
   const available = WORLD_CODES.filter((code) => hasValues(data.world[code]));
   const columns: Record<string, (number | null)[]> = { aspi: rebase(data.aspi) };
@@ -157,12 +166,12 @@ function WorldView({ data }: { data: MasterData }) {
           </Chip>
         ))}
       </div>
-      {series.length === 0 ? <p className="text-sm muted">Pick at least one line to show.</p> : <LineChart dates={data.dates} panels={panels} columns={columns} label="ASPI vs world prices" />}
+      {series.length === 0 ? <p className="text-sm muted">Pick at least one line to show.</p> : <LineChart dates={data.dates} panels={panels} columns={columns} label="ASPI vs world prices" full={full} />}
     </>
   );
 }
 
-function DriversView({ data }: { data: MasterData }) {
+function DriversView({ data, full = false }: { data: MasterData; full?: boolean }) {
   const columns = { aspi: data.aspi, brent: rebase(data.world.brent), gold: rebase(data.world.gold), usd_lkr: data.world.usd_lkr, foreignNet: data.foreignNet };
   const panels: TimePanel[] = [];
   if (hasValues(data.aspi)) panels.push({ title: 'ASPI', kind: 'lines', format: 'integer', height: 80, series: [{ key: 'aspi', label: 'ASPI', color: ASPI_COLOR }] });
@@ -187,10 +196,10 @@ function DriversView({ data }: { data: MasterData }) {
       series: [{ key: 'foreignNet', label: 'Foreign net', color: BUY_COLOR }],
       signColors: { positive: BUY_COLOR, negative: SELL_COLOR, positiveLabel: 'Foreign net buying', negativeLabel: 'Foreign net selling' },
     });
-  return <LineChart dates={data.dates} panels={panels} columns={columns} label="Market drivers" />;
+  return <LineChart dates={data.dates} panels={panels} columns={columns} label="Market drivers" full={full} />;
 }
 
-function StockView({ data }: { data: MasterData }) {
+function StockView({ data, full = false }: { data: MasterData; full?: boolean }) {
   const [stockId, setStockId] = useState<number | null>(data.stocks[0]?.stockId ?? null);
   const [driverChoice, setDriverChoice] = useState<WorldCode | null>(null); // null = the suggested one
   const stock = data.stocks.find((item) => item.stockId === stockId) ?? data.stocks[0];
@@ -243,12 +252,12 @@ function StockView({ data }: { data: MasterData }) {
             : `No world price is known to drive ${name}'s sector, so the US dollar is shown: the rupee affects every company.`}
         </p>
       )}
-      <LineChart dates={data.dates} panels={panels} columns={columns} label={`${name} vs the ASPI and ${WORLD_LABELS[driver]}`} />
+      <LineChart dates={data.dates} panels={panels} columns={columns} label={`${name} vs the ASPI and ${WORLD_LABELS[driver]}`} full={full} />
     </>
   );
 }
 
-function RealView({ data }: { data: MasterData }) {
+function RealView({ data, full = false }: { data: MasterData; full?: boolean }) {
   const inUsd = ratio(data.aspi, data.world.usd_lkr);
   const goldInRupees = data.world.gold.map((gold, index) => {
     const rate = data.world.usd_lkr[index];
@@ -262,7 +271,7 @@ function RealView({ data }: { data: MasterData }) {
     ...(hasValues(inGold) ? [{ key: 'gold', label: 'ASPI in gold', color: WORLD_COLORS.gold }] : []),
   ];
   const panels: TimePanel[] = [{ title: '% change over the range', kind: 'lines', format: 'pctSigned', height: 190, zeroLine: true, series }];
-  return <LineChart dates={data.dates} panels={panels} columns={columns} label="ASPI in rupees, dollars and gold" />;
+  return <LineChart dates={data.dates} panels={panels} columns={columns} label="ASPI in rupees, dollars and gold" full={full} />;
 }
 
 // Diverging blue (together) - grey (no link) - red (opposite), stepped on the card's dark surface.
@@ -324,23 +333,55 @@ function LinksView({ data }: { data: MasterData }) {
   );
 }
 
+function ViewContent({ data, view, full = false }: { data: MasterData; view: ViewKey; full?: boolean }) {
+  return (
+    <>
+      {view === 'world' && <WorldView data={data} full={full} />}
+      {view === 'drivers' && <DriversView data={data} full={full} />}
+      {view === 'stock' && <StockView data={data} full={full} />}
+      {view === 'real' && <RealView data={data} full={full} />}
+      {view === 'links' && <LinksView data={data} />}
+    </>
+  );
+}
+
 export function MasterCharts({ data }: { data: MasterData }) {
   const [view, setView] = useState<ViewKey>('world');
   const [rangeDays, setRangeDays] = useState<number>(RANGES[1].days);
   const [infoOpen, setInfoOpen] = useState(false);
   const current = VIEWS.find((item) => item.key === view) ?? VIEWS[0];
   const windowed = sliceWindow(data, rangeDays);
+  const rangeChips = (
+    <div className="flex gap-1" role="group" aria-label="Time range">
+      {RANGES.map((range) => (
+        <Chip key={range.label} on={rangeDays === range.days} onClick={() => setRangeDays(range.days)}>
+          {range.label}
+        </Chip>
+      ))}
+    </div>
+  );
 
   return (
     <section className="card space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Market and world</h2>
-        <div className="flex gap-1" role="group" aria-label="Time range">
-          {RANGES.map((range) => (
-            <Chip key={range.label} on={rangeDays === range.days} onClick={() => setRangeDays(range.days)}>
-              {range.label}
-            </Chip>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          {rangeChips}
+          <ChartFullView
+            title={`Market and world: ${current.title}`}
+            hint={view === 'links' ? 'Tap a cell to read it in words.' : 'Drag along the chart to read each day.'}
+            controls={
+              <>
+                <div className="flex shrink-0 items-center gap-1">
+                  <span className="mr-0.5 text-xs muted">Range</span>
+                  {rangeChips}
+                </div>
+                <ChoiceChips<ViewKey> label="Chart" options={VIEWS.map((item) => ({ key: item.key, label: item.tab }))} value={view} onChange={setView} />
+              </>
+            }
+          >
+            {windowed.dates.length < 2 ? <p className="text-sm muted">Not enough history yet.</p> : <ViewContent data={windowed} view={view} full />}
+          </ChartFullView>
         </div>
       </div>
 
@@ -396,13 +437,7 @@ export function MasterCharts({ data }: { data: MasterData }) {
       {windowed.dates.length < 2 ? (
         <p className="text-sm muted">Not enough history yet.</p>
       ) : (
-        <>
-          {view === 'world' && <WorldView data={windowed} />}
-          {view === 'drivers' && <DriversView data={windowed} />}
-          {view === 'stock' && <StockView data={windowed} />}
-          {view === 'real' && <RealView data={windowed} />}
-          {view === 'links' && <LinksView data={windowed} />}
-        </>
+        <ViewContent data={windowed} view={view} />
       )}
     </section>
   );

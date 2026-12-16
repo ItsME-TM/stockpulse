@@ -4,8 +4,10 @@
 // Three panels on one date axis, each with its own scale (never two scales on one panel), and one crosshair across all three.
 import { useState } from 'react';
 import type { TechnicalPoint } from '@/lib/indicators/series';
+import { filterByRange, indexAtShare, pointerShare, RangeKey, rangeOptions, scaleHeights } from '@/lib/ui/chart-range';
 import { useElementWidth } from './useElementWidth';
 import { axisDate, dateTickIndexes, niceScale, tickAnchor, tickCountFor, tickNumber } from './chartAxis';
+import { ChartFill, ChartFullView, FilterChip, FilterGroup, RangeChips, useFullView } from './ChartFullView';
 
 interface SignalMarker {
   date: string;
@@ -40,6 +42,7 @@ const NARROW_WIDTH = 480;
 const PAD_LEFT = 8;
 const PAD_RIGHT = 48; // room for the axis numbers on the right
 const PANEL_GAP = 10;
+const LEGEND_ROOM = 30; // the legend row above the chart and the gap under it, in the full view
 
 function fmt(value: number | null, digits = 2): string {
   if (value === null) return '-';
@@ -61,27 +64,101 @@ function polyline(values: (number | null)[], xFor: (index: number) => number, yF
     .join(' ');
 }
 
+// What the full view can turn on and off.
+export interface TechnicalLayers {
+  sma20: boolean;
+  sma50: boolean;
+  bands: boolean;
+  signals: boolean;
+  volume: boolean;
+  rsi: boolean;
+}
+
+const ALL_LAYERS: TechnicalLayers = { sma20: true, sma50: true, bands: true, signals: true, volume: true, rsi: true };
+
+const LAYER_CHIPS: { key: keyof TechnicalLayers; label: string; color?: string }[] = [
+  { key: 'sma20', label: 'SMA20', color: SMA20_COLOR },
+  { key: 'sma50', label: 'SMA50', color: SMA50_COLOR },
+  { key: 'bands', label: 'Bollinger bands' },
+  { key: 'signals', label: 'Signal dots', color: MARKER_COLORS.BUY },
+  { key: 'volume', label: 'Volume', color: VOLUME_COLOR },
+  { key: 'rsi', label: 'RSI', color: RSI_COLOR },
+];
+
 export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoint[]; markers?: SignalMarker[] }) {
+  return <TechnicalPlot points={points} markers={markers} fullViewButton={points.length >= 2 ? <TechnicalFullView points={points} markers={markers} /> : undefined} />;
+}
+
+function TechnicalFullView({ points, markers }: { points: TechnicalPoint[]; markers: SignalMarker[] }) {
+  const options = rangeOptions(points.map((point) => point.date));
+  const [range, setRange] = useState<RangeKey>('All');
+  const [layers, setLayers] = useState<TechnicalLayers>(ALL_LAYERS);
+  const chosen = options.includes(range) ? range : 'All';
+  const shown = filterByRange(points, (point) => point.date, chosen);
+  const chips = LAYER_CHIPS.filter((chip) => (chip.key === 'signals' ? markers.length > 0 : chip.key === 'rsi' ? points.some((point) => point.rsi14 !== null) : true));
+  return (
+    <ChartFullView
+      title="Price, trend and momentum"
+      hint="Drag along the chart to read each day."
+      controls={
+        <>
+          <RangeChips options={options} value={chosen} onChange={setRange} />
+          <FilterGroup label="Show">
+            {chips.map((chip) => (
+              <FilterChip key={chip.key} on={layers[chip.key]} color={chip.color} onClick={() => setLayers((current) => ({ ...current, [chip.key]: !current[chip.key] }))}>
+                {chip.label}
+              </FilterChip>
+            ))}
+          </FilterGroup>
+        </>
+      }
+    >
+      <ChartFill>{(height) => <TechnicalPlot points={shown} markers={markers} layers={layers} fillHeight={height} />}</ChartFill>
+    </ChartFullView>
+  );
+}
+
+// layers: what to draw (all of it on the stock page). fillHeight: draw at this total height (the full view), sharing it
+// between the panels in their usual proportions.
+function TechnicalPlot({
+  points,
+  markers = [],
+  layers = ALL_LAYERS,
+  fillHeight,
+  fullViewButton,
+}: {
+  points: TechnicalPoint[];
+  markers?: SignalMarker[];
+  layers?: TechnicalLayers;
+  fillHeight?: number;
+  fullViewButton?: React.ReactNode;
+}) {
+  const fullView = useFullView();
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const { ref: frameRef, width } = useElementWidth<HTMLDivElement>(DEFAULT_WIDTH);
   if (points.length < 2) return <p className="text-sm muted">Not enough price history yet.</p>;
 
   const narrow = width < NARROW_WIDTH;
-  const priceHeight = narrow ? 180 : 220;
-  const volumeHeight = narrow ? 40 : 52;
-  const rsiHeight = narrow ? 56 : 72;
+  const hasRsi = layers.rsi && points.some((point) => point.rsi14 !== null);
+  const showVolume = layers.volume;
+  const usual = [narrow ? 180 : 220, showVolume ? (narrow ? 40 : 52) : 0, hasRsi ? (narrow ? 56 : 72) : 0];
+  const gaps = PANEL_GAP * ((showVolume ? 1 : 0) + (hasRsi ? 1 : 0));
+  const [priceHeight, volumeHeight, rsiHeight] = fillHeight ? scaleHeights(usual, fillHeight - LEGEND_ROOM - 6 - gaps - 4 - 18, 0) : usual;
   const priceTop = 6;
-  const volumeTop = priceTop + priceHeight + PANEL_GAP;
-  const rsiTop = volumeTop + volumeHeight + PANEL_GAP;
-  const axisY = rsiTop + rsiHeight + 4; // date axis under the RSI panel
+  const volumeTop = priceTop + priceHeight + (showVolume ? PANEL_GAP : 0);
+  const rsiTop = volumeTop + volumeHeight + (hasRsi ? PANEL_GAP : 0);
+  const axisY = rsiTop + rsiHeight + 4; // date axis under the last panel
   const height = axisY + 18;
+  const shownMarkers = layers.signals ? markers : [];
 
   const plotWidth = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
   const step = plotWidth / (points.length - 1);
   const xFor = (index: number) => PAD_LEFT + index * step;
 
   // Price panel: scale covers the price, both averages and the bands, so nothing runs off the top.
-  const priceValues = points.flatMap((point) => [point.close, point.sma20, point.sma50, point.bbUpper, point.bbLower]).filter((value): value is number => value !== null);
+  const priceValues = points
+    .flatMap((point) => [point.close, layers.sma20 ? point.sma20 : null, layers.sma50 ? point.sma50 : null, layers.bands ? point.bbUpper : null, layers.bands ? point.bbLower : null])
+    .filter((value): value is number => value !== null);
   // Round-number price scale (e.g. 140, 150, 160), about one label every 32px.
   const priceScale = niceScale(Math.min(...priceValues), Math.max(...priceValues), tickCountFor(priceHeight));
   const priceLow = priceScale.low;
@@ -96,12 +173,11 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
   const barWidth = Math.max(1, Math.min(8, step - 2)); // 2px gap between bars where there is room
 
   const yRsi = (value: number) => rsiTop + rsiHeight - (value / 100) * rsiHeight;
-  const hasRsi = points.some((point) => point.rsi14 !== null);
 
   // Band: upper edge left to right, lower edge back, closed.
   const bandIndexes = points.map((point, index) => (point.bbUpper !== null && point.bbLower !== null ? index : -1)).filter((index) => index >= 0);
   const bandPath =
-    bandIndexes.length > 1
+    layers.bands && bandIndexes.length > 1
       ? [
           ...bandIndexes.map((index) => `${xFor(index).toFixed(1)},${yPrice(points[index].bbUpper as number).toFixed(1)}`),
           ...[...bandIndexes].reverse().map((index) => `${xFor(index).toFixed(1)},${yPrice(points[index].bbLower as number).toFixed(1)}`),
@@ -114,19 +190,18 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
   const dateIndexes = dateTickIndexes(points.length, plotWidth);
 
   function onMove(event: React.PointerEvent<SVGRectElement>) {
-    const box = event.currentTarget.getBoundingClientRect();
-    const ratio = (event.clientX - box.left) / box.width;
-    setHoverIndex(Math.max(0, Math.min(points.length - 1, Math.round(ratio * (points.length - 1)))));
+    const share = pointerShare(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect(), Boolean(fullView?.turned));
+    setHoverIndex(indexAtShare(share, points.length));
   }
 
-  const hovered = hoverIndex === null ? null : points[hoverIndex];
-  const hoveredSignal = hovered ? markers.find((marker) => marker.date === hovered.date) : undefined;
+  const hovered = hoverIndex === null ? null : (points[hoverIndex] ?? null);
+  const hoveredSignal = hovered ? shownMarkers.find((marker) => marker.date === hovered.date) : undefined;
   const last = points[points.length - 1];
   const legend = [
-    { label: 'Price (Rs)', color: PRICE_COLOR, dash: undefined },
-    { label: 'SMA20', color: SMA20_COLOR, dash: '5 3' },
-    { label: 'SMA50', color: SMA50_COLOR, dash: '2 3' },
-  ];
+    { label: 'Price (Rs)', color: PRICE_COLOR, dash: undefined, on: true },
+    { label: 'SMA20', color: SMA20_COLOR, dash: '5 3', on: layers.sma20 },
+    { label: 'SMA50', color: SMA50_COLOR, dash: '2 3', on: layers.sma50 },
+  ].filter((item) => item.on);
 
   return (
     <div className="space-y-2">
@@ -139,16 +214,19 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
             {item.label}
           </span>
         ))}
-        <span className="flex items-center gap-1.5">
-          <span className="inline-block h-2.5 w-4 rounded-sm" style={{ background: 'rgb(143 153 170 / 0.25)' }} aria-hidden="true" />
-          Bollinger bands
-        </span>
-        {markers.length > 0 && (
+        {layers.bands && (
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block h-2.5 w-4 rounded-sm" style={{ background: 'rgb(143 153 170 / 0.25)' }} aria-hidden="true" />
+            Bollinger bands
+          </span>
+        )}
+        {shownMarkers.length > 0 && (
           <span className="flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: MARKER_COLORS.BUY }} aria-hidden="true" />
             Signal days
           </span>
         )}
+        {fullViewButton && <span className="ml-auto">{fullViewButton}</span>}
       </div>
       <div ref={frameRef} className="relative">
         <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block" role="img" aria-label="Price with moving averages, Bollinger bands, volume and RSI">
@@ -162,10 +240,10 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
             </g>
           ))}
           {bandPath && <polygon points={bandPath} fill={BAND_FILL} />}
-          <polyline points={polyline(points.map((point) => point.sma50), xFor, yPrice)} fill="none" stroke={SMA50_COLOR} strokeWidth="1.5" strokeDasharray="2 3" />
-          <polyline points={polyline(points.map((point) => point.sma20), xFor, yPrice)} fill="none" stroke={SMA20_COLOR} strokeWidth="1.5" strokeDasharray="5 3" />
+          {layers.sma50 && <polyline points={polyline(points.map((point) => point.sma50), xFor, yPrice)} fill="none" stroke={SMA50_COLOR} strokeWidth="1.5" strokeDasharray="2 3" />}
+          {layers.sma20 && <polyline points={polyline(points.map((point) => point.sma20), xFor, yPrice)} fill="none" stroke={SMA20_COLOR} strokeWidth="1.5" strokeDasharray="5 3" />}
           <polyline className="chart-line" pathLength={1} points={polyline(points.map((point) => point.close), xFor, yPrice)} fill="none" stroke={PRICE_COLOR} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-          {markers.map((marker) => {
+          {shownMarkers.map((marker) => {
             const index = indexByDate.get(marker.date);
             if (index === undefined) return null;
             return (
@@ -176,6 +254,8 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
           })}
 
           {/* Volume panel */}
+          {showVolume && (
+            <g>
           {/* Volume scale on the right: round steps from 0 ("Vol" marks the panel) up to just above the busiest day. */}
           {volumeScale.ticks.map((value) =>
             value === 0 ? null : (
@@ -204,6 +284,9 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
             ) : null,
           )}
           <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={volumeTop + volumeHeight} y2={volumeTop + volumeHeight} stroke="var(--line)" strokeWidth="1" />
+
+            </g>
+          )}
 
           {/* RSI panel: 70 = overbought, 30 = oversold */}
           {hasRsi && (
@@ -249,7 +332,7 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
             width={plotWidth}
             height={height}
             fill="transparent"
-            style={{ touchAction: 'pan-y' }}
+            style={{ touchAction: fullView ? 'none' : 'pan-y' }}
             onPointerDown={onMove}
             onPointerMove={onMove}
             onPointerLeave={() => setHoverIndex(null)}
@@ -273,12 +356,14 @@ export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoin
           </div>
         )}
       </div>
+      {!fillHeight && (
       <p className="text-xs muted">
         Last close {fmt(last.close)}
         {last.rsi14 !== null && ` · RSI ${fmt(last.rsi14, 1)}${last.rsi14 >= 70 ? ' (overbought zone)' : last.rsi14 <= 30 ? ' (oversold zone)' : ''}`}
         {last.sma20 !== null && last.sma50 !== null && ` · SMA20 is ${last.sma20 >= last.sma50 ? 'above' : 'below'} SMA50`}. Shaded band = Bollinger bands (20 days, 2 standard
         deviations); RSI above 70 is stretched, below 30 is washed out.
       </p>
+      )}
     </div>
   );
 }

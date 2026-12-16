@@ -97,3 +97,33 @@ export function heatStep(changePct: number | null): HeatStep {
   }
   return (changePct < 0 ? -step : step) as HeatStep;
 }
+
+// Sorting and filtering for the sector moves full view.
+export type SectorSort = PeriodKey | 'rising' | 'name';
+export type SectorDirection = 'all' | 'up' | 'down';
+
+// Biggest first; sectors with no figure go last.
+function byNumber(a: number | null, b: number | null): number {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return b - a;
+}
+
+// Sort and filter sectors for the full view. "Up" and "Down" use the period being sorted by (one month when sorting by
+// name or rising share).
+export function arrangeSectors(moves: SectorMove[], sort: SectorSort, direction: SectorDirection, onlyYours: boolean): SectorMove[] {
+  const period: PeriodKey = sort === 'rising' || sort === 'name' ? 'month' : sort;
+  const kept = moves.filter((move) => {
+    if (onlyYours && !move.isYours) return false;
+    const change = move.changes[period];
+    if (direction === 'up') return change !== null && change > 0;
+    if (direction === 'down') return change !== null && change < 0;
+    return true;
+  });
+  return [...kept].sort((a, b) => {
+    if (sort === 'name') return a.sector.localeCompare(b.sector);
+    if (sort === 'rising') return byNumber(a.risingShare, b.risingShare) || a.sector.localeCompare(b.sector);
+    return byNumber(a.changes[sort], b.changes[sort]) || a.sector.localeCompare(b.sector);
+  });
+}

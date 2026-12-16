@@ -34,7 +34,7 @@ export function HolderHistoryChart({ history }: { history: HolderHistory | null 
         </p>
       </div>
       <TimeLegend panels={panels} />
-      <TimeChart points={history.points} panels={panels} ariaLabel="Biggest holders' share of the company over time" />
+      <TimeChart points={history.points} panels={panels} ariaLabel="Biggest holders' share of the company over time" fullTitle="Big holders over time" />
       {movers.length > 0 && <p className="text-sm">Since the first list: {movers.join('; ')}.</p>}
     </section>
   );

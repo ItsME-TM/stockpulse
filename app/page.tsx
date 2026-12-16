@@ -128,7 +128,7 @@ export default async function DashboardPage() {
                 {formatNumber(rows.at(-1)?.value)} <span className="muted">{formatPercent(rows.at(-1)?.changePct)}</span>
               </span>
             </div>
-            <PriceChart compact valueLabel={label} points={rows.map((row) => ({ date: row.date, close: row.value }))} />
+            <PriceChart compact valueLabel={label} fullTitle={label} points={rows.map((row) => ({ date: row.date, close: row.value }))} />
           </div>
         ))}
       </section>

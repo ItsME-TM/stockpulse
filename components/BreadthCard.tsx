@@ -84,6 +84,7 @@ export function BreadthCard({ breadth }: { breadth: MarketBreadth | null }) {
             points={breadth.history.map((day) => ({ ...day }) as TimePoint)}
             panels={BREADTH_PANELS}
             ariaLabel="ASPI, advance-decline line and share of stocks above their 50-day average"
+            fullTitle="Market breadth"
           />
           <p className="text-xs muted">
             The advance-decline line is a running total of rising minus falling stocks. When the ASPI climbs but this line falls, the rise rests on a few big stocks and tends to be fragile.

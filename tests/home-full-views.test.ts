@@ -32,7 +32,7 @@ const data: MasterData = {
   aspi: wave(16000, 600, 17),
   sl20: wave(4800, 200, 13),
   foreignNet: dates.map((_, i) => Math.round(Math.sin(i / 3) * 4e8)),
-  world: { brent: wave(70, 6, 9), usd_lkr: wave(300, 4, 30), gold: wave(2600, 120, 21), wheat: wave(540, 30, 11), coal: wave(110, 8, 15) },
+  world: { brent: wave(70, 6, 9), usd_lkr: wave(300, 4, 30), gold: wave(2600, 120, 21), wheat: wave(540, 30, 11) },
   stocks: [{ stockId: 1, symbol: 'JKH.N0000', sector: 'Diversified', driver: 'brent', driverWhy: null, closes: wave(20, 2, 8) }],
 };
 

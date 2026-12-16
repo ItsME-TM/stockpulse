@@ -1,10 +1,10 @@
-// Tests: broken RSS feeds are repaired, coal comes monthly from FRED, and a partly failed job shows in the health check.
+// Tests: broken RSS feeds are repaired, coal is gone everywhere, and a partly failed job shows in the health check.
 import { describe, expect, it } from 'vitest';
 import Parser from 'rss-parser';
 import { repairFeedXml } from '@/lib/sources/rss';
-import { parseFredCsv } from '@/lib/sources/fred';
-import { COMMODITIES, isMonthly } from '@/lib/commodities/catalogue';
-import { commodityTrend, trendSentence, trendWindowLabel } from '@/lib/commodities/trend';
+import { COMMODITIES, RETIRED_COMMODITY_CODES } from '@/lib/commodities/catalogue';
+import { getFactor } from '@/lib/macro/factors';
+import { WORLD_CODES } from '@/lib/market/master-charts';
 import { checkHealth, PRICES_READY_MINUTES } from '@/lib/health/health';
 
 const feed = (title: string, description = 'Plain') => `<?xml version="1.0" encoding="UTF-8"?>
@@ -32,42 +32,12 @@ describe('repairFeedXml', () => {
   });
 });
 
-describe('parseFredCsv', () => {
-  it('reads monthly values and skips the header and missing months', () => {
-    const csv = 'observation_date,PCOALAUUSDM\n2026-09-01,104.5\n2026-10-01,.\n2026-11-01,110.25\n\n';
-    expect(parseFredCsv(csv)).toEqual([
-      { date: '2026-09-01', close: 104.5 },
-      { date: '2026-11-01', close: 110.25 },
-    ]);
-  });
-});
-
-describe('monthly coal price', () => {
-  const coal = COMMODITIES.find((commodity) => commodity.code === 'coal')!;
-
-  it('comes from FRED, not the dead Yahoo symbol', () => {
-    expect(coal.yahooSymbol).toBeNull();
-    expect(coal.fredSeries).toBe('PCOALAUUSDM');
-    expect(isMonthly(coal)).toBe(true);
-    expect(COMMODITIES.filter((commodity) => commodity.code !== 'coal').every((commodity) => !isMonthly(commodity))).toBe(true);
-  });
-
-  it('compares this month with last month', () => {
-    const trend = commodityTrend(coal, [
-      { date: '2026-09-01', close: 100 },
-      { date: '2026-10-01', close: 100 },
-      { date: '2026-11-01', close: 112 },
-    ]);
-    expect(trend.change1dPct).toBeNull();
-    expect(trend.change20dPct).toBeCloseTo(12);
-    expect(trend.direction).toBe(1);
-    expect(trendWindowLabel(coal)).toBe('1 month');
-    expect(trendSentence(trend)).toBe('Coal up 12.0% in a month to 112.00 USD per tonne');
-  });
-
-  it('still uses 20 trading days for daily prices', () => {
-    const brent = COMMODITIES.find((commodity) => commodity.code === 'brent')!;
-    expect(trendWindowLabel(brent)).toBe('20 days');
+describe('coal is removed', () => {
+  it('is not a world price, a chart line or a factor any more, and its saved rows are cleared', () => {
+    expect(COMMODITIES.some((commodity) => commodity.code === 'coal')).toBe(false);
+    expect((WORLD_CODES as readonly string[]).includes('coal')).toBe(false);
+    expect(getFactor('coal_price')).toBeUndefined();
+    expect(RETIRED_COMMODITY_CODES).toEqual(['coal']);
   });
 });
 

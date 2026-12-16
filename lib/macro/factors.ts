@@ -419,16 +419,6 @@ export const MACRO_FACTORS: MacroFactor[] = [
     ],
   },
   {
-    key: 'coal_price',
-    category: 'global',
-    upLabel: 'World coal price rises',
-    downLabel: 'World coal price falls',
-    impacts: [
-      hit(SECTOR.materials, -1, 2, 'cement and steel making burn a lot of fuel'),
-      hit(SECTOR.apparel, -1, 1, 'the coal power plant gets costlier, so electricity tariffs may rise'),
-    ],
-  },
-  {
     key: 'cotton_price',
     category: 'global',
     upLabel: 'World cotton price rises',

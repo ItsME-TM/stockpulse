@@ -27,6 +27,27 @@ async function isHoliday(dateString: string): Promise<boolean> {
   return Boolean(data);
 }
 
+// Vercel stops a function at its time limit (at most 300 s here) without running any of our code, so a run it
+// stops stays 'running' in job_runs for good (scrape-news at 7:31 AM on 2026-12-17). Any run still 'running' after
+// this long was stopped that way.
+export const STOPPED_RUN_MINUTES = 10;
+export const STOPPED_RUN_NOTE = "Stopped by the server's time limit before it finished, so no result was saved.";
+
+// Marks runs that the time limit stopped as errors, so Admin shows them as failed instead of 'running'.
+// Runs on every job start; a failure here never blocks the job itself.
+async function closeStuckRuns(): Promise<void> {
+  try {
+    const cutoff = new Date(Date.now() - STOPPED_RUN_MINUTES * 60_000).toISOString();
+    await getServiceClient()
+      .from('job_runs')
+      .update({ status: 'error', finished_at: new Date().toISOString(), error: STOPPED_RUN_NOTE })
+      .eq('status', 'running')
+      .lt('started_at', cutoff);
+  } catch {
+    // ignore: this is housekeeping
+  }
+}
+
 // Wraps a job handler: checks the cron secret, logs to job_runs, returns { remaining } for chaining.
 export function createJobRoute(jobName: string, handler: (request: NextRequest) => Promise<JobResult>, options: JobOptions = {}) {
   return async function handle(request: NextRequest): Promise<NextResponse> {
@@ -40,6 +61,7 @@ export function createJobRoute(jobName: string, handler: (request: NextRequest) 
     }
 
     const db = getServiceClient();
+    await closeStuckRuns();
     const { data: run } = await db.from('job_runs').insert({ job: jobName, status: 'running' }).select('id').single();
 
     try {

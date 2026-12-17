@@ -1,4 +1,5 @@
 // Job: collects news from RSS feeds, Google News and CSE announcements -> news_articles.
+import { Deadline } from '@/lib/jobs/deadline';
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { getTrackedStocks } from '@/lib/db/tracked';
@@ -7,7 +8,11 @@ import { fetchAnnouncements } from '@/lib/sources/cse';
 import { fetchGoogleNews, GOOGLE_NEWS_WEIGHT } from '@/lib/sources/google-news';
 import { FeedItem, GENERAL_FEEDS, readFeed } from '@/lib/sources/rss';
 
-export const maxDuration = 60;
+// The most Vercel's free plan allows. At 60 s a slow news site made the 7:31 AM run on 2026-12-17 get stopped
+// (a normal run takes about 40 s: 5 feeds, one Google News search per tracked stock at 1 per second, CSE announcements).
+export const maxDuration = 300;
+const JOB_TIME_MS = 270_000; // leaves 30 s for the CSE announcements and the database writes
+const GOOGLE_NEWS_TIME_MS = 20_000; // one search, with retries, can take this long
 
 const CSE_ANNOUNCEMENT_WEIGHT = 1.5;
 const MAX_ARTICLE_AGE_DAYS = 14;
@@ -46,18 +51,29 @@ const handler = createJobRoute('scrape-news', async () => {
   const failures: string[] = [];
   const mainSourceFailures: string[] = []; // news sites and CSE announcements; Google News misses for single stocks are routine
 
-  for (const feed of GENERAL_FEEDS) {
-    try {
-      collected.push(...toArticles(await readFeed(feed.url), feed.key, feed.weight));
-    } catch (error) {
-      const reason = `${feed.key}: ${error instanceof Error ? error.message : 'failed'}`;
-      failures.push(reason);
-      mainSourceFailures.push(reason.split('\n')[0]);
+  const deadline = new Deadline(JOB_TIME_MS);
+
+  // Each feed is on its own site, so they are read side by side: one slow site no longer holds up the rest.
+  const feedResults = await Promise.allSettled(GENERAL_FEEDS.map((feed) => readFeed(feed.url)));
+  feedResults.forEach((result, index) => {
+    const feed = GENERAL_FEEDS[index];
+    if (result.status === 'fulfilled') {
+      collected.push(...toArticles(result.value, feed.key, feed.weight));
+      return;
     }
-  }
+    const error = result.reason;
+    const reason = `${feed.key}: ${error instanceof Error ? error.message : 'failed'}`;
+    failures.push(reason);
+    mainSourceFailures.push(reason.split('\n')[0]);
+  });
 
   const tracked = await getTrackedStocks();
+  let skippedSearches = 0;
   for (const stock of tracked) {
+    if (!deadline.hasTimeFor(GOOGLE_NEWS_TIME_MS)) {
+      skippedSearches++; // out of time: these stocks get their search in the next run
+      continue;
+    }
     const searchTerm = stock.aliases[0] ?? stock.name;
     try {
       collected.push(...toArticles(await fetchGoogleNews(searchTerm), 'google_news', GOOGLE_NEWS_WEIGHT));
@@ -116,6 +132,8 @@ const handler = createJobRoute('scrape-news', async () => {
       .select('id');
     inserted += data?.length ?? 0;
   }
+
+  if (skippedSearches > 0) failures.push(`google_news: ${skippedSearches} stock search(es) skipped for time`);
 
   return {
     processed: inserted,

@@ -60,7 +60,7 @@ describe('health check', () => {
     ];
     const report = checkHealth(healthInput({ runs }));
     expect(report.problems).toEqual([
-      'The analyze-stocks job started at 16:00 and never finished (probably cut off at the 60-second limit).',
+      'The analyze-stocks job started at 16:00 and never finished (probably stopped at the time limit).',
       'The summarize job failed at 15:35: all models failed',
     ]);
   });

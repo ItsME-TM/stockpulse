@@ -805,3 +805,387 @@ html {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Launch intro (components/SplashScreen.tsx): 1.75 s, then it fades into the app. Its first frame is the icon tile
+   alone on the page colour, the same as the iPhone launch images in public/splash (scripts/generate-splash-images.py).
+   Timeline: glow and a pulse line run across (0.1 s), candles grow, an orange tick runs up the chart line into the
+   arrow, rings ripple out, the tile lifts and "StockPulse" rises letter by letter (0.56 s), fade out at 1.37 s.
+   --------------------------------------------------------------------------------------------------------------- */
+html[data-splash='off'] .sp-splash {
+  display: none;
+}
+
+.sp-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  overflow: hidden;
+  background: var(--page);
+  cursor: pointer;
+  animation: sp-splash-out 380ms cubic-bezier(0.4, 0, 1, 1) 1370ms forwards;
+}
+
+.sp-splash[data-leaving] {
+  animation: sp-splash-out 240ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.sp-splash-glow {
+  position: absolute;
+  inset: -20%;
+  background:
+    radial-gradient(circle at 50% 46%, rgb(59 130 246 / 0.3), transparent 34%),
+    radial-gradient(ellipse at 20% 0%, rgb(59 130 246 / 0.14), transparent 55%),
+    radial-gradient(ellipse at 85% 5%, rgb(139 92 246 / 0.12), transparent 55%);
+  opacity: 0;
+  animation: sp-splash-glow 720ms cubic-bezier(0.32, 0.72, 0, 1) 80ms forwards;
+}
+
+/* The pulse line spans the screen at the tile's height (behind it). */
+.sp-splash-pulse {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 100%;
+  height: 120px;
+  margin-top: -74px;
+  overflow: visible;
+}
+
+.sp-splash-pulse-line {
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: 100;
+  filter: drop-shadow(0 0 6px rgb(91 157 255 / 0.6));
+  animation:
+    sp-splash-draw 900ms cubic-bezier(0.45, 0, 0.25, 1) 100ms forwards,
+    sp-splash-dim 500ms ease 1000ms forwards;
+}
+
+/* Candlesticks growing up from the bottom of the screen, faint, behind everything else. */
+.sp-splash-candles {
+  position: absolute;
+  left: 50%;
+  bottom: 9%;
+  width: min(88vw, 460px);
+  height: 22vh;
+  transform: translateX(-50%);
+  display: flex;
+  justify-content: space-between;
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 35%);
+  mask-image: linear-gradient(to top, transparent, #000 35%);
+}
+
+.sp-splash-candle {
+  position: relative;
+  flex: 0 0 4.2%;
+  height: 100%;
+  opacity: 0;
+  transform-origin: bottom;
+  animation: sp-splash-candle 560ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.sp-splash-wick,
+.sp-splash-body {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 2px;
+}
+
+.sp-splash-wick {
+  width: 2px;
+}
+
+.sp-splash-body {
+  width: 100%;
+}
+
+.sp-splash-up .sp-splash-wick,
+.sp-splash-up .sp-splash-body {
+  background: rgb(106 168 255 / 0.32);
+}
+
+.sp-splash-down .sp-splash-wick,
+.sp-splash-down .sp-splash-body {
+  background: rgb(245 160 90 / 0.3);
+}
+
+/* A zero-size box at the screen's centre: the tile sits centred on it, like the launch image. */
+.sp-splash-group {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  animation: sp-splash-lift 460ms cubic-bezier(0.32, 0.72, 0, 1) 460ms forwards;
+}
+
+/* Same size, corners and colours as the launch image. */
+.sp-splash-tile {
+  position: absolute;
+  left: -44px;
+  top: -44px;
+  width: 88px;
+  height: 88px;
+  border-radius: 22px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #1d78db, #0b5cad 55%, #08468a);
+  animation: sp-splash-tile 620ms cubic-bezier(0.32, 0.72, 0, 1) 120ms both;
+}
+
+.sp-splash-svg {
+  display: block;
+}
+
+.sp-splash-shine {
+  stroke-dasharray: 14 86;
+  stroke-dashoffset: 14;
+  opacity: 0;
+  filter: drop-shadow(0 0 4px rgb(255 194 122 / 0.9));
+  animation: sp-splash-shine 640ms cubic-bezier(0.45, 0, 0.25, 1) 180ms forwards;
+}
+
+.sp-splash-arrow {
+  transform-box: fill-box;
+  transform-origin: 70% 30%;
+  animation: sp-splash-pop 460ms cubic-bezier(0.34, 1.56, 0.64, 1) 700ms both;
+}
+
+.sp-splash-ring {
+  position: absolute;
+  left: -44px;
+  top: -44px;
+  width: 88px;
+  height: 88px;
+  border-radius: 22px;
+  border: 2px solid rgb(91 157 255 / 0.65);
+  opacity: 0;
+  animation: sp-splash-ring 950ms cubic-bezier(0.22, 0.61, 0.36, 1) 260ms forwards;
+}
+
+.sp-splash-ring-2 {
+  animation-delay: 520ms;
+}
+
+.sp-splash-word {
+  position: absolute;
+  top: 66px;
+  left: 0;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  white-space: nowrap;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--ink);
+}
+
+.sp-splash-letter {
+  display: inline-block;
+  opacity: 0;
+  animation: sp-splash-letter 520ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.sp-splash-accent {
+  background: linear-gradient(135deg, #6aa8ff, #3b82f6 55%, #8b5cf6);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.sp-splash-lk {
+  margin-left: 6px;
+  margin-top: 2px;
+  padding: 3px 5px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  opacity: 0;
+  animation: sp-splash-letter 520ms cubic-bezier(0.32, 0.72, 0, 1) 960ms both;
+}
+
+.sp-splash-tagline {
+  position: absolute;
+  top: 114px;
+  left: 0;
+  margin: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.24em;
+  color: var(--muted);
+  opacity: 0;
+  animation: sp-splash-tagline 520ms cubic-bezier(0.32, 0.72, 0, 1) 920ms forwards;
+}
+
+@keyframes sp-splash-out {
+  to {
+    opacity: 0;
+    transform: scale(1.05);
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+@keyframes sp-splash-glow {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes sp-splash-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes sp-splash-dim {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@keyframes sp-splash-candle {
+  from {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes sp-splash-lift {
+  to {
+    transform: translateY(-40px);
+  }
+}
+
+@keyframes sp-splash-tile {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(59 130 246 / 0);
+  }
+  40% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 12px 40px -8px rgb(59 130 246 / 0.7);
+  }
+}
+
+@keyframes sp-splash-shine {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 14;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -86;
+  }
+}
+
+@keyframes sp-splash-pop {
+  0% {
+    transform: scale(1) translate(0, 0);
+  }
+  45% {
+    transform: scale(1.3) translate(3%, -3%);
+  }
+  100% {
+    transform: scale(1) translate(0, 0);
+  }
+}
+
+@keyframes sp-splash-ring {
+  0% {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+
+@keyframes sp-splash-letter {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes sp-splash-tagline {
+  from {
+    opacity: 0;
+    letter-spacing: 0.45em;
+  }
+  to {
+    opacity: 1;
+    letter-spacing: 0.24em;
+  }
+}
+
+/* Reduce Motion: nothing moves; the tile, name and tagline show still, then fade out. These rules beat the site-wide
+   "animations take 1 ms" rule above, so the intro still fades instead of vanishing. */
+@media (prefers-reduced-motion: reduce) {
+  .sp-splash,
+  .sp-splash * {
+    animation: none !important;
+  }
+  .sp-splash {
+    animation: sp-splash-fade 300ms ease 400ms forwards !important;
+  }
+  .sp-splash[data-leaving] {
+    animation: sp-splash-fade 150ms ease forwards !important;
+  }
+  .sp-splash-glow,
+  .sp-splash-letter,
+  .sp-splash-lk,
+  .sp-splash-tagline {
+    opacity: 1;
+  }
+  .sp-splash-pulse,
+  .sp-splash-candles,
+  .sp-splash-ring,
+  .sp-splash-shine {
+    display: none;
+  }
+}
+
+@keyframes sp-splash-fade {
+  to {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}

@@ -1,9 +1,12 @@
 'use client';
 
-// Stock page chart: price with SMA20 / SMA50 and Bollinger bands, signal dots, volume bars and RSI(14) underneath.
-// Three panels on one date axis, each with its own scale (never two scales on one panel), and one crosshair across all three.
-import { useState } from 'react';
+// Stock page chart: the price line with signal dots, plus indicators you turn on with the chips above it (all off at
+// first): the 50 and 200-day averages, RSI(14) in its own panel, volume bars, Fibonacci retracement lines, and the
+// older SMA20 and Bollinger bands. Up to three panels on one date axis, each with its own scale (never two scales on
+// one panel), and one crosshair across all of them. The chips are shared with the full view.
+import { Dispatch, SetStateAction, useState } from 'react';
 import type { TechnicalPoint } from '@/lib/indicators/series';
+import { fibRetracement } from '@/lib/indicators/fibonacci';
 import { filterByRange, indexAtShare, pointerShare, RangeKey, rangeOptions, scaleHeights } from '@/lib/ui/chart-range';
 import { useElementWidth } from './useElementWidth';
 import { axisDate, dateTickIndexes, niceScale, tickAnchor, tickCountFor, tickNumber } from './chartAxis';
@@ -19,6 +22,8 @@ interface SignalMarker {
 const PRICE_COLOR = '#338ced';
 const SMA20_COLOR = '#e76624';
 const SMA50_COLOR = '#00a888';
+const SMA200_COLOR = '#d6409f';
+const FIB_COLOR = '#c9a227';
 const BAND_FILL = 'rgb(143 153 170 / 0.12)'; // --muted, faint: the band is context, not a series
 const VOLUME_COLOR = '#4a5568';
 const RSI_COLOR = '#9887ef';
@@ -64,38 +69,65 @@ function polyline(values: (number | null)[], xFor: (index: number) => number, yF
     .join(' ');
 }
 
-// What the full view can turn on and off.
+// What the chips turn on and off. ma = the 50-day and 200-day averages together.
 export interface TechnicalLayers {
+  ma: boolean;
+  rsi: boolean;
+  volume: boolean;
+  fib: boolean;
   sma20: boolean;
-  sma50: boolean;
   bands: boolean;
   signals: boolean;
-  volume: boolean;
-  rsi: boolean;
 }
 
-const ALL_LAYERS: TechnicalLayers = { sma20: true, sma50: true, bands: true, signals: true, volume: true, rsi: true };
+// Only the price and the signal dots at first; every indicator is turned on with its chip.
+export const DEFAULT_LAYERS: TechnicalLayers = { ma: false, rsi: false, volume: false, fib: false, sma20: false, bands: false, signals: true };
 
 const LAYER_CHIPS: { key: keyof TechnicalLayers; label: string; color?: string }[] = [
+  { key: 'ma', label: '50 & 200-day avg', color: SMA200_COLOR },
+  { key: 'rsi', label: 'RSI', color: RSI_COLOR },
+  { key: 'volume', label: 'Volume', color: VOLUME_COLOR },
+  { key: 'fib', label: 'Fibonacci', color: FIB_COLOR },
   { key: 'sma20', label: 'SMA20', color: SMA20_COLOR },
-  { key: 'sma50', label: 'SMA50', color: SMA50_COLOR },
   { key: 'bands', label: 'Bollinger bands' },
   { key: 'signals', label: 'Signal dots', color: MARKER_COLORS.BUY },
-  { key: 'volume', label: 'Volume', color: VOLUME_COLOR },
-  { key: 'rsi', label: 'RSI', color: RSI_COLOR },
 ];
 
-export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoint[]; markers?: SignalMarker[] }) {
-  return <TechnicalPlot points={points} markers={markers} fullViewButton={points.length >= 2 ? <TechnicalFullView points={points} markers={markers} /> : undefined} />;
+type SetLayers = Dispatch<SetStateAction<TechnicalLayers>>;
+
+// The chips worth offering for this data (no RSI chip without RSI values, no signal chip without signals).
+function availableChips(points: TechnicalPoint[], markers: SignalMarker[]) {
+  return LAYER_CHIPS.filter((chip) => (chip.key === 'signals' ? markers.length > 0 : chip.key === 'rsi' ? points.some((point) => point.rsi14 !== null) : true));
 }
 
-function TechnicalFullView({ points, markers }: { points: TechnicalPoint[]; markers: SignalMarker[] }) {
+function LayerChips({ points, markers, layers, setLayers }: { points: TechnicalPoint[]; markers: SignalMarker[]; layers: TechnicalLayers; setLayers: SetLayers }) {
+  return (
+    <FilterGroup label="Indicators">
+      {availableChips(points, markers).map((chip) => (
+        <FilterChip key={chip.key} on={layers[chip.key]} color={chip.color} onClick={() => setLayers((current) => ({ ...current, [chip.key]: !current[chip.key] }))}>
+          {chip.label}
+        </FilterChip>
+      ))}
+    </FilterGroup>
+  );
+}
+
+export function TechnicalChart({ points, markers = [] }: { points: TechnicalPoint[]; markers?: SignalMarker[] }) {
+  const [layers, setLayers] = useState<TechnicalLayers>(DEFAULT_LAYERS);
+  if (points.length < 2) return <p className="text-sm muted">Not enough price history yet.</p>;
+  return (
+    <div className="space-y-2">
+      <LayerChips points={points} markers={markers} layers={layers} setLayers={setLayers} />
+      <TechnicalPlot points={points} markers={markers} layers={layers} fullViewButton={<TechnicalFullView points={points} markers={markers} layers={layers} setLayers={setLayers} />} />
+    </div>
+  );
+}
+
+function TechnicalFullView({ points, markers, layers, setLayers }: { points: TechnicalPoint[]; markers: SignalMarker[]; layers: TechnicalLayers; setLayers: SetLayers }) {
   const options = rangeOptions(points.map((point) => point.date));
   const [range, setRange] = useState<RangeKey>('All');
-  const [layers, setLayers] = useState<TechnicalLayers>(ALL_LAYERS);
   const chosen = options.includes(range) ? range : 'All';
   const shown = filterByRange(points, (point) => point.date, chosen);
-  const chips = LAYER_CHIPS.filter((chip) => (chip.key === 'signals' ? markers.length > 0 : chip.key === 'rsi' ? points.some((point) => point.rsi14 !== null) : true));
   return (
     <ChartFullView
       title="Price, trend and momentum"
@@ -103,13 +135,7 @@ function TechnicalFullView({ points, markers }: { points: TechnicalPoint[]; mark
       controls={
         <>
           <RangeChips options={options} value={chosen} onChange={setRange} />
-          <FilterGroup label="Show">
-            {chips.map((chip) => (
-              <FilterChip key={chip.key} on={layers[chip.key]} color={chip.color} onClick={() => setLayers((current) => ({ ...current, [chip.key]: !current[chip.key] }))}>
-                {chip.label}
-              </FilterChip>
-            ))}
-          </FilterGroup>
+          <LayerChips points={points} markers={markers} layers={layers} setLayers={setLayers} />
         </>
       }
     >
@@ -118,12 +144,12 @@ function TechnicalFullView({ points, markers }: { points: TechnicalPoint[]; mark
   );
 }
 
-// layers: what to draw (all of it on the stock page). fillHeight: draw at this total height (the full view), sharing it
+// layers: what to draw (the chips' choices). fillHeight: draw at this total height (the full view), sharing it
 // between the panels in their usual proportions.
 function TechnicalPlot({
   points,
   markers = [],
-  layers = ALL_LAYERS,
+  layers = DEFAULT_LAYERS,
   fillHeight,
   fullViewButton,
 }: {
@@ -157,13 +183,32 @@ function TechnicalPlot({
 
   // Price panel: scale covers the price, both averages and the bands, so nothing runs off the top.
   const priceValues = points
-    .flatMap((point) => [point.close, layers.sma20 ? point.sma20 : null, layers.sma50 ? point.sma50 : null, layers.bands ? point.bbUpper : null, layers.bands ? point.bbLower : null])
+    .flatMap((point) => [
+      point.close,
+      layers.sma20 ? point.sma20 : null,
+      layers.ma ? point.sma50 : null,
+      layers.ma ? point.sma200 : null,
+      layers.bands ? point.bbUpper : null,
+      layers.bands ? point.bbLower : null,
+    ])
     .filter((value): value is number => value !== null);
   // Round-number price scale (e.g. 140, 150, 160), about one label every 32px.
   const priceScale = niceScale(Math.min(...priceValues), Math.max(...priceValues), tickCountFor(priceHeight));
   const priceLow = priceScale.low;
   const priceRange = priceScale.high - priceScale.low || 1;
   const yPrice = (value: number) => priceTop + priceHeight - ((value - priceLow) / priceRange) * priceHeight;
+
+  // Fibonacci lines from the highest and lowest close shown (they sit between the two, so inside the price scale).
+  // A label is left off when it would sit on top of the one before it.
+  const fib = layers.fib ? fibRetracement(points.map((point) => point.close)) : null;
+  let lastFibLabelY = Number.NEGATIVE_INFINITY;
+  const fibLines = (fib?.levels ?? []).map((level) => {
+    const y = yPrice(level.price);
+    const labelled = Math.abs(y - lastFibLabelY) >= 11;
+    if (labelled) lastFibLabelY = y;
+    return { ...level, y, labelled };
+  });
+  const hasSma200 = layers.ma && points.some((point) => point.sma200 !== null);
 
   const volumes = points.map((point) => point.volume ?? 0);
   // Volume scale from 0 to a round number above the busiest day, with a labelled middle step when the panel has room.
@@ -199,8 +244,10 @@ function TechnicalPlot({
   const last = points[points.length - 1];
   const legend = [
     { label: 'Price (Rs)', color: PRICE_COLOR, dash: undefined, on: true },
+    { label: '50-day avg', color: SMA50_COLOR, dash: '2 3', on: layers.ma },
+    { label: '200-day avg', color: SMA200_COLOR, dash: '8 4', on: hasSma200 },
     { label: 'SMA20', color: SMA20_COLOR, dash: '5 3', on: layers.sma20 },
-    { label: 'SMA50', color: SMA50_COLOR, dash: '2 3', on: layers.sma50 },
+    { label: 'Fibonacci', color: FIB_COLOR, dash: '1 3', on: fib !== null },
   ].filter((item) => item.on);
 
   return (
@@ -229,7 +276,7 @@ function TechnicalPlot({
         {fullViewButton && <span className="ml-auto">{fullViewButton}</span>}
       </div>
       <div ref={frameRef} className="relative">
-        <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block" role="img" aria-label="Price with moving averages, Bollinger bands, volume and RSI">
+        <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} className="block" role="img" aria-label="Price chart with the indicators you turned on">
           {/* Price panel */}
           {priceScale.ticks.map((value) => (
             <g key={value}>
@@ -240,7 +287,18 @@ function TechnicalPlot({
             </g>
           ))}
           {bandPath && <polygon points={bandPath} fill={BAND_FILL} />}
-          {layers.sma50 && <polyline points={polyline(points.map((point) => point.sma50), xFor, yPrice)} fill="none" stroke={SMA50_COLOR} strokeWidth="1.5" strokeDasharray="2 3" />}
+          {fibLines.map((level) => (
+            <g key={`fib-${level.ratio}`}>
+              <line x1={PAD_LEFT} x2={width - PAD_RIGHT} y1={level.y} y2={level.y} stroke={FIB_COLOR} strokeWidth="1" strokeDasharray="1 3" opacity={level.ratio === 0 || level.ratio === 1 ? 0.6 : 0.9} />
+              {level.labelled && (
+                <text x={PAD_LEFT + 2} y={level.y - 2} fontSize={narrow ? 9 : 10} fill={FIB_COLOR}>
+                  {`${level.label} · ${fmt(level.price)}`}
+                </text>
+              )}
+            </g>
+          ))}
+          {layers.ma && <polyline points={polyline(points.map((point) => point.sma200), xFor, yPrice)} fill="none" stroke={SMA200_COLOR} strokeWidth="1.75" strokeDasharray="8 4" />}
+          {layers.ma && <polyline points={polyline(points.map((point) => point.sma50), xFor, yPrice)} fill="none" stroke={SMA50_COLOR} strokeWidth="1.5" strokeDasharray="2 3" />}
           {layers.sma20 && <polyline points={polyline(points.map((point) => point.sma20), xFor, yPrice)} fill="none" stroke={SMA20_COLOR} strokeWidth="1.5" strokeDasharray="5 3" />}
           <polyline className="chart-line" pathLength={1} points={polyline(points.map((point) => point.close), xFor, yPrice)} fill="none" stroke={PRICE_COLOR} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
           {shownMarkers.map((marker) => {
@@ -323,7 +381,7 @@ function TechnicalPlot({
             <g>
               <line x1={xFor(hoverIndex)} x2={xFor(hoverIndex)} y1={priceTop} y2={axisY} stroke="var(--muted)" strokeWidth="1" />
               <circle cx={xFor(hoverIndex)} cy={yPrice(hovered.close)} r="4" fill={PRICE_COLOR} stroke="var(--card)" strokeWidth="2" />
-              {hovered.rsi14 !== null && <circle cx={xFor(hoverIndex)} cy={yRsi(hovered.rsi14)} r="3.5" fill={RSI_COLOR} stroke="var(--card)" strokeWidth="2" />}
+              {hasRsi && hovered.rsi14 !== null && <circle cx={xFor(hoverIndex)} cy={yRsi(hovered.rsi14)} r="3.5" fill={RSI_COLOR} stroke="var(--card)" strokeWidth="2" />}
             </g>
           )}
           <rect
@@ -346,24 +404,44 @@ function TechnicalPlot({
           >
             <div className="font-semibold">{hovered.date}</div>
             <div>Close: {fmt(hovered.close)}</div>
-            <div>SMA20: {fmt(hovered.sma20)} · SMA50: {fmt(hovered.sma50)}</div>
-            <div>
-              Bands: {fmt(hovered.bbLower)} – {fmt(hovered.bbUpper)}
-            </div>
-            <div>Volume: {fmtVolume(hovered.volume)}</div>
-            <div>RSI: {fmt(hovered.rsi14, 1)}</div>
+            {layers.ma && (
+              <div>
+                50-day: {fmt(hovered.sma50)} · 200-day: {fmt(hovered.sma200)}
+              </div>
+            )}
+            {layers.sma20 && <div>SMA20: {fmt(hovered.sma20)}</div>}
+            {layers.bands && (
+              <div>
+                Bands: {fmt(hovered.bbLower)} – {fmt(hovered.bbUpper)}
+              </div>
+            )}
+            {showVolume && <div>Volume: {fmtVolume(hovered.volume)}</div>}
+            {hasRsi && <div>RSI: {fmt(hovered.rsi14, 1)}</div>}
             {hoveredSignal && <div className="font-medium">Signal: {SIGNAL_LABELS[hoveredSignal.signal] ?? hoveredSignal.signal}</div>}
           </div>
         )}
       </div>
-      {!fillHeight && (
-      <p className="text-xs muted">
-        Last close {fmt(last.close)}
-        {last.rsi14 !== null && ` · RSI ${fmt(last.rsi14, 1)}${last.rsi14 >= 70 ? ' (overbought zone)' : last.rsi14 <= 30 ? ' (oversold zone)' : ''}`}
-        {last.sma20 !== null && last.sma50 !== null && ` · SMA20 is ${last.sma20 >= last.sma50 ? 'above' : 'below'} SMA50`}. Shaded band = Bollinger bands (20 days, 2 standard
-        deviations); RSI above 70 is stretched, below 30 is washed out.
-      </p>
-      )}
+      {!fillHeight && <p className="text-xs muted">{footerLine(last, layers, hasRsi, hasSma200, fib)}</p>}
     </div>
   );
+}
+
+// The line under the stock page chart: the last close, then one short note for each indicator that is on.
+function footerLine(last: TechnicalPoint, layers: TechnicalLayers, hasRsi: boolean, hasSma200: boolean, fib: ReturnType<typeof fibRetracement>): string {
+  const parts = [`Last close ${fmt(last.close)}.`];
+  if (layers.ma) {
+    if (!hasSma200) parts.push('The 200-day average needs 200 trading days of prices, and this stock has fewer so far.');
+    else if (last.sma50 !== null && last.sma200 !== null) {
+      parts.push(`The 50-day average is ${last.sma50 >= last.sma200 ? 'above' : 'below'} the 200-day, and the price is ${last.close >= last.sma200 ? 'above' : 'below'} the 200-day.`);
+    }
+  }
+  if (hasRsi && last.rsi14 !== null) {
+    parts.push(`RSI ${fmt(last.rsi14, 1)}${last.rsi14 >= 70 ? ' (overbought zone)' : last.rsi14 <= 30 ? ' (oversold zone)' : ''}: above 70 is stretched, below 30 is washed out.`);
+  }
+  if (fib) {
+    parts.push(`Fibonacci lines run from the ${fib.direction === 'up' ? 'low up to the high' : 'high down to the low'} in the days shown (${fmt(fib.low)} to ${fmt(fib.high)}).`);
+  }
+  if (layers.bands) parts.push('Shaded band = Bollinger bands (20 days, 2 standard deviations).');
+  if (!layers.ma && !hasRsi && !layers.volume && !fib && !layers.sma20 && !layers.bands) parts.push('Turn on an indicator above to add it to the chart.');
+  return parts.join(' ');
 }

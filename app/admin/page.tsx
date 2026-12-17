@@ -1,4 +1,5 @@
-// Admin page (/admin): run any job by hand, LLM budget used today, job health (last runs, stale jobs), Telegram setup and phone notifications.
+// Admin page (/admin): run any job by hand, LLM budget used today, job health (last runs, stale jobs), Telegram setup, phone notifications and Change password.
+import Link from 'next/link';
 import SubmitButton from '@/components/SubmitButton';
 import FlashMessage from '@/components/FlashMessage';
 import { getCurrentUser } from '@/lib/db/session';
@@ -259,6 +260,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           ))}
           {(stocks ?? []).length === 0 && <p className="text-sm muted">Add holdings or watchlist stocks first.</p>}
         </div>
+      </section>
+
+      <section className="card">
+        <h2 className="mb-1 font-semibold">Password</h2>
+        <p className="mb-3 text-xs muted">Change your sign-in password. Other phones and browsers are signed out when you do.</p>
+        <Link href="/login/reset" className="btn">
+          Change password
+        </Link>
       </section>
     </div>
   );

@@ -74,11 +74,41 @@ export function encryptPayload(payload: string, target: Pick<PushTarget, 'p256dh
   return { body: Buffer.concat([header, serverPublicKey, encrypted]), salt, serverPublicKey };
 }
 
-// The signed token that tells the push service which site sends this (valid for 12 hours, for that push service only).
-export function vapidAuthorization(endpoint: string, vapid: VapidKeys, nowSeconds = Math.floor(Date.now() / 1000)): string {
+// Values pasted into Vercel often carry spaces, quotes or a bare email. Clean them the way a person would read them.
+function cleanValue(value: string): string {
+  return value.trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+}
+
+export function cleanSubject(subject: string): string {
+  const value = cleanValue(subject);
+  if (/^[^\s@:]+@[^\s@]+\.[^\s@]+$/.test(value)) return `mailto:${value}`;
+  return value;
+}
+
+// Checks the keys and subject before anything is sent, so a wrong setting gets a plain reason instead of a 403.
+export function checkVapid(raw: VapidKeys): VapidKeys {
+  const vapid = { publicKey: cleanValue(raw.publicKey), privateKey: cleanValue(raw.privateKey), subject: cleanSubject(raw.subject) };
   const publicKey = fromBase64Url(vapid.publicKey);
   const privateKey = fromBase64Url(vapid.privateKey);
   if (publicKey.length !== 65 || privateKey.length !== 32) throw new Error('VAPID keys look wrong: make them with scripts/generate-vapid-keys.mjs');
+  const ecdh = createECDH('prime256v1');
+  try {
+    ecdh.setPrivateKey(privateKey);
+  } catch {
+    throw new Error('VAPID keys look wrong: make them with scripts/generate-vapid-keys.mjs');
+  }
+  if (!ecdh.getPublicKey().equals(publicKey)) throw new Error('VAPID keys are not a pair: the public and private key came from different runs');
+  if (!/^mailto:[^\s@]+@[^\s@]+$/.test(vapid.subject) && !/^https:\/\/[^\s]+$/.test(vapid.subject)) {
+    throw new Error('VAPID_SUBJECT must be mailto: and an email address, or an https: address');
+  }
+  return vapid;
+}
+
+// The signed token that tells the push service which site sends this (valid for 12 hours, for that push service only).
+export function vapidAuthorization(endpoint: string, rawVapid: VapidKeys, nowSeconds = Math.floor(Date.now() / 1000)): string {
+  const vapid = checkVapid(rawVapid);
+  const publicKey = fromBase64Url(vapid.publicKey);
+  const privateKey = fromBase64Url(vapid.privateKey);
   const key = createPrivateKey({
     key: {
       kty: 'EC',
@@ -99,8 +129,27 @@ export function vapidAuthorization(endpoint: string, vapid: VapidKeys, nowSecond
 // Push services answer 404 / 410 when the phone has left (app removed, notifications turned off): delete those.
 export const GONE_STATUSES = [404, 410];
 
-// Sends one message to one phone. Returns the push service's HTTP status (201 = accepted).
-export async function sendWebPush(target: PushTarget, payload: string, vapid: VapidKeys, options: PushOptions = {}): Promise<number> {
+export interface PushResponse {
+  status: number; // 201 = accepted
+  reason: string; // what the push service said when it refused, e.g. BadJwtToken (empty when accepted)
+}
+
+// Apple answers {"reason":"BadJwtToken"}; Google and Mozilla answer plain text or JSON with a message.
+export function refusalReason(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = JSON.parse(trimmed) as { reason?: unknown; message?: unknown; error?: unknown };
+    const value = parsed.reason ?? parsed.message ?? parsed.error;
+    if (typeof value === 'string') return value.slice(0, 200);
+  } catch {
+    // not JSON
+  }
+  return trimmed.replace(/\s+/g, ' ').slice(0, 200);
+}
+
+// Sends one message to one phone. Returns the push service's HTTP status and, when refused, its reason.
+export async function sendWebPush(target: PushTarget, payload: string, vapid: VapidKeys, options: PushOptions = {}): Promise<PushResponse> {
   const endpoint = new URL(target.endpoint);
   if (endpoint.protocol !== 'https:') throw new Error('Push endpoint must be https');
   const { body } = encryptPayload(payload, target);
@@ -116,5 +165,7 @@ export async function sendWebPush(target: PushTarget, payload: string, vapid: Va
     body: new Uint8Array(body),
     signal: AbortSignal.timeout(10_000),
   });
-  return response.status;
+  if (response.ok) return { status: response.status, reason: '' };
+  const text = await response.text().catch(() => '');
+  return { status: response.status, reason: refusalReason(text) };
 }

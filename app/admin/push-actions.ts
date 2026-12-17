@@ -73,5 +73,17 @@ export async function sendTestPush(endpoint: string): Promise<string> {
   const result = await sendPushTo(getServiceClient(), [data], testPush(), 'high');
   if (result.sent > 0) return 'Test sent. It should arrive in a few seconds.';
   if (result.removed > 0) return 'This phone stopped accepting notifications. Turn them on again.';
-  return 'The push service did not accept it. Check the VAPID keys in Vercel.';
+  return explainPushProblem(result.problem);
+}
+
+// Turns what went wrong into the one setting to fix.
+function explainPushProblem(problem: string | undefined): string {
+  if (!problem) return 'The push service did not accept it. Check the VAPID keys in Vercel.';
+  if (problem.includes('not a pair')) return 'The two VAPID keys in Vercel are not a pair. Make a new pair with scripts/generate-vapid-keys.mjs, set both, redeploy, then turn notifications off and on.';
+  if (problem.includes('VAPID_SUBJECT')) return 'VAPID_SUBJECT in Vercel must be mailto: followed by your email, like mailto:you@gmail.com. Fix it and redeploy.';
+  if (problem.includes('look wrong')) return 'A VAPID key in Vercel is not in the right format. Make a new pair with scripts/generate-vapid-keys.mjs, set both, redeploy, then turn notifications off and on.';
+  if (/BadJwtToken|InvalidSigner|VapidPkHashMismatch|unauthori[sz]ed|403/i.test(problem)) {
+    return `The push service refused the site's signature (${problem}). This phone was probably signed up with other keys: turn notifications off and on, then send a test again.`;
+  }
+  return `The push service did not accept it (${problem}).`;
 }

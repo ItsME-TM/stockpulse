@@ -1,9 +1,9 @@
 // Phone push: the encryption a phone can read back, the signed VAPID token, the short notification texts and who can get push.
 import { describe, expect, it } from 'vitest';
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
-import { encryptPayload, fromBase64Url, MAX_PAYLOAD_BYTES, vapidAuthorization } from '@/lib/push/webpush';
+import { checkVapid, cleanSubject, encryptPayload, fromBase64Url, MAX_PAYLOAD_BYTES, refusalReason, vapidAuthorization } from '@/lib/push/webpush';
 import { alertsPush, briefPush, digestPush, weeklyPush } from '@/lib/push/messages';
-import { pushSupportFor, urlBase64ToBytes } from '@/lib/push/client';
+import { pushSupportFor, sameKey, urlBase64ToBytes } from '@/lib/push/client';
 
 // Plays the phone: decrypts an aes128gcm body with the phone's private key and secret (RFC 8291).
 function decryptLikeAPhone(body: Buffer, phone: ReturnType<typeof createECDH>, authSecret: Buffer): string {
@@ -92,8 +92,46 @@ describe('VAPID token', () => {
     expect(ok).toBe(true);
   });
 
+  it('refuses keys that are not a pair', () => {
+    const a = newVapid();
+    const b = newVapid();
+    expect(() => vapidAuthorization('https://web.push.apple.com/x', { ...a, publicKey: b.publicKey })).toThrow(/not a pair/);
+  });
+
+  it('cleans pasted values and adds mailto: to a bare email', () => {
+    const vapid = newVapid();
+    const cleaned = checkVapid({ publicKey: ` "${vapid.publicKey}"\n`, privateKey: `'${vapid.privateKey}' `, subject: ' you@gmail.com ' });
+    expect(cleaned).toEqual({ publicKey: vapid.publicKey, privateKey: vapid.privateKey, subject: 'mailto:you@gmail.com' });
+    expect(cleanSubject('https://stockpulse.example')).toBe('https://stockpulse.example');
+    expect(cleanSubject('mailto:a@b.co')).toBe('mailto:a@b.co');
+  });
+
+  it('refuses a subject Apple would reject', () => {
+    const vapid = newVapid();
+    for (const subject of ['StockPulse', 'http://site.example', 'mailto:', 'mailto:not an email']) {
+      expect(() => checkVapid({ ...vapid, subject })).toThrow(/VAPID_SUBJECT/);
+    }
+  });
+
+  it('reads the reason a push service gives', () => {
+    expect(refusalReason('{"reason":"BadJwtToken"}')).toBe('BadJwtToken');
+    expect(refusalReason('{"message":"invalid JWT provided"}')).toBe('invalid JWT provided');
+    expect(refusalReason('  unauthorized \n request ')).toBe('unauthorized request');
+    expect(refusalReason('')).toBe('');
+  });
+
   it('explains wrong keys', () => {
     expect(() => vapidAuthorization('https://fcm.googleapis.com/x', { publicKey: 'short', privateKey: 'short', subject: 'mailto:a@b.c' })).toThrow(/VAPID keys look wrong/);
+  });
+});
+
+describe('phone key check', () => {
+  it('spots a phone signed up with another key', () => {
+    const key = urlBase64ToBytes(newVapid().publicKey);
+    expect(sameKey(key.slice().buffer, key)).toBe(true);
+    expect(sameKey(urlBase64ToBytes(newVapid().publicKey).buffer, key)).toBe(false);
+    expect(sameKey(null, key)).toBe(false);
+    expect(urlBase64ToBytes(` "${Buffer.from(key).toString('base64url')}" `)).toEqual(key);
   });
 });
 

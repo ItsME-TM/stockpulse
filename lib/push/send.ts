@@ -9,6 +9,7 @@ export interface PushResult {
   sent: number;
   removed: number;
   failed: number;
+  problem?: string; // the first reason a send failed, for the test button and job notes
 }
 
 const EMPTY: PushResult = { sent: 0, removed: 0, failed: 0 };
@@ -37,7 +38,7 @@ export async function sendPushTo(db: SupabaseClient, rows: SubscriptionRow[], me
   const payload = JSON.stringify(message);
   for (const row of rows) {
     try {
-      const status = await sendWebPush({ endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth_key }, payload, vapid, { urgency });
+      const { status, reason } = await sendWebPush({ endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth_key }, payload, vapid, { urgency });
       if (status >= 200 && status < 300) {
         result.sent += 1;
         await db.from('push_subscriptions').update({ last_sent_at: new Date().toISOString() }).eq('endpoint', row.endpoint);
@@ -45,12 +46,16 @@ export async function sendPushTo(db: SupabaseClient, rows: SubscriptionRow[], me
         await db.from('push_subscriptions').delete().eq('endpoint', row.endpoint);
         result.removed += 1;
       } else {
-        console.error('push rejected', status, new URL(row.endpoint).host);
+        const host = new URL(row.endpoint).host;
+        console.error('push rejected', status, host, reason);
         result.failed += 1;
+        result.problem ??= `${host} answered ${status}${reason ? ` ${reason}` : ''}`;
       }
     } catch (error) {
-      console.error('push failed', error);
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('push failed', message);
       result.failed += 1;
+      result.problem ??= message;
     }
   }
   return result;

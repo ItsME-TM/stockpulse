@@ -1,5 +1,5 @@
-// Job (every 15 min while the market is open): live prices from CSE, Telegram alert when a stop, target, trailing stop or big move
-// triggers, plus today's important CSE disclosures (your stocks, take-overs, investors you follow).
+// Job (every 15 min while the market is open): live prices from CSE, Telegram alert (and a phone push) when a stop, target,
+// trailing stop or big move triggers, plus today's important CSE disclosures (your stocks, take-overs, investors you follow).
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
@@ -14,6 +14,8 @@ import { disclosureAlerts } from '@/lib/alerts/disclosures';
 import { NamedStock } from '@/lib/activity/disclosures';
 import { getTrackedStockIds } from '@/lib/db/tracked';
 import { loadWhaleHoldings, loadWhales } from '@/lib/whales/load';
+import { pushConfigured, pushNote, pushToOwner } from '@/lib/push/send';
+import { alertsPush } from '@/lib/push/messages';
 
 export const maxDuration = 60;
 
@@ -95,7 +97,8 @@ const handler = createJobRoute(
   async (request) => {
     const force = request.nextUrl.searchParams.get('force') === '1';
     if (!force && !isTradingTime(minutesOfDaySLT())) return { processed: 0, note: 'outside trading hours' };
-    if (!telegramConfigured()) return { processed: 0, note: 'Telegram not configured' };
+    const sendsTelegram = telegramConfigured();
+    if (!sendsTelegram && !pushConfigured()) return { processed: 0, note: 'Telegram and phone push not configured' };
 
     const db = getServiceClient();
     const owner = await resolveOwner(db);
@@ -113,12 +116,16 @@ const handler = createJobRoute(
     const fresh = [...findIntradayAlerts({ ...plans, live }), ...disclosures].filter((alert) => !alreadySent.has(alert.key));
     if (fresh.length === 0) return { processed: 0, note: `${live.size} live prices and ${disclosures.length} disclosure(s) checked; nothing new` };
 
-    await sendTelegramMessages([alertMessage(fresh)]);
+    if (sendsTelegram) await sendTelegramMessages([alertMessage(fresh)]);
+    // Best effort: a push problem never stops the Telegram alert or marking it sent.
+    const push = await pushToOwner(owner, 'alerts', alertsPush(fresh));
+    // Push only, and no phone took it: keep the alerts unsent so they go out once a phone is signed up.
+    if (!sendsTelegram && push.sent === 0) return { processed: 0, note: `${fresh.length} alert(s) found, but no phone took the push${pushNote(push)}` };
     const { error } = await db.from('alerts_sent').upsert(fresh.map((alert) => ({ alert_key: alert.key, sent_on: today, message: alert.message })));
     throwIfWriteFailed(error, 'Saving sent alerts');
     await db.from('alerts_sent').delete().lt('sent_on', addDays(today, -KEEP_SENT_DAYS));
     const disclosureCount = fresh.filter((alert) => alert.key.startsWith('disclosure:')).length;
-    return { processed: fresh.length, note: `${fresh.length} alert(s) sent, ${disclosureCount} of them disclosures` };
+    return { processed: fresh.length, note: `${fresh.length} alert(s) sent, ${disclosureCount} of them disclosures${pushNote(push)}` };
   },
   { tradingDayOnly: true },
 );

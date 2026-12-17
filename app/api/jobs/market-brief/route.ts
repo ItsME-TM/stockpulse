@@ -12,6 +12,9 @@ import { eventLabel } from '@/lib/macro/factors';
 import { postCloseStartIso } from '@/lib/jobs/catch-up';
 import { lateBriefMessage } from '@/lib/notify/digest';
 import { sendTelegram, telegramConfigured } from '@/lib/notify/telegram';
+import { resolveOwner } from '@/lib/db/owner';
+import { pushNote, pushToOwner } from '@/lib/push/send';
+import { briefPush } from '@/lib/push/messages';
 
 // Longer than the other jobs: the brief is one answer that has to arrive, and free models can take a minute when busy.
 // Vercel allows up to 300 s even on the free plan; that leaves room for a slow model and a backup.
@@ -70,7 +73,7 @@ async function hasPostCloseBrief(today: string): Promise<boolean> {
 }
 
 // The brief is already saved, so a Telegram problem only goes in the note instead of failing the job.
-async function sendLateBrief(today: string, brief: { headline: string; summary: string; mood: string }): Promise<string> {
+async function sendLateBriefToTelegram(today: string, brief: { headline: string; summary: string; mood: string }): Promise<string> {
   if (!telegramConfigured()) return 'Telegram not configured; brief not sent';
   try {
     await sendTelegram(lateBriefMessage(today, brief));
@@ -78,6 +81,14 @@ async function sendLateBrief(today: string, brief: { headline: string; summary: 
   } catch (error) {
     return `brief saved but not sent to Telegram: ${error instanceof Error ? error.message : 'unknown'}`.slice(0, 200);
   }
+}
+
+// Telegram gets the whole brief; the phone gets the headline (the brief is also on the Dashboard). Never throws.
+async function sendLateBrief(today: string, brief: { headline: string; summary: string; mood: string }): Promise<string> {
+  const telegram = await sendLateBriefToTelegram(today, brief);
+  const owner = await resolveOwner(getServiceClient()).catch(() => null);
+  const push = await pushToOwner(owner, 'digests', briefPush(brief));
+  return `${telegram}${pushNote(push)}`;
 }
 
 // ?mode=pre : "what to expect today" before the open. Default: post-close brief.

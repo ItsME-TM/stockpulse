@@ -69,11 +69,41 @@ interface Reply {
   model: string; // the model that actually answered (openrouter/free picks one for us)
 }
 
-async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadline, limitMs?: number, cancel?: AbortSignal): Promise<Reply> {
-  const timeoutMs = callTimeoutMs(deadline, limitMs);
-  if (timeoutMs < MIN_USEFUL_CALL_MS) throw new OutOfTimeError(); // checked before using the budget
-  if (!(await consumeBudget())) throw new BudgetExhaustedError();
+// One abort signal for a call: fires after `timeoutMs` or when `cancel` fires. A plain timer (cleared by the caller)
+// rather than AbortSignal.timeout + AbortSignal.any, so the time limit covers reading the reply too and never
+// depends on how the runtime keeps those signals alive.
+export function callSignal(timeoutMs: number, cancel?: AbortSignal): { signal: AbortSignal; done: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(Object.assign(new Error('timed out'), { name: 'TimeoutError' })), Math.max(0, timeoutMs));
+  const onCancel = () => controller.abort(cancel?.reason);
+  if (cancel?.aborted) onCancel();
+  else cancel?.addEventListener('abort', onCancel, { once: true });
+  return {
+    signal: controller.signal,
+    done: () => {
+      clearTimeout(timer);
+      cancel?.removeEventListener('abort', onCancel);
+    },
+  };
+}
 
+async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadline, limitMs?: number, cancel?: AbortSignal): Promise<Reply> {
+  if (cancel?.aborted) throw new OutOfTimeError();
+  if (callTimeoutMs(deadline, limitMs) < MIN_USEFUL_CALL_MS) throw new OutOfTimeError(); // checked before using the budget
+  if (!(await consumeBudget())) throw new BudgetExhaustedError();
+  // Measured again after the budget check (a database call), so a slow check can't push the call past the deadline.
+  const timeoutMs = callTimeoutMs(deadline, limitMs);
+  if (timeoutMs < MIN_USEFUL_CALL_MS) throw new OutOfTimeError();
+
+  const call = callSignal(timeoutMs, cancel);
+  try {
+    return await sendAndRead(model, messages, call.signal, timeoutMs, deadline);
+  } finally {
+    call.done();
+  }
+}
+
+async function sendAndRead(model: string, messages: ChatMessage[], signal: AbortSignal, timeoutMs: number, deadline?: Deadline): Promise<Reply> {
   let response: Response;
   try {
     response = await fetch(OPENROUTER_URL, {
@@ -83,7 +113,7 @@ async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadl
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ model, messages, temperature: 0.2, response_format: { type: 'json_object' } }),
-      signal: cancel ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancel]) : AbortSignal.timeout(timeoutMs),
+      signal,
     });
   } catch (error) {
     throw new Error(fetchErrorMessage(model, error, timeoutMs));
@@ -99,7 +129,12 @@ async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadl
   if (GONE_STATUSES.includes(response.status) && model !== FREE_ROUTER) goneModels.add(model);
   if (!response.ok) throw new Error(`${model} -> ${response.status} ${(await response.text()).slice(0, 200)}`);
 
-  const json = (await response.json()) as { model?: string; choices?: { message?: { content?: string } }[] };
+  let json: { model?: string; choices?: { message?: { content?: string } }[] };
+  try {
+    json = (await response.json()) as typeof json;
+  } catch (error) {
+    throw new Error(fetchErrorMessage(model, error, timeoutMs)); // cut off while the reply was still arriving
+  }
   const content = json.choices?.[0]?.message?.content;
   if (!content) throw new Error(`${model} returned no content`);
   return { content, model: answeringModel(model, json.model) };
@@ -162,8 +197,10 @@ export async function askJsonRace<T>(
   userPrompt: string,
   schema: JsonSchema<T>,
   deadline: Deadline,
-  options: { parallel?: number; callLimitMs?: number; choice?: ModelChoice } = {},
+  // signal: cancels every call of this race at once (e.g. the job's hard stop); the race then throws OutOfTimeError.
+  options: { parallel?: number; callLimitMs?: number; choice?: ModelChoice; signal?: AbortSignal } = {},
 ): Promise<LlmResult<T>> {
+  if (options.signal?.aborted) throw new OutOfTimeError();
   const parallel = options.parallel ?? 3;
   const callLimitMs = options.callLimitMs ?? LLM_CALL_TIMEOUT_MS;
   const messages: ChatMessage[] = [
@@ -174,6 +211,8 @@ export async function askJsonRace<T>(
   const racers = models.slice(0, parallel);
   const errors: string[] = [];
   const cancel = new AbortController();
+  const stopRace = () => cancel.abort();
+  options.signal?.addEventListener('abort', stopRace, { once: true });
 
   let budgetHit = false;
   const attempt = async (model: string): Promise<LlmResult<T>> => {
@@ -189,23 +228,29 @@ export async function askJsonRace<T>(
     return { data: parsed.value, model: reply.model };
   };
 
-  const winner = await firstSuccess(racers.map((model) => attempt(model)), errors);
-  if (winner) {
-    cancel.abort(); // the other models' answers are no longer needed
-    return winner;
-  }
-  if (budgetHit) throw new BudgetExhaustedError();
-
-  for (const model of models.slice(parallel)) {
-    try {
-      return await attempt(model);
-    } catch (error) {
-      if (error instanceof BudgetExhaustedError || error instanceof OutOfTimeError) throw error;
-      errors.push(error instanceof Error ? error.message : String(error));
+  try {
+    const winner = await firstSuccess(racers.map((model) => attempt(model)), errors);
+    if (winner) {
+      cancel.abort(); // the other models' answers are no longer needed
+      return winner;
     }
+    if (budgetHit) throw new BudgetExhaustedError();
+    if (options.signal?.aborted) throw new OutOfTimeError();
+
+    for (const model of models.slice(parallel)) {
+      try {
+        return await attempt(model);
+      } catch (error) {
+        if (error instanceof BudgetExhaustedError || error instanceof OutOfTimeError) throw error;
+        if (options.signal?.aborted) throw new OutOfTimeError();
+        errors.push(error instanceof Error ? error.message : String(error));
+      }
+    }
+    if (!deadline.hasTimeFor(MIN_USEFUL_CALL_MS + WRITE_RESERVE_MS)) throw new OutOfTimeError();
+    throw new Error(`all models failed: ${errors.join(' | ')}`);
+  } finally {
+    options.signal?.removeEventListener('abort', stopRace);
   }
-  if (!deadline.hasTimeFor(MIN_USEFUL_CALL_MS + WRITE_RESERVE_MS)) throw new OutOfTimeError();
-  throw new Error(`all models failed: ${errors.join(' | ')}`);
 }
 
 // Resolves with the first promise that succeeds, or null when all fail (their messages go into `errors`).

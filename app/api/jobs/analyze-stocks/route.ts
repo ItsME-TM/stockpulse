@@ -7,7 +7,8 @@ import { todaySLT } from '@/lib/dates';
 import { dailyBudget } from '@/lib/llm/budget';
 import { BudgetExhaustedError, askJsonRace } from '@/lib/llm/openrouter';
 import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
-import { AI_JOB_TIME_MS, paceRace, RACE_CALL_LIMIT_MS, RACE_MODELS } from '@/lib/jobs/ai-pace';
+import { RACE_CALL_LIMIT_MS, RACE_MODELS } from '@/lib/jobs/ai-pace';
+import { finishWithin, RaceGate, runPool } from '@/lib/jobs/ai-pool';
 import { ANALYST_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { StockAnalysisOutput, stockAnalysisBatchSchema } from '@/lib/llm/schemas';
 import { confidence, finalScore, holdBandPct, MAX_SCALED_ADJUSTMENT, quantScore, signalFromScore } from '@/lib/scoring/scores';
@@ -24,10 +25,18 @@ export const maxDuration = 300; // the most Vercel's free plan allows; at 60 s, 
 const BIG_BUDGET_THRESHOLD = 500; // after the $10 top-up: one stock per call for better quality
 const STOCKS_PER_CALL_SMALL_BUDGET = 4;
 const MAX_BATCHES_PER_RUN = 40; // with 300 s a run can cover every tracked stock
-// Two batches (stocks) at once, each asking 3 models (askJsonRace): 6 requests per wave. Waves start at least
-// 18 s apart, so requests stay under the free tier's ~20 a minute. One at a time took ~1 minute a stock (2026-12-16).
-const PARALLEL_CALLS = 2;
-const MIN_TIME_FOR_BATCH_MS = 20_000;
+// Up to 4 stocks in progress at once, each asking 3 models (askJsonRace). A lane takes the next stock as soon as its
+// last one is saved, so one slow model no longer holds up the others (2 at once in waves did ~2 stocks a minute on
+// 2026-12-17). Race starts stay at least 9 s apart across lanes (RaceGate), so requests stay under ~20 a minute.
+const ANALYSIS_LANES = 4;
+// Time plan inside Vercel's 300 s (a run on 2026-12-17 was stopped at 300 s with only ~15 s of slack):
+// - work window 255 s from the start of the job; AI calls are cut at the end of it (less ~6 s to save results)
+// - no new stock is sent to the AI with less than 45 s left (free models take 10-40 s; a later start is usually wasted)
+// - at 270 s the job returns whatever is saved, whatever is still waiting (the next run continues)
+const ANALYSIS_WORK_MS = 255_000;
+const MIN_TIME_FOR_RACE_MS = 45_000;
+const ANALYSIS_HARD_STOP_MS = 270_000;
+const HARD_STOP_NOTE = "stopped early to stay inside the server's time limit; the next run continues";
 const ATR_BAND_MULTIPLIER = 2;
 
 function round2(value: number): number {
@@ -107,13 +116,14 @@ interface BatchOutcome {
 }
 
 // One LLM call for a batch of stocks. Never throws: a failure becomes quant-only rows (or a retry next run when out of time).
-async function analyseBatch(inputsList: StockInputs[], deadline: Deadline, calibration: Calibration): Promise<BatchOutcome> {
+async function analyseBatch(inputsList: StockInputs[], deadline: Deadline, calibration: Calibration, signal: AbortSignal): Promise<BatchOutcome> {
   try {
     // Models whose nudges helped in past results are tried first; ones that clearly hurt are skipped when others are free.
     const reply = await askJsonRace(ANALYST_SYSTEM, JSON.stringify({ stocks: inputsList.map((inputs) => inputs.prompt) }), stockAnalysisBatchSchema, deadline, {
       parallel: RACE_MODELS,
       callLimitMs: RACE_CALL_LIMIT_MS,
       choice: { prefer: calibration.nudge.preferredModels, avoid: calibration.nudge.avoidModels },
+      signal,
     });
     return { results: new Map(reply.data.results.map((result) => [result.symbol, result])), model: reply.model, called: true, outOfTime: false, budgetStopped: false };
   } catch (error) {
@@ -132,7 +142,9 @@ const handler = createJobRoute(
   'analyze-stocks',
   async (request) => {
     const finalPass = request.nextUrl.searchParams.get('final') === '1';
-    const deadline = new Deadline(AI_JOB_TIME_MS);
+    const startedAt = Date.now();
+    const deadline = new Deadline(ANALYSIS_WORK_MS);
+    const stopAll = new AbortController(); // cancels the AI calls still waiting at the hard stop
     const db = getServiceClient();
     const today = todaySLT();
     const tracked = await getTrackedStocks();
@@ -159,7 +171,7 @@ const handler = createJobRoute(
     let note: string | undefined;
     let budgetStopped = false;
     let outOfTime = false;
-    let lastRaceStartedAt: number | null = null;
+    let hardStopped = false;
 
     const batches: (typeof pending)[] = [];
     for (let batchIndex = 0; batchIndex < MAX_BATCHES_PER_RUN; batchIndex++) {
@@ -168,51 +180,54 @@ const handler = createJobRoute(
       batches.push(batchStocks);
     }
 
-    // Free models take 10-40 s each; racing 3 models per batch keeps one stuck model from holding up the run.
-    for (let waveStart = 0; waveStart < batches.length && !budgetStopped && !outOfTime; waveStart += PARALLEL_CALLS) {
-      if (!deadline.hasTimeFor(MIN_TIME_FOR_BATCH_MS)) {
-        note = 'time limit reached; the next run continues';
-        break;
-      }
-      const wave = batches.slice(waveStart, waveStart + PARALLEL_CALLS);
-      const waveInputs = await Promise.all(
-        wave.map(async (batchStocks) => {
-          const built = await Promise.all(
-            batchStocks.map((stock) => buildStockInputs(stock, marketMood, aspiReturn20d, macroEvents, facts.byStock.get(stock.id) ?? null, facts.flows)),
-          );
-          return built.filter((inputs) => inputs.hasPrices);
-        }),
-      );
-      lastRaceStartedAt = await paceRace(lastRaceStartedAt, deadline, MIN_TIME_FOR_BATCH_MS, PARALLEL_CALLS);
-      const outcomes = await Promise.all(waveInputs.map((inputsList) => (inputsList.length === 0 ? null : analyseBatch(inputsList, deadline, calibration))));
+    const gate = new RaceGate(deadline, MIN_TIME_FOR_RACE_MS);
+    const shouldStop = () => budgetStopped || outOfTime || hardStopped;
 
-      for (let index = 0; index < wave.length; index++) {
-        const inputsList = waveInputs[index];
-        const outcome = outcomes[index];
-        if (!outcome || inputsList.length === 0) continue;
-        if (outcome.called) llmCalls += 1;
-        if (outcome.outOfTime) {
-          outOfTime = true;
-          note = outcome.note;
-          // Main run: no quant-only rows for these stocks; they get a real LLM try in the catch-up pass.
-          // Catch-up pass: this was the last try today, so save quant-only rows rather than leave them blank.
-          if (!finalPass) continue;
-        }
-        if (outcome.budgetStopped) budgetStopped = true;
-        if (outcome.note) note = outcome.note;
-        for (const inputs of inputsList) {
-          const llmResult = outcome.results.get(inputs.symbol) ?? null;
-          if (!llmResult && hasQuantOnly.has(inputs.stockId)) continue; // nothing new to save
-          const row = buildRow(inputs, today, llmResult, llmResult ? outcome.model : QUANT_ONLY_MODEL, calibration);
-          const { error } = await db.from('stock_analysis').upsert(row, { onConflict: 'stock_id,analysis_date' });
-          if (!error) {
-            processed += 1;
-            if (!llmResult) hasQuantOnly.add(inputs.stockId);
-            else doneWithLlm.add(inputs.stockId);
-          }
+    // One stock (or batch): build its inputs, wait for its race slot, ask the models, save the row straight away.
+    const analyseAndSave = async (batchStocks: (typeof pending)[number][]) => {
+      const built = await Promise.all(
+        batchStocks.map((stock) => buildStockInputs(stock, marketMood, aspiReturn20d, macroEvents, facts.byStock.get(stock.id) ?? null, facts.flows)),
+      );
+      const inputsList = built.filter((inputs) => inputs.hasPrices);
+      if (inputsList.length === 0 || shouldStop()) return;
+      if (!(await gate.next())) {
+        outOfTime = true; // too little time for another race: the next run continues
+        note ??= 'time limit reached; the next run continues';
+        return;
+      }
+      if (shouldStop()) return;
+
+      const outcome = await analyseBatch(inputsList, deadline, calibration, stopAll.signal);
+      if (hardStopped) return; // the job has already returned
+      if (outcome.called) llmCalls += 1;
+      if (outcome.outOfTime) {
+        outOfTime = true;
+        note = outcome.note;
+        // Main run: no quant-only rows for these stocks; they get a real LLM try in the catch-up pass.
+        // Catch-up pass: this was the last try today, so save quant-only rows rather than leave them blank.
+        if (!finalPass) return;
+      }
+      if (outcome.budgetStopped) budgetStopped = true;
+      if (outcome.note) note = outcome.note;
+      for (const inputs of inputsList) {
+        const llmResult = outcome.results.get(inputs.symbol) ?? null;
+        if (!llmResult && hasQuantOnly.has(inputs.stockId)) continue; // nothing new to save
+        const row = buildRow(inputs, today, llmResult, llmResult ? outcome.model : QUANT_ONLY_MODEL, calibration);
+        const { error } = await db.from('stock_analysis').upsert(row, { onConflict: 'stock_id,analysis_date' });
+        if (!error) {
+          processed += 1;
+          if (!llmResult) hasQuantOnly.add(inputs.stockId);
+          else doneWithLlm.add(inputs.stockId);
         }
       }
-    }
+    };
+
+    const hardStopInMs = ANALYSIS_HARD_STOP_MS - (Date.now() - startedAt);
+    await finishWithin(runPool(batches, ANALYSIS_LANES, analyseAndSave, shouldStop), hardStopInMs, () => {
+      hardStopped = true;
+      stopAll.abort();
+      note = HARD_STOP_NOTE;
+    });
 
     if (processed > 0) clearCache(ANALYSIS_TAG);
     const remaining = tracked.filter((stock) => !doneWithLlm.has(stock.id)).length;

@@ -300,7 +300,7 @@ GitHub Actions (schedule)  ──►  Vercel job routes (/api/jobs/*)  ──►
 | PDF reading | `unpdf` (quarterly reports) |
 | Hosting | Vercel (free plan) |
 | Scheduler | GitHub Actions |
-| Notifications | Telegram bot (digests + commands) |
+| Notifications | Telegram bot (digests + commands), phone push (Web Push, no extra service) |
 | Tests | Vitest |
 
 ---
@@ -317,7 +317,8 @@ You need free accounts on **Supabase**, **OpenRouter**, **Vercel**, **GitHub** a
    `0005_stock_ratios.sql` → `0006_performance.sql` → `0007_rules_events_flows.sql` → `0008_director_dealings.sql` →
    `0009_results_alerts.sql` → `0010_intraday_alerts.sql` → `0011_target_weights.sql` → `0012_wealth_goal.sql` →
    `0013_cost_basis.sql` → `0014_ideas_wealth.sql` → `0015_whales.sql` → `0016_quality_actions_backtest.sql` →
-   `0017_speed_health_rules.sql` → `0018_connections.sql` → `0019_signal_accuracy.sql` → `0020_signal_thresholds.sql`.
+   `0017_speed_health_rules.sql` → `0018_connections.sql` → `0019_signal_accuracy.sql` → `0020_signal_thresholds.sql` →
+   `0021_push_subscriptions.sql`.
 3. Go to **Authentication → Users → Add user**, enter your email and a password, tick **Auto confirm**.
    This is a single-user app: this is your only login.
 4. Go to **Project Settings → API** and copy the **URL**, the **anon** key and the **service_role** key.
@@ -388,6 +389,9 @@ Put these in `.env.local` (local) and in Vercel (production). Never commit them;
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token (optional: without it, no messages and no bot) |
 | `TELEGRAM_CHAT_ID` | Your Telegram chat ID (the only chat the bot answers) |
 | `TELEGRAM_USER_ID` | Optional. Your Supabase user id, for the bot and the digest's personal parts. Only needed with more than one user |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Optional, phone push. Make all three with `node scripts/generate-vapid-keys.mjs` |
+| `VAPID_PRIVATE_KEY` | Optional, phone push. Secret, server-only |
+| `VAPID_SUBJECT` | Optional, phone push. Your contact for the push services, e.g. `mailto:you@example.com` |
 
 **How models are picked.** OpenRouter adds and removes free models all the time, so the app doesn't depend on fixed names:
 
@@ -565,6 +569,22 @@ It opens full screen like an app, with its own icon. Notes:
 
 On Android: Chrome menu → **Install app** / **Add to Home screen**.
 
+### Phone notifications
+
+Push notifications reach your phone alongside Telegram:
+
+- **Live alerts** during trading: stops, targets, your price rules, trailing stops, big moves and important CSE disclosures (one push per check, tap opens Portfolio).
+- **Digest ready**: after the morning and evening digest and the Saturday weekly report go to Telegram, and when a late market brief arrives.
+
+Setup, once:
+
+1. Run `node scripts/generate-vapid-keys.mjs` and put the three lines in Vercel (Production), then redeploy.
+2. Run `supabase/migrations/0021_push_subscriptions.sql` in the Supabase SQL Editor.
+3. On iPhone, open StockPulse **from its Home Screen icon** (iPhone only allows push for installed web apps), go to
+   **Admin → Phone notifications**, tap **Turn on** and allow notifications. Tap **Send a test** to check.
+
+Each phone is switched on by itself and can pick alerts, digests or both. Without the keys or the migration the app works as before.
+
 ---
 
 ## How signals are calculated
@@ -731,6 +751,7 @@ rules, settings) are visible only to you.
 | `share_action_applied` | Which of those you applied to your holding (so none is applied twice) | 0016 |
 | `company_directors` | Each company's board from its CSE profile (name, role, matching key: initials + surname) for Connections | 0018 |
 | `alerts_sent` | Live alerts already sent today (so each goes out once); jobs only | 0010 |
+| `push_subscriptions` | Phones with notifications on: push address and keys, and whether each gets alerts and / or digests (private to you) | 0021 |
 
 ---
 
@@ -773,7 +794,7 @@ lib/
   notify/                  Telegram digest, Saturday weekly report, plain-language explanations
   llm/ jobs/ db/           OpenRouter client and prompts, job runner and deadline, Supabase clients and queries
   portfolio/ dates.ts      CSV parser, symbol lookup, Sri Lanka time helpers
-supabase/migrations/       Database schema (0001-0020)
+supabase/migrations/       Database schema (0001-0021)
 scripts/call-job.sh        Calls a job until remaining = 0 (used by GitHub Actions)
 .github/workflows/         Scheduler
 tests/                     Unit tests

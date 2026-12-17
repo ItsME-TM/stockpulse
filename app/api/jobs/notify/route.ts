@@ -1,4 +1,4 @@
-// Job: sends the morning / evening Telegram digest and the Saturday weekly report.
+// Job: sends the morning / evening Telegram digest and the Saturday weekly report, then a short "it's ready" push to your phone.
 import { createJobRoute } from '@/lib/jobs/runner';
 import { getServiceClient } from '@/lib/db/server';
 import { addDays, minutesOfDaySLT, todaySLT } from '@/lib/dates';
@@ -32,6 +32,8 @@ import { connectedEventLines, StockEvent } from '@/lib/connections/connections';
 import { loadScreenerRows } from '@/lib/risk/load';
 import { loadWhaleFootprints } from '@/lib/whales/footprints-load';
 import { footprintLine } from '@/lib/whales/footprints';
+import { pushNote, pushToOwner } from '@/lib/push/send';
+import { digestPush, weeklyPush } from '@/lib/push/messages';
 
 const ANALYSIS_LOOKBACK_DAYS = 10;
 const MORNING_LOOKBACK_DAYS = 4; // Monday morning still shows Friday's scan
@@ -244,7 +246,8 @@ async function runWeekly(today: string) {
   const messages = packMessages(buildWeeklyBlocks(await loadWeeklyInput(db, owner, today)));
   if (!telegramConfigured()) return { processed: 0, note: 'Telegram not configured; weekly report not sent' };
   await sendTelegramMessages(messages);
-  return { processed: messages.length, note: `weekly report: ${messages.length} message(s)` };
+  const push = await pushToOwner(owner, 'digests', weeklyPush());
+  return { processed: messages.length, note: `weekly report: ${messages.length} message(s)${pushNote(push)}` };
 }
 
 // GitHub can start the morning run hours late; after noon the evening digest is the useful one.
@@ -316,8 +319,10 @@ const handler = createJobRoute('notify', async (request) => {
   // Only after a successful send, so a failed send repeats the results next time.
   await markResultsSent(db, newResults.map((row) => row.reportId));
   await markMovesAlerted(whaleDigest.newestCreatedAt);
+  // The push only says the digest is in Telegram, so it goes after a successful Telegram send. Never fails the job.
+  const push = await pushToOwner(await resolveOwner(db).catch(() => null), 'digests', digestPush(isMorning ? 'morning' : 'evening', brief?.headline));
   const resultsNote = newResults.length > 0 ? `; ${newResults.length} new result(s)` : '';
-  return { processed: messages.length, note: `${messages.length} message(s)${resultsNote}` };
+  return { processed: messages.length, note: `${messages.length} message(s)${resultsNote}${pushNote(push)}` };
 });
 
 export { handler as GET, handler as POST };

@@ -1,4 +1,4 @@
-// Admin page (/admin): run any job by hand, LLM budget used today, job health (last runs, stale jobs) and Telegram setup.
+// Admin page (/admin): run any job by hand, LLM budget used today, job health (last runs, stale jobs), Telegram setup and phone notifications.
 import SubmitButton from '@/components/SubmitButton';
 import FlashMessage from '@/components/FlashMessage';
 import { getCurrentUser } from '@/lib/db/session';
@@ -8,6 +8,7 @@ import { todaySLT } from '@/lib/dates';
 import { addMacroEvent, connectTelegram, deleteMacroEvent, runJobNow, saveAliases } from './actions';
 import { eventLabel, MACRO_FACTORS } from '@/lib/macro/factors';
 import { loadHealth } from '@/lib/health/load';
+import PushSettings from '@/components/PushSettings';
 
 // The Run buttons wait for the job, and the AI jobs (brief, summaries, analysis) may take up to 300 s.
 export const maxDuration = 300;
@@ -112,6 +113,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </ul>
         <p className="text-xs muted">The evening Telegram digest includes any problem found here; /health asks the bot at any time.</p>
       </section>
+
+      <PushSettings />
 
       <section className="card">
         <h2 className="mb-1 font-semibold">LLM usage today</h2>

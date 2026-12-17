@@ -78,7 +78,10 @@ function HoldingsTable({ whale }: { whale: WhaleWithHoldings }) {
             <th className="table-cell">Stock</th>
             <th className="table-cell text-right">% of company</th>
             <th className="table-cell text-right">Shares</th>
-            <th className="table-cell text-right">Change vs list before</th>
+            <th className="table-cell text-right">
+              <span className="sm:hidden">Change</span>
+              <span className="hidden sm:inline">Change vs list before</span>
+            </th>
             <th className="table-cell text-right">Value now</th>
             <th className="table-cell">List date</th>
           </tr>
@@ -179,12 +182,21 @@ function EvidenceCard({ studies }: { studies: StudyRow[] }) {
 function FeedList({ items }: { items: FeedItem[] }) {
   if (items.length === 0) return <p className="text-sm muted">No moves on file yet for the investors you follow.</p>;
   return (
-    <ul className="space-y-2">
+    // Phone: date and label on one line, the sentence full width under them. From sm up: one row, as before
+    // (sm:contents drops the wrapper so date, label and sentence sit side by side).
+    <ul className="space-y-3 sm:space-y-2">
       {items.map((item, index) => (
-        <li key={`${item.kind}-${item.stockId}-${item.date}-${index}`} className="flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
-          <span className="w-24 shrink-0 muted">{item.date}</span>
-          <span className={`rounded-full px-2 py-0.5 text-xs ${item.move ? MOVE_TONES[item.move] : 'tone-neutral'}`}>{FEED_LABELS[item.kind]}</span>
-          <span className="min-w-0 flex-1">
+        <li
+          key={`${item.kind}-${item.stockId}-${item.date}-${index}`}
+          className="flex flex-col gap-1 text-sm sm:flex-row sm:items-start sm:gap-x-3"
+        >
+          <span className="flex items-center gap-2 sm:contents">
+            <span className="shrink-0 muted sm:w-24">{item.date}</span>
+            <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${item.move ? MOVE_TONES[item.move] : 'tone-neutral'}`}>
+              {FEED_LABELS[item.kind]}
+            </span>
+          </span>
+          <span className="min-w-0 break-words sm:flex-1">
             <span className="font-medium">{item.whaleName}</span>
             {' · '}
             <Link href={stockHref(item.symbol)} className="underline">

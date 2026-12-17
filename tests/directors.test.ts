@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dealingSide, directorDealingFromReply, isDirectorDealingCategory } from '@/lib/sources/cse';
-import { dealingSentence, DirectorDealingRow, isMeaningful, summariseByStock, summarySentence, totalsFromTrades } from '@/lib/directors/dealings';
+import { dealingAction, dealingSentence, DirectorDealingRow, meaningfulField, isMeaningful, summariseByStock, summarySentence, totalsFromTrades } from '@/lib/directors/dealings';
 import { buildDigestBlocks } from '@/lib/notify/digest';
 import { formatDirectorDealings } from '@/lib/telegram/format';
 import { COMMANDS } from '@/lib/telegram/commands';
@@ -111,6 +111,22 @@ describe('director dealing summaries', () => {
       'RFL: Mr. Kim Leng Yeoh (Managing Director / Majority Shareholder) bought 61,629 shares for about Rs 1.5 mn (2026-11-25)',
     );
     expect(dealingSentence(sale)).toContain('through Directors of Stassen Exports (Pvt) Ltd sold 19,700 shares');
+  });
+
+  it('leaves out filler that points to an attachment', () => {
+    const filler = { ...purchase, directorNames: 'Ms. A K Moonesinghe', directorRole: 'Please refer the attachment', boughtShares: 1560000, boughtValue: 14_800_000 };
+    expect(dealingSentence(filler)).toBe('RFL: Ms. A K Moonesinghe bought 1,560,000 shares for about Rs 14.8 mn (2026-11-25)');
+    expect(meaningfulField('Please refer the attachment')).toBeNull();
+    expect(meaningfulField('Refer annexure')).toBeNull();
+    expect(meaningfulField('N/A')).toBeNull();
+    expect(meaningfulField(' - ')).toBeNull();
+    expect(meaningfulField('Managing Director')).toBe('Managing Director');
+    expect(meaningfulField('Director (refers to the Chairman)')).toBe('Director (refers to the Chairman)');
+  });
+
+  it('writes the action alone for lists that show stock and date beside it', () => {
+    expect(dealingAction(purchase)).toBe('Mr. Kim Leng Yeoh (Managing Director / Majority Shareholder) bought 61,629 shares for about Rs 1.5 mn');
+    expect(dealingAction(sale)).not.toMatch(/MADU:|\(20\d\d-/);
   });
 
   it('nets each stock and calls the lean', () => {

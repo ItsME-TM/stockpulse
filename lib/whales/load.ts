@@ -4,7 +4,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { addDays, todaySLT } from '@/lib/dates';
 import { getLastCloses } from '@/lib/db/queries';
 import { loadDealings } from '@/lib/directors/load';
-import { dealingSentence } from '@/lib/directors/dealings';
+import { dealingAction } from '@/lib/directors/dealings';
 import { OwnershipHolder } from './concentration';
 import { buildHoldings, SnapshotRow, WhaleHolding } from './holdings';
 import { findWhaleForKey, findWhaleInText, likePatterns, WhaleIdentity } from './match';
@@ -172,7 +172,7 @@ async function loadDealingFeed(client: SupabaseClient, whales: Whale[], since: s
       symbol: dealing.symbol,
       kind: 'dealing',
       move: null,
-      text: dealingSentence(dealing),
+      text: dealingAction(dealing), // the row already shows the stock and the date
       url: dealing.url,
     });
   }

@@ -67,11 +67,22 @@ export function totalsFromTrades(trades: CseDealingTrade[]): DealingTotals {
   return totals;
 }
 
+// Filings sometimes put a pointer instead of a value in a field ("Please refer the attachment", "N/A", "-").
+// Those say nothing to a reader, so they are left out of the sentence.
+const FILLER_PATTERN = /\b(please\s+)?(refer|see)\b.*\b(attach|annex|enclos|schedule|letter|below|above)|^(n\/?a|nil|none|not applicable|-+)\.?$/i;
+
+export function meaningfulField(value: string | null): string | null {
+  const text = value?.trim();
+  if (!text) return null;
+  return FILLER_PATTERN.test(text) ? null : text;
+}
+
 function whoText(row: DirectorDealingRow): string {
-  const name = row.directorNames ?? 'A director';
-  const role = row.directorRole ? ` (${row.directorRole})` : '';
-  const through = !row.ownAccount && row.relatedParty ? ` through ${row.relatedParty}` : '';
-  return `${name}${role}${through}`;
+  const name = meaningfulField(row.directorNames) ?? 'A director';
+  const role = meaningfulField(row.directorRole);
+  const relatedParty = meaningfulField(row.relatedParty);
+  const through = !row.ownAccount && relatedParty ? ` through ${relatedParty}` : '';
+  return `${name}${role ? ` (${role})` : ''}${through}`;
 }
 
 function sideText(verb: string, shares: number, value: number): string {
@@ -79,14 +90,20 @@ function sideText(verb: string, shares: number, value: number): string {
   return `${verb} ${formatNumber(shares, 0)} shares${amount}`;
 }
 
-// "RFL: Mr. Kim Leng Yeoh (Managing Director) bought 61,629 shares for about Rs 1.5 mn (25 Nov)".
-export function dealingSentence(row: DirectorDealingRow): string {
+// "Mr. Kim Leng Yeoh (Managing Director) bought 61,629 shares for about Rs 1.5 mn": who and what, no stock or date.
+// For lists that already show the stock and the date next to each line (the Whales page's Latest moves).
+export function dealingAction(row: DirectorDealingRow): string {
   const parts: string[] = [];
   if (row.boughtShares > 0) parts.push(sideText('bought', row.boughtShares, row.boughtValue));
   if (row.soldShares > 0) parts.push(sideText('sold', row.soldShares, row.soldValue));
   if (parts.length === 0) parts.push('reported a transfer (not a market purchase or sale)');
+  return `${whoText(row)} ${parts.join(' and ')}`;
+}
+
+// "RFL: Mr. Kim Leng Yeoh (Managing Director) bought 61,629 shares for about Rs 1.5 mn (25 Nov)".
+export function dealingSentence(row: DirectorDealingRow): string {
   const when = row.lastTradeDate ?? row.announcedOn;
-  return `${shortSymbol(row.symbol)}: ${whoText(row)} ${parts.join(' and ')}${when ? ` (${when})` : ''}`;
+  return `${shortSymbol(row.symbol)}: ${dealingAction(row)}${when ? ` (${when})` : ''}`;
 }
 
 function leanFor(boughtValue: number, soldValue: number): DealingLean {

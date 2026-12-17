@@ -4,7 +4,7 @@
 // iPhone only allows web push for apps opened from the Home Screen icon, so it says so in Safari.
 import { useEffect, useState } from 'react';
 import { loadPushPrefs, PushPrefs, removePushSubscription, savePushSubscription, sendTestPush } from '@/app/admin/push-actions';
-import { pushSupport, PushSupport, urlBase64ToBytes } from '@/lib/push/client';
+import { pushSupport, PushSupport, sameKey, urlBase64ToBytes } from '@/lib/push/client';
 
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? '';
 const WORKER_READY_TIMEOUT_MS = 5000;
@@ -67,9 +67,14 @@ export default function PushSettings() {
         setMessage("The app's background worker isn't running. Close and reopen the app, then try again.");
         return;
       }
-      const subscription =
-        (await worker.pushManager.getSubscription()) ??
-        (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(VAPID_PUBLIC_KEY) }));
+      const serverKey = urlBase64ToBytes(VAPID_PUBLIC_KEY);
+      let subscription = await worker.pushManager.getSubscription();
+      // A phone signed up with older keys would be refused by the push service, so sign it up again with the current key.
+      if (subscription && !sameKey(subscription.options.applicationServerKey, serverKey)) {
+        await subscription.unsubscribe();
+        subscription = null;
+      }
+      subscription ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: serverKey });
       const json = subscription.toJSON();
       if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) {
         setMessage('This browser gave an incomplete subscription.');

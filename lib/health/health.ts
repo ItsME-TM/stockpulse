@@ -80,7 +80,7 @@ function jobProblems(runs: JobRunRow[], nowMs: number): string[] {
     }
     const minutesRunning = (nowMs - Date.parse(run.startedAt)) / MS_PER_MINUTE;
     if (run.status === 'running' && minutesRunning > STUCK_RUN_MINUTES) {
-      problems.push(`The ${run.job} job started at ${timeOf(run.startedAt)} and never finished (probably cut off at the 60-second limit).`);
+      problems.push(`The ${run.job} job started at ${timeOf(run.startedAt)} and never finished (probably stopped at the time limit).`);
     }
   }
   return problems.sort();

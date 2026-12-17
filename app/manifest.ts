@@ -1,7 +1,8 @@
 // Web app manifest: lets phones install the site like an app (name, colours, icons).
 import type { MetadataRoute } from 'next';
 
-const BRAND_BLUE = '#0b5cad';
+// The page colour (app/globals.css --page): Android's own opening screen and the launch intro then match, with no blue flash.
+const PAGE_COLOUR = '#0a0e16';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -10,8 +11,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'Daily Sri Lankan market news, AI summaries and buy/hold/sell signals for your CSE holdings.',
     start_url: '/',
     display: 'standalone',
-    background_color: BRAND_BLUE,
-    theme_color: BRAND_BLUE,
+    background_color: PAGE_COLOUR,
+    theme_color: PAGE_COLOUR,
     icons: [
       { src: '/icon', sizes: '512x512', type: 'image/png' },
       { src: '/apple-icon', sizes: '180x180', type: 'image/png' },

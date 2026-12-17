@@ -10,6 +10,9 @@ import NavLinks from '@/components/NavLinks';
 import MobileNav from '@/components/MobileNav';
 import SubmitButton from '@/components/SubmitButton';
 import NavigationProgress from '@/components/NavigationProgress';
+import SplashScreen from '@/components/SplashScreen';
+import { SPLASH_HEAD_SCRIPT } from '@/lib/splash';
+import { appleStartupImages } from '@/lib/splashDevices';
 
 // Inter: a clean screen font with clear numbers. next/font serves it from this site (no request to Google from the browser).
 const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-sans' });
@@ -19,7 +22,9 @@ export const metadata: Metadata = {
   title: { default: 'StockPulse LK', template: '%s · StockPulse LK' },
   description: 'Daily Sri Lankan market news, AI summaries and buy/hold/sell signals for your CSE holdings.',
   // Lets iPhone's "Add to Home Screen" open it like an app, with its own name and no Safari bars.
-  appleWebApp: { capable: true, title: 'StockPulse', statusBarStyle: 'black-translucent' },
+  // startupImage: the screen iOS shows while the app opens, one per iPhone size (public/splash). It matches the first
+  // frame of the launch intro (components/SplashScreen.tsx), so the hand-off is seamless.
+  appleWebApp: { capable: true, title: 'StockPulse', statusBarStyle: 'black-translucent', startupImage: appleStartupImages },
   formatDetection: { telephone: false },
 };
 
@@ -35,8 +40,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const pricesAsOf = user ? (await loadPriceDates()).latest : null;
 
   return (
-    <html lang="en" className={inter.variable}>
+    // suppressHydrationWarning: the head script below may add data-splash="off" before React loads.
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
+      <head>
+        {/* Plays the launch intro once per app launch: hidden at once on reloads and later pages. */}
+        <script dangerouslySetInnerHTML={{ __html: SPLASH_HEAD_SCRIPT }} />
+      </head>
       <body className="min-h-screen font-sans antialiased">
+        <SplashScreen />
         {/* useSearchParams needs a Suspense boundary */}
         <Suspense fallback={null}>
           <NavigationProgress />

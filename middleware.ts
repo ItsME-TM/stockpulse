@@ -48,6 +48,6 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // The manifest and icons must load without a login, or the phone can't read them when installing.
-  matcher: ['/((?!api/jobs|api/telegram|_next/static|_next/image|favicon.ico|manifest.webmanifest|icon|apple-icon).*)'],
+  // The manifest, icons and iPhone launch images (/splash/...) must load without a login, or the phone can't read them when installing.
+  matcher: ['/((?!api/jobs|api/telegram|_next/static|_next/image|favicon.ico|manifest.webmanifest|icon|apple-icon|splash/).*)'],
 };

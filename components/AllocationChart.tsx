@@ -40,7 +40,7 @@ export function AllocationChart({ allocation }: { allocation: Allocation }) {
   return (
     <section className="card space-y-4">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h2 className="font-semibold">Where your money is</h2>
           <p className="text-xs muted">
             Share of your portfolio value at the last close. {biggest.sector} is the biggest slice at {pct(biggest.pct)}
@@ -50,7 +50,9 @@ export function AllocationChart({ allocation }: { allocation: Allocation }) {
         <AllocationFullView allocation={allocation} />
       </div>
 
-      <div className="grid items-center gap-4 sm:grid-cols-[auto_1fr]">
+      {/* minmax(0, 1fr), not a bare column: a bare grid column grows to its widest line, which pushed the donut and the
+          sector list past the right edge of a phone. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
         <Donut allocation={allocation} />
 
         <SectorList allocation={allocation} />
@@ -81,7 +83,7 @@ function Donut({ allocation, size = SIZE }: { allocation: Allocation; size?: num
     return { slice, start, end: cursor };
   });
   return (
-    <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={size} height={size} className="mx-auto block" role="img" aria-label="Portfolio value by sector">
+    <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={size} height={size} className="mx-auto block h-auto max-w-full" role="img" aria-label="Portfolio value by sector">
       {segments.length === 1 ? (
         <circle cx={SIZE / 2} cy={SIZE / 2} r={RADIUS - THICKNESS / 2} fill="none" stroke={SECTOR_COLORS[segments[0].slice.colorIndex]} strokeWidth={THICKNESS}>
           <title>{`${segments[0].slice.sector}: 100%`}</title>
@@ -112,7 +114,8 @@ function SectorList({ allocation }: { allocation: Allocation }) {
           <span className="inline-block h-2.5 w-2.5 shrink-0 translate-y-[1px] rounded-sm" style={{ background: SECTOR_COLORS[slice.colorIndex] }} aria-hidden="true" />
           <span className="min-w-0 flex-1">
             {slice.sector}
-            <span className="block truncate text-xs muted">{slice.symbols.join(', ')}</span>
+            {/* Wraps onto more lines instead of running off the screen, so every symbol stays readable. */}
+            <span className="block break-words text-xs muted">{slice.symbols.join(', ')}</span>
           </span>
           <span className="shrink-0 text-right tabular-nums">
             {pct(slice.pct)}

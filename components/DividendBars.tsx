@@ -6,20 +6,11 @@ import type { MonthIncome } from '@/lib/events/income';
 import type { ReceivedMonth } from '@/lib/events/received';
 import { niceScale, NiceScale, rupeeTick } from './chartAxis';
 import { ChartFill, ChartFullView, ChoiceChips, FilterChip, FilterGroup } from './ChartFullView';
-
-export const RECEIVED_COLOR = '#00a888'; // dataviz slot 3: kept apart from the blue of the months ahead
-
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-export function monthLabel(month: string): string {
-  return `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(2, 4)}`;
-}
+import { BAR_AREA_PX, monthLabel, RECEIVED_COLOR } from './dividendBarsShared';
 
 function rupees(value: number): string {
   return `Rs ${value.toLocaleString('en-LK', { maximumFractionDigits: 0 })}`;
 }
-
-export const BAR_AREA_PX = 88; // height of the bars' plot area (on the card)
 
 // A row of monthly bars with a rupee scale on the right: grid lines at round steps behind the bars, month names under them.
 export interface MonthBar {

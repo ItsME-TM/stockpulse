@@ -3,7 +3,8 @@ import { formatNumber } from '@/lib/db/queries';
 import { DIVIDEND_TAX_PCT, IncomePlan, xdSentence } from '@/lib/events/income';
 import type { ReceivedMonth } from '@/lib/events/received';
 import { niceScale } from '@/components/chartAxis';
-import { BAR_AREA_PX, DividendFullView, monthLabel, MonthBars, RECEIVED_COLOR } from '@/components/DividendBars';
+import { DividendFullView, MonthBars } from '@/components/DividendBars';
+import { BAR_AREA_PX, monthLabel, RECEIVED_COLOR } from '@/components/dividendBarsShared';
 
 function rupees(value: number): string {
   return `Rs ${formatNumber(value, 0)}`;

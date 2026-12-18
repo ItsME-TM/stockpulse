@@ -50,5 +50,5 @@ export async function middleware(request: NextRequest) {
 export const config = {
   // The manifest, icons and iPhone launch images (/splash/...) must load without a login, or the phone can't read them when installing.
   // The service worker (/sw.js, phone notifications) too: a redirect to /login would stop it from installing.
-  matcher: ['/((?!api/jobs|api/telegram|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|icon|apple-icon|splash/).*)'],
+  matcher: ['/((?!phone-check|api/jobs|api/telegram|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|icon|apple-icon|splash/).*)'],
 };

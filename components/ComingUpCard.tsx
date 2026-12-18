@@ -22,7 +22,7 @@ export function ComingUpCard({ calendar }: { calendar: CalendarData }) {
         {items.map((item) => (
           <li key={`${item.announcementId}-${item.date}-${item.text}`} className="flex gap-3">
             <span className="w-24 shrink-0 font-medium">{item.date}</span>
-            <span>
+            <span className="min-w-0">
               {item.text}
               {item.url && (
                 <>

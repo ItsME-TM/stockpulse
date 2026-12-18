@@ -93,7 +93,8 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
                   <td className="table-cell">{formatNumber(value, 0)}</td>
                   <td className={`table-cell ${(pnlPercent ?? 0) >= 0 ? 'text-up' : 'text-down'}`}>{formatPercent(pnlPercent)}</td>
                   <td className="table-cell">
-                    <div className="flex flex-wrap items-center gap-2">
+                    {/* One row: inside the table a wrapping row stacked the three buttons and made every holding three rows tall on a phone. */}
+                    <div className="flex items-center gap-2 whitespace-nowrap">
                       <Link className="btn" href={`/stocks/${encodeURIComponent(stock?.symbol ?? '')}?trade=buy#trade`}>
                         Buy
                       </Link>

@@ -7,6 +7,7 @@ import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber, formatPercent } from '@/lib/db/queries';
 import { todaySLT } from '@/lib/dates';
 import { ValuationScatter } from '@/components/ValuationScatter';
+import ClearableSearch from '@/components/ClearableSearch';
 import { loadScreenerSourcesCached } from '@/lib/fundamentals/load';
 import { buildScreenerRow, filterRows, hiddenByDefault, GLOSSARY, parseFilters, ScreenerFilters, ScreenerRow, SIZE_BANDS, SortKey, sortRows } from '@/lib/fundamentals/screener';
 
@@ -185,7 +186,7 @@ export default async function ScreenerPage({ searchParams }: { searchParams: Pro
 
       {/* next/form: filtering updates the page in place (no full reload) and keeps the scroll position */}
       <Form action="/screener" scroll={false} className="card grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <input name="q" className="input" placeholder="Search symbol or name" defaultValue={filters.q} />
+        <ClearableSearch name="q" placeholder="Search symbol or name" defaultValue={filters.q} />
         <select name="sector" className="input" defaultValue={filters.sector}>
           <option value="">All sectors</option>
           {sectors.map((sector) => (

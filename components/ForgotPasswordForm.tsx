@@ -28,7 +28,7 @@ export default function ForgotPasswordForm() {
       <form action={formAction} className="card space-y-3">
         <input className="input" name="email" type="email" placeholder="Email" required autoComplete="email" />
         {state.error && (
-          <p className="text-sm text-down" role="alert">
+          <p className="shake text-sm text-down" role="alert">
             {state.error}
           </p>
         )}

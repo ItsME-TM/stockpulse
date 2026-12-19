@@ -3,6 +3,7 @@ import { formatNumber } from '@/lib/db/queries';
 import { durationText, GoalRate, goalPlan, goalSummaryLine, SavedGoal } from '@/lib/performance/goal';
 import { saveGoal } from '@/app/performance/actions';
 import SubmitButton from '@/components/SubmitButton';
+import GoalConfetti from '@/components/GoalConfetti';
 
 function rupees(value: number): string {
   return `Rs ${formatNumber(value, 0)}`;
@@ -12,8 +13,10 @@ function rupees(value: number): string {
 export function GoalSection({ goal, startRs, startNote, rates }: { goal: SavedGoal | null; startRs: number; startNote: string; rates: GoalRate[] }) {
   const rows = goal ? goalPlan({ startRs, monthlyRs: goal.monthlyRs, goalRs: goal.goalRs, years: goal.years, rates }) : [];
   const summary = goal ? goalSummaryLine(goal, startRs, rates) : null;
+  const reached = goal !== null && goal.goalRs > 0 && startRs >= goal.goalRs;
   return (
-    <section id="goal" className="card space-y-3 scroll-mt-4">
+    <section id="goal" className="card relative space-y-3 scroll-mt-4">
+      {goal && reached && <GoalConfetti goalRs={goal.goalRs} />}
       <div>
         <h2 className="font-semibold">Wealth goal</h2>
         <p className="text-sm muted">
@@ -44,6 +47,7 @@ export function GoalSection({ goal, startRs, startNote, rates }: { goal: SavedGo
       {goal && rows.length === 0 && (
         <p className="text-sm muted">Add an expected return, set the T-bill rate, or track for 3 months to compare real returns.</p>
       )}
+      {goal && reached && <p className="text-sm font-semibold text-up">You&apos;ve reached your goal of {rupees(goal.goalRs)}.</p>}
       {summary && <p className="text-sm font-medium">{summary}</p>}
       {rows.length > 0 && (
         <div className="table-scroll">

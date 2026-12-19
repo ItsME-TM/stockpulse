@@ -14,10 +14,14 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <ResetLinkForwarder />
       <h1 className="page-title">Welcome back</h1>
       <p className="mb-5 mt-1 text-sm muted">Sign in to see today&apos;s signals, your portfolio and the market.</p>
-      <form action={signIn} className="card space-y-3">
+      <form action={signIn} className={`card space-y-3 ${error ? 'shake' : ''}`}>
         <input className="input" name="email" type="email" placeholder="Email" required autoComplete="email" />
         <input className="input" name="password" type="password" placeholder="Password" required autoComplete="current-password" />
-        {error && <p className="text-sm text-down">{error}</p>}
+        {error && (
+          <p className="text-sm text-down" role="alert">
+            {error}
+          </p>
+        )}
         <SubmitButton variant="primary" className="w-full" pendingLabel="Signing in...">
           Sign in
         </SubmitButton>

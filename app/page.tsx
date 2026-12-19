@@ -11,6 +11,7 @@ import { MoodGauge } from '@/components/MoodGauge';
 import { NewsItem } from '@/components/NewsItem';
 import { PriceChart } from '@/components/PriceChart';
 import { StockCard } from '@/components/StockCard';
+import NumberPop from '@/components/NumberPop';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Dashboard' };
@@ -109,7 +110,9 @@ export default async function DashboardPage() {
         </div>
         <div className="card">
           <div className="stat-label">Portfolio value</div>
-          <div className="stat-value">LKR {formatNumber(portfolioValue, 0)}</div>
+          <div className="stat-value">
+            <NumberPop value={`LKR ${formatNumber(portfolioValue, 0)}`} />
+          </div>
           <div className={pnl >= 0 ? 'text-up' : 'text-down'}>
             {formatNumber(pnl, 0)} ({formatPercent(portfolioCost ? (pnl / portfolioCost) * 100 : null)})
           </div>

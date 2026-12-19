@@ -13,6 +13,7 @@ import { loadMarketValuation } from '@/lib/market/valuation-load';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
 import { sectorExposure } from '@/lib/macro/exposure';
 import { eventLabel, SECTOR } from '@/lib/macro/factors';
+import NumberPop from '@/components/NumberPop';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Market' };
@@ -121,7 +122,9 @@ export default async function MarketPage() {
           return (
             <div key={code} className="card">
               <div className="font-semibold">{code === 'SPSL20' ? 'S&P SL20' : code}</div>
-              <div className="stat-value">{formatNumber(row?.value)}</div>
+              <div className="stat-value">
+                <NumberPop value={formatNumber(row?.value)} />
+              </div>
               <div className="text-sm muted">
                 {formatPercent(row?.change_pct)} · turnover {formatNumber(row?.turnover, 0)}
               </div>

@@ -4,6 +4,7 @@ import SubmitButton from '@/components/SubmitButton';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber } from '@/lib/db/queries';
 import { loadWealth } from '@/lib/wealth/load';
+import NumberPop from '@/components/NumberPop';
 import { allocationSentence, ASSET_KINDS, kindLabel, maturitySentence } from '@/lib/wealth/wealth';
 import { addAsset, removeAsset, saveAllocation } from './actions';
 
@@ -43,7 +44,9 @@ export default async function WealthPage({ searchParams }: { searchParams: Promi
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="card">
           <div className="stat-label">Net worth</div>
-          <div className="stat-value">{rupees(wealth.netWorth)}</div>
+          <div className="stat-value">
+            <NumberPop value={rupees(wealth.netWorth)} />
+          </div>
         </div>
         <div className="card">
           <div className="stat-label">In shares</div>

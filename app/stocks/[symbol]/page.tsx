@@ -45,6 +45,7 @@ import { TradeForm } from '@/components/TradeForm';
 import { ValueCard } from '@/components/ValueCard';
 import { stockValue } from '@/lib/fundamentals/value';
 import { ConnectionsCard } from '@/components/ConnectionsCard';
+import NumberPop from '@/components/NumberPop';
 import { connectionsFor } from '@/lib/connections/connections';
 import { loadConnectionInputs } from '@/lib/connections/load';
 
@@ -280,7 +281,9 @@ export default async function StockDetailPage({
         <SignalBadge signal={today?.signal} />
         {today?.confidence !== null && today?.confidence !== undefined && <span className="text-sm muted">confidence {Math.round(today.confidence * 100)}%</span>}
         <div className="ml-auto text-right">
-          <div className="stat-value">{formatNumber(lastClose)}</div>
+          <div className="stat-value">
+            <NumberPop value={formatNumber(lastClose)} />
+          </div>
           {pnl !== null && <div className="text-sm muted">your P&amp;L {formatPercent(pnl)}</div>}
         </div>
       </header>

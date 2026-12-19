@@ -1,8 +1,9 @@
 'use client';
 
 // Submit button with a spinner for filter forms that update the page in place (next/form).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { ButtonLabel } from '@/components/SubmitButton';
 
 const GIVE_UP_AFTER_MS = 15_000; // same filters submitted again: the URL does not change, so stop spinning anyway
 
@@ -11,6 +12,8 @@ const GIVE_UP_AFTER_MS = 15_000; // same filters submitted again: the URL does n
 export default function FilterSubmitButton({ children, pendingLabel = 'Filtering...' }: { children: React.ReactNode; pendingLabel?: string }) {
   const searchParams = useSearchParams();
   const [pending, setPending] = useState(false);
+  const hasSwapped = useRef(false);
+  if (pending) hasSwapped.current = true;
 
   useEffect(() => {
     setPending(false);
@@ -31,7 +34,9 @@ export default function FilterSubmitButton({ children, pendingLabel = 'Filtering
   return (
     <button type="submit" onClick={onClick} aria-busy={pending} className="btn-primary">
       {pending && <span className="spinner" aria-hidden="true" />}
-      <span>{pending ? pendingLabel : children}</span>
+      <ButtonLabel pending={pending} animate={hasSwapped.current}>
+        {pending ? pendingLabel : children}
+      </ButtonLabel>
     </button>
   );
 }

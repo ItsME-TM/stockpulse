@@ -102,7 +102,7 @@ export default function ResetPasswordForm({ signedInEmail, fromResetLink }: Prop
         <input className="input" name="password" type="password" placeholder="New password" required minLength={MIN_PASSWORD_LENGTH} autoComplete="new-password" />
         <input className="input" name="repeat" type="password" placeholder="New password again" required minLength={MIN_PASSWORD_LENGTH} autoComplete="new-password" />
         {state.error && (
-          <p className="text-sm text-down" role="alert">
+          <p className="shake text-sm text-down" role="alert">
             {state.error}
           </p>
         )}

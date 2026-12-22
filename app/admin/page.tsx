@@ -34,6 +34,7 @@ const JOB_BUTTONS = [
   { job: 'shareholders', label: 'Top-20 shareholders (Whales)' },
   { job: 'scrape-news', label: 'Scrape news' },
   { job: 'link-news', label: 'Link news' },
+  { job: 'pick-models', label: 'Test AI models' },
   { job: 'summarize', label: 'Summarize' },
   { job: 'analyze-stocks', label: 'Analyze stocks' },
   { job: 'market-brief', label: 'Market brief' },
@@ -126,7 +127,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <div className="h-2 rounded-full bg-gradient-to-r from-blue-500 to-violet-500" style={{ width: `${Math.min(100, (used / budget) * 100)}%` }} />
         </div>
         <p className="mt-3 text-xs muted">
-          Models tried, in order (picked from OpenRouter&apos;s free list, refreshed every few hours): {models.join(' → ')}
+          Models tried, in order (free models that passed the latest test, then OpenRouter&apos;s own pick): {models.join(' → ')}
         </p>
       </section>
 

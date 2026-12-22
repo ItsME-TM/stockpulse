@@ -318,7 +318,7 @@ You need free accounts on **Supabase**, **OpenRouter**, **Vercel**, **GitHub** a
    `0009_results_alerts.sql` → `0010_intraday_alerts.sql` → `0011_target_weights.sql` → `0012_wealth_goal.sql` →
    `0013_cost_basis.sql` → `0014_ideas_wealth.sql` → `0015_whales.sql` → `0016_quality_actions_backtest.sql` →
    `0017_speed_health_rules.sql` → `0018_connections.sql` → `0019_signal_accuracy.sql` → `0020_signal_thresholds.sql` →
-   `0021_push_subscriptions.sql`.
+   `0021_push_subscriptions.sql` → `0022_ai_models_daily.sql`.
 3. Go to **Authentication → Users → Add user**, enter your email and a password, tick **Auto confirm**.
    This is a single-user app: this is your only login.
 4. Go to **Project Settings → API** and copy the **URL**, the **anon** key and the **service_role** key.
@@ -397,11 +397,16 @@ Put these in `.env.local` (local) and in Vercel (production). Never commit them;
 
 - Every few hours it reads OpenRouter's live model list and keeps the models that cost nothing right now.
 - It ranks them: models that can answer in JSON first, then bigger ones (not 4B/8B), then non-"thinking" ones (those are slow), then the newest.
-- It tries the best 3, then `openrouter/free` (OpenRouter picks any free model) as the last fallback.
+- Before the AI work in the morning and evening runs, the `pick-models` job gives the top 8 a small real task (summarise two
+  news items) and saves the best 3 that answered properly in `ai_models_daily`. Full-size models come first, then the fastest.
+- AI jobs ask those 3 (for up to 24 hours, while they are still free). With no recent test, or before migration 0022, they use the
+  best 3 of the ranked list.
+- Names like `~maker/model-latest` are skipped: they are a second name for a model already on the list.
+- If all 3 fail it tries `openrouter/free` (OpenRouter picks any free model) as the last fallback.
 - A model that answers "gone" (404, e.g. "unavailable for free") is skipped for the rest of that run.
 - **Admin → LLM usage today** shows the models it is using now.
 
-`OPENROUTER_MODELS` is optional. Leave it empty, or name models you like; they go first, but only while they are still free, so an old name can't break anything:
+`OPENROUTER_MODELS` is optional. Leave it empty, or name models you like; they are tested first, but only while they are still free, so an old name can't break anything:
 
 ```env
 OPENROUTER_MODELS=
@@ -469,9 +474,9 @@ it started this repo's runs 8-10 hours late or not at all.
 
 | Time (SLT) | What runs | Message |
 |---|---|---|
-| **07:30** | **Morning run**, one job after another: World prices → Dividends, AGMs & director dealings → Scrape news → Link news → Summarize (overnight news) → Market brief, pre-open ("what to expect today") → **Notify (morning)**: brief, economy events, activity, new results, director dealings, dividends/AGMs this week | 📩 Morning digest (about 07:45) |
+| **07:30** | **Morning run**, one job after another: World prices → Dividends, AGMs & director dealings → Scrape news → Link news → Test AI models → Summarize (overnight news) → Market brief, pre-open ("what to expect today") → **Notify (morning)**: brief, economy events, activity, new results, director dealings, dividends/AGMs this week | 📩 Morning digest (about 07:45) |
 | 09:35-14:35 | **Live check every 15 minutes**: price alerts, journal stops/targets, trailing stops, moves of 5%+ in your stocks, today's important CSE disclosures (three CSE requests each) | 📩 Only when something triggers |
-| **15:15** | **Evening run**, one job after another: Market data (prices, indices, foreign flow) → Scan activity → Sync sectors → TradingView ratios → Stock stats → Scrape / link / summarize today's news → Analyze stocks (Buy / Hold / Sell) → Market brief (post-close) → Evaluate past signals → **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results + news at companies tied to your holdings + whale footprints + app health problems (if any) → then Read reports, Top-20 shareholder lists (Whales), new listings' history | 📩 Evening digest (usually 15:45-16:30) |
+| **15:15** | **Evening run**, one job after another: Market data (prices, indices, foreign flow) → Scan activity → Sync sectors → TradingView ratios → Stock stats → Scrape / link today's news → Test AI models → Summarize → Analyze stocks (Buy / Hold / Sell) → Market brief (post-close) → Evaluate past signals → **Notify (evening)**: everything above + every holding explained + broken rules + new quarterly results + news at companies tied to your holdings + whale footprints + app health problems (if any) → then Read reports, Top-20 shareholder lists (Whales), new listings' history | 📩 Evening digest (usually 15:45-16:30) |
 
 The CSE trades 09:30 to 14:30, so the morning digest arrives before the open and the evening one after the close.
 
@@ -501,8 +506,8 @@ on this repository; when it expires the runs stop, so note its expiry date.
 
 | Choice | Runs |
 |---|---|
-| `full-day` | market-data → scan-activity → commodities → events → scrape-news → link-news → summarize → market-brief → analyze-stocks → evaluate → notify |
-| `news-pipeline` | scrape-news → link-news → summarize |
+| `full-day` | market-data → scan-activity → commodities → events → scrape-news → link-news → pick-models → summarize → market-brief → analyze-stocks → evaluate → notify |
+| `news-pipeline` | scrape-news → link-news → pick-models → summarize |
 | `backfill` | market-data with `backfill=1`, then `sectors=1`, each repeated until done |
 | `backfill-all` | market-data with `backfill=all`: one year of prices for every stock (for the backtester) |
 | `sync-sectors` | market-data with `sectors=1` |
@@ -682,6 +687,7 @@ so jobs stop before that and report `remaining`; the scheduler calls them again.
 | `intraday` | Live price check during trading hours: price rules, journal stops/targets, trailing stops, big moves; Telegram only when something new triggers | No |
 | `scrape-news` | Read RSS feeds, Google News per stock, CSE announcements. Skips duplicates | No |
 | `link-news` | Match articles to your stocks / the market, fetch full text, drop irrelevant ones | No |
+| `pick-models` | Tests OpenRouter's free models with a small task and saves the best three for the AI jobs that follow (`ai_models_daily`) | Yes (up to 8 calls) |
 | `summarize` | Summaries, sentiment, impact, economy factors (5 articles per AI call) | Yes |
 | `market-brief` | Market summary and mood. `?mode=pre` for the pre-open brief | Yes |
 | `analyze-stocks` | Buy / Hold / Sell per holding (one stock per AI call) | Yes |
@@ -750,6 +756,7 @@ rules, settings) are visible only to you.
 | `share_actions` | Splits, consolidations, bonus, scrip and rights issues per stock (ratio, ex-date, rights price), entered from announcements | 0016 |
 | `share_action_applied` | Which of those you applied to your holding (so none is applied twice) | 0016 |
 | `company_directors` | Each company's board from its CSE profile (name, role, matching key: initials + surname) for Connections | 0018 |
+| `ai_models_daily` | The free AI models that passed the latest test (up to 3 a day) and each model's test result | 0022 |
 | `alerts_sent` | Live alerts already sent today (so each goes out once); jobs only | 0010 |
 | `push_subscriptions` | Phones with notifications on: push address and keys, and whether each gets alerts and / or digests (private to you) | 0021 |
 
@@ -794,7 +801,7 @@ lib/
   notify/                  Telegram digest, Saturday weekly report, plain-language explanations
   llm/ jobs/ db/           OpenRouter client and prompts, job runner and deadline, Supabase clients and queries
   portfolio/ dates.ts      CSV parser, symbol lookup, Sri Lanka time helpers
-supabase/migrations/       Database schema (0001-0021)
+supabase/migrations/       Database schema (0001-0022)
 scripts/call-job.sh        Calls a job until remaining = 0 (used by GitHub Actions)
 .github/workflows/         Scheduler
 tests/                     Unit tests

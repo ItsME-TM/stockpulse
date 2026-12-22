@@ -1,5 +1,6 @@
 // Turns a stored stock_analysis row into plain sentences: what the signal is, how the score was built,
 // what the confidence % means, and why. Used by the Telegram digest and the stock page.
+import { splitAction } from './action';
 import { DEFAULT_THRESHOLDS, liquidityCap, readThresholds, SignalThresholds, THIN_COVERAGE_ARTICLES } from '@/lib/scoring/scores';
 
 // Analyses saved before the self-calibration stored its weights used these fixed ones.
@@ -36,12 +37,26 @@ export interface Explanation {
   previousSignal: string | null;
   score: number;
   priceLine: string | null;
+  price: number | null;
+  position: PositionSummary | null; // your shares and profit or loss, when you hold it
   scoreParts: ScorePart[];
   zoneLine: string;
   confidencePercent: number;
   confidenceLine: string;
+  confidenceWord: string; // Low, Medium or High
   reasons: string[];
   action: string;
+  // The same advice in short lines, for Telegram.
+  shortAction: string;
+  shortWhy: string | null;
+  sellIf: string | null;
+  closeTo: string | null; // "Close to BUY: needs 5 more points."
+}
+
+export interface PositionSummary {
+  quantity: number;
+  pnlPct: number;
+  pnlRs: number;
 }
 
 export const SIGNAL_LABELS: Record<string, string> = {
@@ -69,6 +84,8 @@ const NEWS_POSITIVE = 0.15;
 const NEWS_NEGATIVE = -0.15;
 const MOOD_NOTABLE = 0.3;
 const AI_NOTABLE_POINTS = 3;
+const CLOSE_POINTS = 5;
+const SHORT_ACTION_CHARS = 80;
 
 function toNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -105,6 +122,23 @@ export function zoneDescription(score: number, thresholds: SignalThresholds = DE
   const toBuy = buy - rounded;
   const toSell = rounded + sell;
   return `${rounded} is in the HOLD zone (-${sell - 1} to +${buy - 1}). It needs ${toBuy} more points to become BUY, or to fall ${toSell} points to become SELL.`;
+}
+
+export function confidenceWord(confidence: number | null): string {
+  if ((confidence ?? 0) < LOW_CONFIDENCE) return 'Low';
+  return (confidence ?? 0) < MEDIUM_CONFIDENCE ? 'Medium' : 'High';
+}
+
+// Only for a HOLD that is nearly a BUY or SELL; anything further away is not worth a line.
+export function closeToChange(score: number, thresholds: SignalThresholds = DEFAULT_THRESHOLDS): string | null {
+  const rounded = Math.trunc(score);
+  if (rounded >= thresholds.buy || rounded <= -thresholds.sell) return null;
+  const points = (count: number) => `${count} more point${count === 1 ? '' : 's'}`;
+  const toBuy = thresholds.buy - rounded;
+  const toSell = rounded + thresholds.sell;
+  if (toBuy <= CLOSE_POINTS && toBuy <= toSell) return `Close to BUY: needs ${points(toBuy)}.`;
+  if (toSell <= CLOSE_POINTS) return `Close to SELL: ${points(toSell)} down.`;
+  return null;
 }
 
 export function confidenceDescription(confidence: number | null, articlesIn14Days: number, avgTurnoverRs: number | null = null): string {
@@ -241,6 +275,44 @@ function priceLine(snapshot: any): string | null {
   return line;
 }
 
+function positionSummary(snapshot: any): PositionSummary | null {
+  const close = toNumber(snapshot?.price?.last_close);
+  const quantity = toNumber(snapshot?.your_position?.quantity);
+  const cost = toNumber(snapshot?.your_position?.avg_cost);
+  const pnlPct = toNumber(snapshot?.your_position?.unrealized_pnl_pct);
+  if (close === null || quantity === null || cost === null || pnlPct === null) return null;
+  return { quantity, pnlPct, pnlRs: (close - cost) * quantity };
+}
+
+function joinWords(parts: string[]): string {
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+// The main reasons in one sentence: "The trend is up, but the whole market is weak and few shares trade each day."
+// Used when the AI's advice has no "Why:" of its own.
+function shortWhy(snapshot: any): string | null {
+  const good: string[] = [];
+  const bad: string[] = [];
+  const close = toNumber(snapshot?.price?.last_close);
+  const sma20 = toNumber(snapshot?.indicators?.sma20);
+  const sma50 = toNumber(snapshot?.indicators?.sma50);
+  if (close !== null && sma20 !== null && sma50 !== null) {
+    if (close > sma20 && close > sma50) good.push('the trend is up');
+    else if (close <= sma20 && close <= sma50) bad.push('the trend is down');
+  }
+  const scores = snapshot?.computed_scores ?? {};
+  const news = countArticles(snapshot) > 0 ? toNumber(scores.news_score) ?? 0 : 0;
+  if (news >= NEWS_POSITIVE) good.push('company news is mostly good');
+  if (news <= NEWS_NEGATIVE) bad.push('company news is mostly bad');
+  const mood = toNumber(scores.market_mood) ?? 0;
+  if (mood >= MOOD_NOTABLE) good.push('the whole market is strong');
+  if (mood <= -MOOD_NOTABLE) bad.push('the whole market is weak');
+  if (liquidityCap(toNumber(scores.avg_turnover_rs)) !== null) bad.push('few shares trade each day');
+
+  const sentence = good.length > 0 && bad.length > 0 ? `${joinWords(good)}, but ${joinWords(bad)}` : joinWords([...good, ...bad]);
+  return sentence ? `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.` : null;
+}
+
 export function explainAnalysis(row: AnalysisForExplain): Explanation {
   const snapshot = row.inputs_snapshot ?? {};
   // Shown as a whole number. trunc keeps it in the same zone as the signal (19.6 is HOLD, not 20).
@@ -260,6 +332,9 @@ export function explainAnalysis(row: AnalysisForExplain): Explanation {
 
   const aiAction = row.isHolding ? row.action_for_holder : row.action_for_new_buyer;
   const usedAi = row.model !== 'quant-only' && aiAction;
+  const action = usedAi ? String(aiAction) : DEFAULT_ACTIONS[row.signal] ?? DEFAULT_ACTIONS.HOLD;
+  const short = splitAction(action);
+  const thresholds = readThresholds(snapshot?.computed_scores?.thresholds);
   const previous = row.previousSignal ?? null;
 
   return {
@@ -271,12 +346,20 @@ export function explainAnalysis(row: AnalysisForExplain): Explanation {
     previousSignal: previous,
     score,
     priceLine: priceLine(snapshot),
+    price: toNumber(snapshot?.price?.last_close),
+    position: row.isHolding ? positionSummary(snapshot) : null,
     scoreParts: parts,
-    zoneLine: zoneDescription(score, readThresholds(snapshot?.computed_scores?.thresholds)),
+    zoneLine: zoneDescription(score, thresholds),
     confidencePercent: Math.round((row.confidence ?? 0) * 100),
     confidenceLine: confidenceDescription(row.confidence, countArticles(snapshot), toNumber(snapshot?.computed_scores?.avg_turnover_rs)),
+    confidenceWord: confidenceWord(row.confidence),
     reasons,
-    action: usedAi ? String(aiAction) : DEFAULT_ACTIONS[row.signal] ?? DEFAULT_ACTIONS.HOLD,
+    action,
+    shortAction: short.action,
+    // Long advice already carries its own reasons, so a second line of them would only repeat it.
+    shortWhy: short.why ?? (short.action.length <= SHORT_ACTION_CHARS ? shortWhy(snapshot) : null),
+    sellIf: short.sellIf,
+    closeTo: row.signal === 'HOLD' ? closeToChange(score, thresholds) : null,
   };
 }
 

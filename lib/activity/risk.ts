@@ -17,6 +17,11 @@ export interface RiskResult {
 
 // Saved in activity_signals.details.risk_reasons; the whale footprint reads it back.
 export const NO_NEWS_REASON = 'no official announcement or news explains it';
+// Also saved there; the Telegram digest shortens them (lib/notify/activity-text).
+export const VERY_SMALL_COMPANY_REASON = 'very small company (easy to push the price)';
+export const SMALL_COMPANY_REASON = 'small company';
+export const LITTLE_TRADING_REASON = 'normally very little trading (hard to sell quickly)';
+export const LIGHT_TRADING_REASON = 'normally light trading';
 
 const SMALL_CAP_LKR = 2_000_000_000; // Rs 2 bn
 const MID_CAP_LKR = 10_000_000_000; // Rs 10 bn
@@ -33,18 +38,18 @@ export function assessManipulationRisk(input: RiskInput): RiskResult {
 
   if (input.marketCap !== null && input.marketCap < SMALL_CAP_LKR) {
     points += 2;
-    reasons.push('very small company (easy to push the price)');
+    reasons.push(VERY_SMALL_COMPANY_REASON);
   } else if (input.marketCap !== null && input.marketCap < MID_CAP_LKR) {
     points += 1;
-    reasons.push('small company');
+    reasons.push(SMALL_COMPANY_REASON);
   }
 
   if (input.averageTurnover20d !== null && input.averageTurnover20d < LOW_LIQUIDITY_LKR) {
     points += 2;
-    reasons.push('normally very little trading (hard to sell quickly)');
+    reasons.push(LITTLE_TRADING_REASON);
   } else if (input.averageTurnover20d !== null && input.averageTurnover20d < MEDIUM_LIQUIDITY_LKR) {
     points += 1;
-    reasons.push('normally light trading');
+    reasons.push(LIGHT_TRADING_REASON);
   }
 
   const move = Math.abs(input.priceMove5dPct ?? 0);

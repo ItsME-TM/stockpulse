@@ -3,6 +3,7 @@
 import { formatNumber, formatPercent, formatRupeesShort } from '@/lib/db/queries';
 import { SIGNAL_LABELS } from '@/lib/notify/explain';
 import { DigestActivity } from '@/lib/notify/digest';
+import { activityEntry, groupByStock } from '@/lib/notify/activity-text';
 import { ScreenerRow } from '@/lib/fundamentals/screener';
 import { PortfolioRisk } from '@/lib/risk/portfolio';
 import { ScenarioResult } from '@/lib/risk/scenarios';
@@ -230,9 +231,7 @@ export function formatWorld(trends: CommodityTrend[]): string {
 
 export function formatActivity(items: DigestActivity[]): string {
   if (items.length === 0) return 'No unusual trading in your stocks over the last 3 days.';
-  const lines = items.map((entry) =>
-    item(entry.symbol, entry.label, entry.riskLevel && entry.riskLevel !== 'low' ? `⚠️ ${entry.riskLevel} pump-and-dump risk` : null, entry.reason),
-  );
+  const lines = groupByStock(items).map((group) => bullet(activityEntry(group)));
   return blocks(title('👀', 'Unusual trading in your stocks', 'Last 3 days'), lines.join('\n'), note('Unusual activity is a reason to look, not to buy.'));
 }
 

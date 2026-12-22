@@ -30,7 +30,10 @@ If the stock is not held, action_for_holder should say so briefly. Keep each tex
 unusual trading); do not count them again in score_adjustment, but mention the important ones in bull_points / bear_points.
 Write every text field in plain, simple English for an ordinary investor, not an expert: short sentences, no unexplained jargon
 (say "the 20-day average price" rather than "SMA20", "interest rate" rather than "OPR"). action_for_holder and action_for_new_buyer
-must say clearly what to do and why in one or two sentences.`;
+must each be two or three short sentences in this order: what to do, starting with a verb ("Keep your shares, but don't buy more yet.");
+the main reasons, starting with "Why:" ("Why: The trend is up, but foreign investors are selling."); and, when it helps, a selling point
+starting with "Consider selling if" ("Consider selling if it closes below Rs 88.90 on heavy trading."). Do not repeat the number of
+shares, the buying price or the profit: the app shows them next to your text.`;
 
 export const BRIEF_SYSTEM = `You are a market strategist for the Colombo Stock Exchange. ${GUARDRAILS}
 "date" is today; "last_trading_date" is the session the index figures belong to. Refer to market moves by last_trading_date

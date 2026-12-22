@@ -2,8 +2,10 @@
 // messages under Telegram's size limit. No database access here, so it is easy to test.
 import { WHALES_NOTE } from '@/lib/whales/alerts';
 import { FOOTPRINT_NOTE } from '@/lib/whales/footprints';
-import { Explanation, scoreSentence } from './explain';
-import { NORMAL_THRESHOLD } from '@/lib/scoring/scores';
+import { formatNumber } from '@/lib/db/queries';
+import { bold, bullet, field, italic, section, title } from '@/lib/telegram/layout';
+import { activityEntry, groupByStock, StockActivity } from './activity-text';
+import { Explanation, SIGNAL_LABELS } from './explain';
 import { RESULTS_NOTE } from '@/lib/fundamentals/results';
 
 export const TELEGRAM_SAFE_CHARS = 3800;
@@ -24,11 +26,16 @@ export interface DigestMacroEvent {
 }
 
 export interface DigestActivity {
+  key: string; // one per stock, signal type and trading day: remembers what was already sent
+  type: string; // volume_spike, accumulation, large_trades, breakout or disclosure_*
+  tradeDate: string;
   symbol: string;
   name: string;
   label: string;
   reason: string;
   severity: string;
+  value?: number | null; // how many times normal (volume and trade size)
+  priceMove5dPct?: number | null;
   riskLevel: string | null;
   riskReasons: string[];
   isTracked: boolean;
@@ -65,13 +72,8 @@ const SIGNAL_ICONS: Record<string, string> = { STRONG_BUY: '🔵🔵', BUY: '�
 const SIGNAL_ORDER: Record<string, number> = { STRONG_SELL: 0, SELL: 1, STRONG_BUY: 2, BUY: 3, HOLD: 4 };
 const DISCLAIMER = 'This is an AI research aid, not financial advice. Check the news yourself before you trade.';
 const MAX_MARKET_WIDE_ACTIVITY = 5;
-const COMPACT_REASON_COUNT = 2;
 
-const HOW_TO_READ =
-  `How to read this:\n` +
-  `• Score runs from -100 (very negative) to +100 (very positive).\n` +
-  `• BUY at about +${NORMAL_THRESHOLD} or more, SELL at about -${NORMAL_THRESHOLD} or less, HOLD in between (the app tunes these levels from past results).\n` +
-  `• Confidence = how sure the app is. Under 40% = weak hint, 40-60% = medium, over 60% = fairly sure.`;
+const HOLDINGS_NOTE = 'Full scores and reasons are on each stock page in the app.';
 
 function briefBlock(input: DigestInput): string {
   const title = input.mode === 'morning' ? `☀️ StockPulse morning brief, ${input.date}` : `🌙 StockPulse evening digest, ${input.date}`;
@@ -112,24 +114,33 @@ export function sortForDigest(explanations: Explanation[]): Explanation[] {
   });
 }
 
-// Unchanged HOLDs get a shorter block so the digest stays readable; everything else gets the full reasoning.
-export function stockBlock(explanation: Explanation): string {
-  const compact = !explanation.changed && explanation.signal === 'HOLD';
-  const changeText = explanation.changed ? ` (changed from ${explanation.previousSignal})` : '';
-  const lines = [
-    `${explanation.changed ? '❗ ' : ''}${SIGNAL_ICONS[explanation.signal] ?? '⚪'} ${explanation.symbol} (${explanation.name}): ${explanation.signalLabel}${changeText}`,
-  ];
-  if (explanation.priceLine) lines.push(explanation.priceLine);
-  lines.push(scoreSentence(explanation));
-  lines.push(explanation.zoneLine);
-  lines.push(explanation.confidenceLine);
+function signedPosition(explanation: Explanation): string | null {
+  const position = explanation.position;
+  if (!position) return null;
+  const shares = `your ${formatNumber(position.quantity, 0)} shares`;
+  const pct = formatNumber(Math.abs(position.pnlPct), 1);
+  if (Number(position.pnlPct.toFixed(1)) === 0) return `▪️ You're level on ${shares}`;
+  const up = position.pnlPct > 0;
+  return `${up ? '📈' : '📉'} You're ${up ? 'up' : 'down'} ${pct}% on ${shares} (about Rs ${formatNumber(Math.abs(position.pnlRs), 0)})`;
+}
 
-  const reasons = compact ? explanation.reasons.slice(0, COMPACT_REASON_COUNT) : explanation.reasons;
-  if (reasons.length > 0) {
-    lines.push('Why:');
-    for (const reason of reasons) lines.push(`• ${reason}`);
-  }
-  lines.push(`👉 What to do: ${explanation.action}`);
+// The answer first, then the reason. The score breakdown stays on the stock page.
+export function stockBlock(explanation: Explanation): string {
+  const symbol = explanation.symbol.split('.')[0];
+  const previous = explanation.previousSignal ?? '';
+  const heading = [
+    `${explanation.changed ? '❗ ' : ''}${SIGNAL_ICONS[explanation.signal] ?? '⚪'} ${bold(`${symbol}: ${explanation.signalLabel}`)}`,
+    explanation.changed ? `(was ${SIGNAL_LABELS[previous] ?? previous})` : '',
+    explanation.price === null ? '' : `· Rs ${formatNumber(explanation.price, 2)}`,
+  ];
+  const lines = [heading.filter(Boolean).join(' ')];
+  const position = signedPosition(explanation);
+  if (position) lines.push(position);
+  lines.push(field('Do', explanation.shortAction));
+  if (explanation.shortWhy) lines.push(field('Why', explanation.shortWhy));
+  if (explanation.sellIf) lines.push(field('Consider selling if', explanation.sellIf));
+  if (explanation.closeTo) lines.push(explanation.closeTo);
+  lines.push(field('Confidence', explanation.confidenceWord));
   return lines.join('\n');
 }
 
@@ -146,29 +157,31 @@ function macroBlock(events: DigestMacroEvent[]): string | null {
   return lines.join('\n');
 }
 
-function activityLine(item: DigestActivity): string {
-  const lines = [`• ${item.symbol} (${item.name}): ${item.label}`, `  ${item.reason}`];
-  if (item.riskLevel === 'high') lines.push(`  ⚠️ High pump-and-dump risk: ${item.riskReasons.join(', ')}. Be careful buying on rumours.`);
-  else if (item.riskLevel === 'medium') lines.push(`  ⚠️ Some risk: ${item.riskReasons.join(', ')}.`);
-  return lines.join('\n');
+// Your stocks: all of them. Rest of the market: only the first few with a strong signal.
+export function pickActivity(activity: DigestActivity[]): { shown: StockActivity[]; hiddenCount: number } {
+  const groups = groupByStock(activity);
+  const marketWide = groups.filter((group) => !group.isTracked && group.isHigh);
+  const shown = [...groups.filter((group) => group.isTracked), ...marketWide.slice(0, MAX_MARKET_WIDE_ACTIVITY)];
+  return { shown, hiddenCount: Math.max(0, marketWide.length - MAX_MARKET_WIDE_ACTIVITY) };
 }
 
-// Tracked stocks: every flag. Rest of the market: only a few high-severity ones.
-export function pickActivity(activity: DigestActivity[]): DigestActivity[] {
-  const tracked = activity.filter((item) => item.isTracked);
-  const marketWide = activity.filter((item) => !item.isTracked && item.severity === 'high').slice(0, MAX_MARKET_WIDE_ACTIVITY);
-  return [...tracked, ...marketWide];
-}
-
-function activityBlock(activity: DigestActivity[]): string | null {
-  const picked = pickActivity(activity);
-  if (picked.length === 0) return null;
-  const tracked = picked.filter((item) => item.isTracked);
-  const others = picked.filter((item) => !item.isTracked);
-  const lines = ['🔍 Unusual activity (public data only, not a buy signal):'];
-  if (tracked.length > 0) lines.push('', 'Your stocks:', ...tracked.map(activityLine));
-  if (others.length > 0) lines.push('', 'Rest of the market:', ...others.map(activityLine));
-  return lines.join('\n');
+// Grouped by what it means for you, so one warning covers every stock under it.
+function activityBlock(activity: DigestActivity[], date: string): string | null {
+  const { shown, hiddenCount } = pickActivity(activity);
+  if (shown.length === 0) return null;
+  const yours = shown.filter((group) => group.isTracked);
+  const risky = shown.filter((group) => !group.isTracked && group.riskLevel === 'high');
+  const others = shown.filter((group) => !group.isTracked && group.riskLevel !== 'high');
+  const allToday = activity.every((item) => item.tradeDate === date);
+  const parts = [title('🔍', allToday ? 'Unusual activity today' : 'New unusual activity')];
+  if (yours.length > 0) parts.push([section('Your stocks'), ...yours.map((group) => bullet(activityEntry(group)))].join('\n'));
+  if (risky.length > 0) {
+    parts.push([`🚨 ${bold('Be careful: possible pump and dump')}`, ...risky.map((group) => bullet(activityEntry(group, true)))].join('\n'));
+  }
+  if (others.length > 0) parts.push([`👀 ${bold('Worth a look')}`, ...others.map((group) => bullet(activityEntry(group)))].join('\n'));
+  if (hiddenCount > 0) parts.push(`${hiddenCount} more on the Activity page.`);
+  parts.push(italic('Not a buy signal. Check the news first.'));
+  return parts.join('\n\n');
 }
 
 export function buildDigestBlocks(input: DigestInput): string[] {
@@ -189,17 +202,17 @@ export function buildDigestBlocks(input: DigestInput): string[] {
 
   if (input.holdings.length > 0) {
     const changedCount = input.holdings.filter((item) => item.changed).length;
-    const header = `📊 Your holdings (${input.holdings.length})${changedCount > 0 ? `: ${changedCount} signal(s) changed, shown first` : ''}\n\n${HOW_TO_READ}`;
-    blocks.push(header);
+    const header = `📊 ${bold(`Your holdings (${input.holdings.length})`)}${changedCount > 0 ? `: ${changedCount} changed, shown first` : ''}`;
+    blocks.push(`${header}\n${italic(HOLDINGS_NOTE)}`);
     for (const explanation of sortForDigest(input.holdings)) blocks.push(stockBlock(explanation));
   }
 
   if (input.watchlist.length > 0) {
-    blocks.push('👀 Watchlist stocks worth a look (BUY signals or changes):');
+    blocks.push(`👀 ${bold('Watchlist stocks worth a look')} (BUY signals or changes)`);
     for (const explanation of sortForDigest(input.watchlist)) blocks.push(stockBlock(explanation));
   }
 
-  const activity = activityBlock(input.activity);
+  const activity = activityBlock(input.activity, input.date);
   if (activity) blocks.push(activity);
 
   if (input.newResults && input.newResults.length > 0) {

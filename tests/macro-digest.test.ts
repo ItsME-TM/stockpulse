@@ -123,15 +123,16 @@ describe('digest', () => {
   });
 
   it('shows all tracked activity but only a few high market-wide flags', () => {
-    const base = { name: 'x', label: 'Volume spike', reason: 'r', riskLevel: null, riskReasons: [] };
+    const base = { key: 'k', type: 'volume_spike', tradeDate: '2026-11-24', name: 'x', label: 'Volume spike', reason: 'r', riskLevel: null, riskReasons: [] };
     const items = [
       { ...base, symbol: 'MINE', severity: 'medium', isTracked: true },
       ...Array.from({ length: 8 }, (_, index) => ({ ...base, symbol: `S${index}`, severity: 'high', isTracked: false })),
       { ...base, symbol: 'LOW', severity: 'medium', isTracked: false },
     ];
-    const picked = pickActivity(items);
-    expect(picked[0].symbol).toBe('MINE');
-    expect(picked).toHaveLength(6);
+    const { shown, hiddenCount } = pickActivity(items);
+    expect(shown[0].symbol).toBe('MINE');
+    expect(shown).toHaveLength(6);
+    expect(hiddenCount).toBe(3);
   });
 
   it('splits long digests into messages under the limit', () => {
@@ -140,7 +141,7 @@ describe('digest', () => {
     const messages = packMessages(blocks);
     expect(messages.length).toBeGreaterThan(1);
     for (const message of messages) expect(message.length).toBeLessThanOrEqual(3800);
-    expect(messages.join('\n')).toContain('How to read this');
+    expect(messages.join('\n').match(/EAST: SELL/g)).toHaveLength(25);
   });
 
   it('factor lookup works for digest sector lists', () => {

@@ -1,12 +1,14 @@
 // Which free OpenRouter models to use. OpenRouter adds and removes free models all the time, so instead of a fixed
 // list the app reads OpenRouter's live model list, keeps the models that are free right now and ranks them.
 // OPENROUTER_MODELS is optional: models named there go first, but only while they are still free.
+// The pick-models job tests the list before the AI jobs run; the models that passed are used ahead of everything else.
+import { loadSavedModels, SavedModels } from './saved-models';
 
 const MODELS_URL = 'https://openrouter.ai/api/v1/models';
 const FETCH_TIMEOUT_MS = 8_000;
 const CACHE_MS = 6 * 60 * 60 * 1000; // the list changes over days, not minutes
 export const FREE_ROUTER = 'openrouter/free'; // OpenRouter picks any free model: always the last fallback
-const MAX_PICKED = 3; // every failed try still counts against the free daily limit, so try only a few
+export const MAX_PICKED = 3; // every failed try still counts against the free daily limit, so try only a few
 const MIN_CONTEXT = 16_000; // report pages and news batches need room
 const SMALL_MODEL_BILLIONS = 20; // "gemma-3-4b"-sized models give weak JSON; used only when nothing bigger is free
 
@@ -44,6 +46,11 @@ export function sizeInBillions(model: CatalogModel): number | null {
   return match ? Number(match[1]) : null;
 }
 
+export function isSmallModel(id: string): boolean {
+  const size = sizeInBillions({ id });
+  return size !== null && size < SMALL_MODEL_BILLIONS;
+}
+
 function supportsJson(model: CatalogModel): boolean {
   const parameters = model.supported_parameters ?? [];
   return parameters.includes('response_format') || parameters.includes('structured_outputs');
@@ -71,11 +78,36 @@ export interface ModelChoice {
   avoid?: string[]; // learned: left out of the ranked ones (still used if configured in OPENROUTER_MODELS)
 }
 
+// "~maker/model-latest" is a second name for a model that is also listed under its own name. Asking both would ask the
+// same model twice, so only the real name is used.
+function isAlias(model: CatalogModel): boolean {
+  return model.id.startsWith('~');
+}
+
+function usableModels(catalog: CatalogModel[]): CatalogModel[] {
+  return catalog.filter(
+    (model) => model.id !== FREE_ROUTER && !isAlias(model) && isFree(model) && writesText(model) && (model.context_length ?? MIN_CONTEXT) >= MIN_CONTEXT,
+  );
+}
+
+function rankModels(models: CatalogModel[]): CatalogModel[] {
+  return [...models].sort((a, b) => {
+    const groupDifference = groupOf(a) - groupOf(b);
+    if (groupDifference !== 0) return groupDifference;
+    return (b.created ?? 0) - (a.created ?? 0); // newer first
+  });
+}
+
+// Pure: the models worth testing, best-ranked first (OPENROUTER_MODELS ahead of the rest).
+export function pickCandidates(catalog: CatalogModel[], preferred: string[], limit: number): string[] {
+  const ranked = rankModels(usableModels(catalog)).map((model) => model.id);
+  const liked = preferred.filter((id) => ranked.includes(id));
+  return [...new Set([...liked, ...ranked])].slice(0, limit);
+}
+
 // Pure: the models to try, in order. Preferred ones (still free) first, then the best-ranked free ones, then the router.
 export function pickFreeModels(catalog: CatalogModel[], preferred: string[] = [], choice: ModelChoice = {}): string[] {
-  const usable = catalog.filter(
-    (model) => model.id !== FREE_ROUTER && isFree(model) && writesText(model) && (model.context_length ?? MIN_CONTEXT) >= MIN_CONTEXT,
-  );
+  const usable = usableModels(catalog);
   const usableIds = new Set(usable.map((model) => model.id));
 
   const picked: string[] = [];
@@ -88,18 +120,23 @@ export function pickFreeModels(catalog: CatalogModel[], preferred: string[] = []
   }
   const avoid = new Set(choice.avoid ?? []);
 
-  const ranked = [...usable].sort((a, b) => {
-    const groupDifference = groupOf(a) - groupOf(b);
-    if (groupDifference !== 0) return groupDifference;
-    return (b.created ?? 0) - (a.created ?? 0); // newer first
-  });
-  for (const model of ranked) {
+  for (const model of rankModels(usable)) {
     if (picked.length >= MAX_PICKED) break;
     if (!picked.includes(model.id) && !avoid.has(model.id)) picked.push(model.id);
   }
 
   picked.push(FREE_ROUTER);
   return picked;
+}
+
+// Pure: the tested models go first (while still free). Places left over are filled from the ranked list, without the models that failed the test.
+export function pickWithSaved(catalog: CatalogModel[], saved: SavedModels, choice: ModelChoice = {}): string[] {
+  const avoid = choice.avoid ?? [];
+  const tested = saved.models.filter((id) => !avoid.includes(id));
+  return pickFreeModels(catalog, tested, {
+    prefer: choice.prefer?.filter((id) => !saved.failed.includes(id)),
+    avoid: [...avoid, ...saved.failed],
+  });
 }
 
 export function preferredModels(): string[] {
@@ -118,6 +155,23 @@ export function fallbackModels(preferred: string[]): string[] {
 
 let cached: { catalog: CatalogModel[]; fetchedAt: number } | null = null;
 
+async function loadCatalog(): Promise<CatalogModel[]> {
+  if (cached && Date.now() - cached.fetchedAt < CACHE_MS) return cached.catalog;
+  const catalog = await fetchCatalog();
+  cached = { catalog, fetchedAt: Date.now() };
+  return catalog;
+}
+
+// The models for the pick-models job to test. The list is read fresh, so today's changes are in it.
+export async function loadCandidates(limit: number): Promise<string[]> {
+  cached = null;
+  try {
+    return pickCandidates(await loadCatalog(), preferredModels(), limit);
+  } catch {
+    return [];
+  }
+}
+
 async function fetchCatalog(): Promise<CatalogModel[]> {
   const response = await fetch(MODELS_URL, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`model list -> ${response.status}`);
@@ -128,12 +182,11 @@ async function fetchCatalog(): Promise<CatalogModel[]> {
 // The models to try now. Reading the list is free (it is not a chat call); the list is cached for a few hours.
 export async function loadModels(choice: ModelChoice = {}): Promise<string[]> {
   const preferred = preferredModels();
-  if (cached && Date.now() - cached.fetchedAt < CACHE_MS) return pickFreeModels(cached.catalog, preferred, choice);
+  const saved = await loadSavedModels();
   try {
-    const catalog = await fetchCatalog();
-    cached = { catalog, fetchedAt: Date.now() };
-    return pickFreeModels(catalog, preferred, choice);
+    const catalog = await loadCatalog();
+    return saved ? pickWithSaved(catalog, saved, choice) : pickFreeModels(catalog, preferred, choice);
   } catch {
-    return fallbackModels(preferred); // not cached, so the next call tries the list again
+    return fallbackModels(saved ? saved.models : preferred); // not cached, so the next call tries the list again
   }
 }

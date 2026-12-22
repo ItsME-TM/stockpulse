@@ -146,6 +146,25 @@ export function answeringModel(requested: string, reported: string | undefined):
   return requested;
 }
 
+// One question to one model, no retry and no fallback. Used to test models (lib/llm/model-check.ts).
+export async function askModel<T>(
+  model: string,
+  systemPrompt: string,
+  userPrompt: string,
+  schema: JsonSchema<T>,
+  deadline: Deadline,
+  limitMs: number,
+): Promise<LlmResult<T>> {
+  const messages: ChatMessage[] = [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userPrompt },
+  ];
+  const reply = await callOnce(model, messages, deadline, limitMs);
+  const parsed = parseWithSchema(reply.content, schema);
+  if (!parsed.ok) throw new Error(`${model}: invalid JSON (${parsed.error})`);
+  return { data: parsed.value, model: reply.model };
+}
+
 // Tries each model in order. For one model: one call, and if the JSON is invalid, ONE repair retry.
 // With a deadline, calls are shortened to fit and OutOfTimeError is thrown instead of starting a call that can't finish.
 // choice: models to try first or skip, learned from how their past answers turned out (stock analysis only).

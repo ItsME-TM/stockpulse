@@ -42,6 +42,7 @@ on:
           - shareholders
           - scrape-news
           - link-news
+          - pick-models
           - summarize
           - market-brief
           - analyze-stocks
@@ -76,6 +77,7 @@ jobs:
               scripts/call-job.sh events
               scripts/call-job.sh scrape-news
               scripts/call-job.sh link-news
+              scripts/call-job.sh pick-models
               scripts/call-job.sh summarize
               scripts/call-job.sh market-brief
               scripts/call-job.sh analyze-stocks
@@ -84,6 +86,7 @@ jobs:
             news-pipeline)
               scripts/call-job.sh scrape-news
               scripts/call-job.sh link-news
+              scripts/call-job.sh pick-models
               scripts/call-job.sh summarize ;;
             backfill)
               scripts/call-job.sh market-data "backfill=1"
@@ -117,6 +120,7 @@ jobs:
               run_job events
               run_job scrape-news
               run_job link-news
+              run_job pick-models   # tests the free AI models; the AI jobs below use the best three
               run_job summarize
               run_job market-brief "mode=pre"
               run_job notify "mode=morning" ;;
@@ -129,6 +133,7 @@ jobs:
               run_job fundamentals "stats=1"   # the digest's screener numbers use ratios + stats
               run_job scrape-news
               run_job link-news
+              run_job pick-models   # tests the free AI models; the AI jobs below use the best three
               run_job summarize
               run_job analyze-stocks
               run_job market-brief

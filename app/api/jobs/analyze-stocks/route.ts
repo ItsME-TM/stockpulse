@@ -11,7 +11,7 @@ import { RACE_CALL_LIMIT_MS, RACE_MODELS } from '@/lib/jobs/ai-pace';
 import { finishWithin, RaceGate, runPool } from '@/lib/jobs/ai-pool';
 import { ANALYST_SYSTEM } from '@/lib/llm/prompts/prompts';
 import { StockAnalysisOutput, stockAnalysisBatchSchema } from '@/lib/llm/schemas';
-import { confidence, finalScore, holdBandPct, MAX_SCALED_ADJUSTMENT, quantScore, signalFromScore } from '@/lib/scoring/scores';
+import { confidence, confidenceCeiling, finalScore, holdBandPct, MAX_SCALED_ADJUSTMENT, quantScore, signalFromScore } from '@/lib/scoring/scores';
 import { buildStockInputs, StockInputs } from '@/lib/scoring/stock-inputs';
 import { percentChange } from '@/lib/indicators/compute';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
@@ -70,7 +70,8 @@ function buildRow(inputs: StockInputs, analysisDate: string, llm: StockAnalysisO
   const computedConfidence = confidence(final, inputs.coverage, inputs.articlesIn14Days, inputs.dataAgeDays, inputs.avgTurnoverRs);
   const rawConfidence = llm ? Math.min(computedConfidence, round2((computedConfidence + llm.confidence) / 2 + 0.05)) : computedConfidence;
   // Adjusted by how often past signals at this confidence were right; the raw value is kept for the next calibration.
-  const blendedConfidence = calibrateConfidence(rawConfidence, calibration.confidenceMap);
+  // ...but never above the thin-news / thin-trading caps (calibration could otherwise lift it past them).
+  const blendedConfidence = Math.min(calibrateConfidence(rawConfidence, calibration.confidenceMap), confidenceCeiling(inputs.articlesIn14Days, inputs.avgTurnoverRs));
   const computedScores = {
     ...(inputs.prompt.computed_scores as Record<string, unknown>),
     weights: calibration.weights,

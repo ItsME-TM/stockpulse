@@ -6,7 +6,7 @@ import { sendTelegramMessages, telegramConfigured } from '@/lib/notify/telegram'
 import { AnalysisForExplain, Explanation, explainAnalysis } from '@/lib/notify/explain';
 import { buildDigestBlocks, DigestMacroEvent, packMessages } from '@/lib/notify/digest';
 import { loadRecentMacroEvents } from '@/lib/macro/events';
-import { loadActivity } from '@/lib/notify/activity';
+import { loadActivity, markActivitySent, onlyUnsentActivity } from '@/lib/notify/activity';
 import { resolveOwner } from '@/lib/db/owner';
 import { loadRuleChecks } from '@/lib/rules/load';
 import { brokenRules } from '@/lib/rules/rules';
@@ -282,7 +282,7 @@ const handler = createJobRoute('notify', async (request) => {
   const [explanations, macroEvents, activity, personal, directorDealings, newResults, whaleDigest, healthProblems, breadth, connected, footprints] = await Promise.all([
     isMorning ? Promise.resolve({ holdings: [], watchlist: [] }) : loadExplanations(heldIds, watchedIds, today),
     loadMacroEvents(lookbackDays, (trackedStocks ?? []) as TrackedStockInfo[], heldIds),
-    loadActivity(addDays(today, -lookbackDays), trackedIds),
+    loadActivity(addDays(today, -lookbackDays), trackedIds).then((items) => onlyUnsentActivity(items, today)),
     loadPersonalBlocks(isMorning, today),
     loadDirectorDealings(addDays(today, -lookbackDays), trackedIds),
     loadNewResults(trackedIds),
@@ -315,10 +315,12 @@ const handler = createJobRoute('notify', async (request) => {
   const messages = packMessages(blocks);
 
   if (!telegramConfigured()) return { processed: 0, note: 'Telegram not configured; digest not sent' };
-  await sendTelegramMessages(messages);
+  await sendTelegramMessages(messages, { formatted: true });
   // Only after a successful send, so a failed send repeats the results next time.
   await markResultsSent(db, newResults.map((row) => row.reportId));
   await markMovesAlerted(whaleDigest.newestCreatedAt);
+  // The digest is out, so a problem here must not fail the job: at worst the next digest repeats the activity.
+  await markActivitySent(activity, today).catch((error) => console.error('digest mark activity', error));
   // The push only says the digest is in Telegram, so it goes after a successful Telegram send. Never fails the job.
   const push = await pushToOwner(await resolveOwner(db).catch(() => null), 'digests', digestPush(isMorning ? 'morning' : 'evening', brief?.headline));
   const resultsNote = newResults.length > 0 ? `; ${newResults.length} new result(s)` : '';

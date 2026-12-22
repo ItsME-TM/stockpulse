@@ -148,7 +148,8 @@ you can also ask the Telegram bot.
 
 **Delivery**
 
-- **Telegram digests** every morning and evening (with broken rules, coming dividends, new results and director dealings), a
+- **Telegram digests** every morning and evening (with broken rules, coming dividends, new results and director dealings),
+  written answer-first, one entry per stock; unusual activity is sent once, so the next digest only has what is new. Also a
   **Saturday weekly report** (your week vs the ASPI, best/worst, trades due for review, next two weeks, goal progress), live
   alerts during trading, failure alerts, and a **bot you can ask and record trades with** (`/portfolio`, `/stock JKH`,
   `/buy JKH 1000 18.50 cheap vs peers`, `/undo`...).

@@ -1,6 +1,6 @@
 // Tests: confidence cap for thinly traded stocks and the HOLD band from each stock's volatility.
 import { describe, expect, it } from 'vitest';
-import { confidence, gradeSignal, holdBandPct, liquidityCap } from '@/lib/scoring/scores';
+import { confidence, confidenceCeiling, gradeSignal, holdBandPct, liquidityCap } from '@/lib/scoring/scores';
 import { averageTurnoverRs } from '@/lib/scoring/stock-inputs';
 import { gradeVsMarket, OutcomeRow } from '@/lib/scoring/accuracy';
 import { confidenceDescription } from '@/lib/notify/explain';
@@ -15,6 +15,13 @@ describe('liquidity cap', () => {
     expect(strong).toBeGreaterThan(0.6);
     expect(confidence(90, 4, 10, 0, 500_000)).toBe(0.4);
     expect(confidence(90, 4, 10, 0, 50_000_000)).toBe(strong);
+  });
+
+  it('gives the ceiling that calibration must not lift confidence past', () => {
+    expect(confidenceCeiling(10, 2_000_000)).toBe(0.55);
+    expect(confidenceCeiling(1, 2_000_000)).toBe(0.5);
+    expect(confidenceCeiling(10, 500_000)).toBe(0.4);
+    expect(confidenceCeiling(10, 50_000_000)).toBe(1);
   });
 
   it('measures rupees traded per day from the last 20 sessions', () => {

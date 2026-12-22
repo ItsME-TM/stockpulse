@@ -165,6 +165,16 @@ export function liquidityCap(avgTurnoverRs: number | null): number | null {
   return null;
 }
 
+// The hard limits on confidence (thin news, thin trading). Applied again after calibration, so the calibrated
+// value can never show more than the explanation says it is capped at.
+export function confidenceCeiling(articlesIn14Days: number, avgTurnoverRs: number | null = null): number {
+  let ceiling = 1;
+  if (articlesIn14Days < THIN_COVERAGE_ARTICLES) ceiling = Math.min(ceiling, THIN_COVERAGE_CAP);
+  const cap = liquidityCap(avgTurnoverRs);
+  if (cap !== null) ceiling = Math.min(ceiling, cap);
+  return ceiling;
+}
+
 export function confidence(score: number, coverage: number, articlesIn14Days: number, dataAgeDays: number, avgTurnoverRs: number | null = null): number {
   let value = 0.3 + (Math.abs(score) / 100) * 0.5 + Math.min(coverage, 4) * 0.05;
   if (dataAgeDays > STALE_DATA_DAYS) value -= 0.15;

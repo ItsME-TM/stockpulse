@@ -158,19 +158,34 @@ jobs:
           esac
           exit "$failed"
 
-      # Optional: needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID repository secrets; skipped quietly without them.
+      # Tells you on Telegram when a run fails. Uses the app's own bot (the app's /api/jobs/alert route, with the cron
+      # secret this workflow already has), so no extra GitHub secrets are needed. If the app itself can't be reached,
+      # TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID repository secrets are used instead, when they are set.
       - name: Telegram alert on failure
         if: failure()
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          WHAT: ${{ github.event.inputs.job || github.event.action }}
+          RUN_ID: ${{ github.run_id }}
+          SLOT: ${{ github.event.action }}
+          MANUAL_JOB: ${{ github.event.inputs.job }}
         run: |
+          if [ -n "$MANUAL_JOB" ]; then
+            QUERY="slot=manual&job=${MANUAL_JOB}&run=${RUN_ID}"
+          else
+            QUERY="slot=${SLOT}&run=${RUN_ID}"
+          fi
+          if curl -sSf --max-time 40 -H "x-cron-secret: ${CRON_SECRET}" "${APP_URL}/api/jobs/alert?${QUERY}"; then
+            echo
+            echo "Alert sent through the app"
+            exit 0
+          fi
+          echo "The app could not send the alert"
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
-            echo "Telegram secrets not set; skipping alert"
+            echo "::warning::No alert was sent: the app failed and the TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secrets are not set"
             exit 0
           fi
           curl -sS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-            --data-urlencode "text=StockPulse job failed (${WHAT}). Details: ${RUN_URL}" > /dev/null
+            --data-urlencode "text=StockPulse: a run failed (${MANUAL_JOB:-$SLOT}), and the app could not be reached. Details: ${RUN_URL}" > /dev/null

@@ -3,6 +3,7 @@
 // OPENROUTER_MODELS is optional: models named there go first, but only while they are still free.
 // The pick-models job tests the list before the AI jobs run; the models that passed are used ahead of everything else.
 import { loadSavedModels, SavedModels } from './saved-models';
+import { loadGeminiModels, withGeminiBackup } from './gemini';
 
 const MODELS_URL = 'https://openrouter.ai/api/v1/models';
 const FETCH_TIMEOUT_MS = 8_000;
@@ -180,7 +181,13 @@ async function fetchCatalog(): Promise<CatalogModel[]> {
 }
 
 // The models to try now. Reading the list is free (it is not a chat call); the list is cached for a few hours.
+// With GEMINI_API_KEY set, Gemini models are added as a backup just before openrouter/free (lib/llm/gemini.ts).
 export async function loadModels(choice: ModelChoice = {}): Promise<string[]> {
+  const [openRouter, gemini] = await Promise.all([loadOpenRouterModels(choice), loadGeminiModels()]);
+  return withGeminiBackup(openRouter, gemini, FREE_ROUTER);
+}
+
+async function loadOpenRouterModels(choice: ModelChoice): Promise<string[]> {
   const preferred = preferredModels();
   const saved = await loadSavedModels();
   try {

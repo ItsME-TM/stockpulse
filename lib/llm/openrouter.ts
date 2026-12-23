@@ -5,6 +5,7 @@ type JsonSchema<T> = ZodType<T, ZodTypeDef, unknown>;
 import { consumeBudget } from './budget';
 import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
 import { FREE_ROUTER, loadModels, ModelChoice } from './models';
+import { GEMINI_CHAT_URL, geminiApiModel, isGeminiModel } from './gemini';
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const MAX_BACKOFF_MS = 8000;
@@ -106,13 +107,14 @@ async function callOnce(model: string, messages: ChatMessage[], deadline?: Deadl
 async function sendAndRead(model: string, messages: ChatMessage[], signal: AbortSignal, timeoutMs: number, deadline?: Deadline): Promise<Reply> {
   let response: Response;
   try {
-    response = await fetch(OPENROUTER_URL, {
+    const target = chatTarget(model);
+    response = await fetch(target.url, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+        Authorization: `Bearer ${target.apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ model, messages, temperature: 0.2, response_format: { type: 'json_object' } }),
+      body: JSON.stringify({ model: target.model, messages, temperature: 0.2, response_format: { type: 'json_object' } }),
       signal,
     });
   } catch (error) {
@@ -138,6 +140,12 @@ async function sendAndRead(model: string, messages: ChatMessage[], signal: Abort
   const content = json.choices?.[0]?.message?.content;
   if (!content) throw new Error(`${model} returned no content`);
   return { content, model: answeringModel(model, json.model) };
+}
+
+// Where a call goes: "gemini:..." models to Google's OpenAI-compatible endpoint (lib/llm/gemini.ts), the rest to OpenRouter.
+export function chatTarget(model: string): { url: string; apiKey: string | undefined; model: string } {
+  if (isGeminiModel(model)) return { url: GEMINI_CHAT_URL, apiKey: process.env.GEMINI_API_KEY, model: geminiApiModel(model) };
+  return { url: OPENROUTER_URL, apiKey: process.env.OPENROUTER_API_KEY, model };
 }
 
 // The router names the model it picked in the reply; per-model accuracy needs that name, not "openrouter/free".

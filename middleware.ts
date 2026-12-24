@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 // Keeps the Supabase session fresh and sends signed-out visitors to /login.
 // /api/jobs/* is excluded: those routes are protected by CRON_SECRET instead.
 // /api/telegram is excluded: Telegram calls it, protected by the webhook secret token and the chat id.
+// /api/wallpaper is excluded: the desktop wallpaper calls it, protected by its own WALLPAPER_TOKEN.
 
 // Next.js quietly loads every visible link ahead of time ("prefetch"). With all the tabs on screen that is a dozen requests
 // at once; if each one renewed the session they would race to use the same one-time refresh token, the losers would clear
@@ -50,5 +51,5 @@ export async function middleware(request: NextRequest) {
 export const config = {
   // The manifest, icons and iPhone launch images (/splash/...) must load without a login, or the phone can't read them when installing.
   // The service worker (/sw.js, phone notifications) too: a redirect to /login would stop it from installing.
-  matcher: ['/((?!api/jobs|api/telegram|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|icon|apple-icon|splash/).*)'],
+  matcher: ['/((?!api/jobs|api/telegram|api/wallpaper$|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|icon|apple-icon|splash/).*)'],
 };

@@ -398,10 +398,10 @@ Put these in `.env.local` (local) and in Vercel (production). Never commit them;
 
 - Every few hours it reads OpenRouter's live model list and keeps the models that cost nothing right now.
 - It ranks them: models that can answer in JSON first, then bigger ones (not 4B/8B), then non-"thinking" ones (those are slow), then the newest.
-- Before the AI work in the morning and evening runs, the `pick-models` job gives the top 8 a small real task (summarise two
+- Before the AI work in the morning and evening runs, the `pick-models` job gives the top 8 (and the next 8 if fewer than 3 pass) a small real task (summarise two
   news items) and saves the best 3 that answered properly in `ai_models_daily`. Full-size models come first, then the fastest.
-- AI jobs ask those 3 (for up to 24 hours, while they are still free). With no recent test, or before migration 0022, they use the
-  best 3 of the ranked list.
+- AI jobs ask those 3 (for up to 24 hours, while they are still free). If fewer passed, models that passed in the last 3 days fill
+  the places; untested ones are not used. With no usable test, or before migration 0022, they use the best 3 of the ranked list.
 - Names like `~maker/model-latest` are skipped: they are a second name for a model already on the list.
 - If all 3 fail it tries `openrouter/free` (OpenRouter picks any free model) as the last fallback.
 - A model that answers "gone" (404, e.g. "unavailable for free") is skipped for the rest of that run.
@@ -688,7 +688,7 @@ so jobs stop before that and report `remaining`; the scheduler calls them again.
 | `intraday` | Live price check during trading hours: price rules, journal stops/targets, trailing stops, big moves; Telegram only when something new triggers | No |
 | `scrape-news` | Read RSS feeds, Google News per stock, CSE announcements. Skips duplicates | No |
 | `link-news` | Match articles to your stocks / the market, fetch full text, drop irrelevant ones | No |
-| `pick-models` | Tests OpenRouter's free models with a small task and saves the best three for the AI jobs that follow (`ai_models_daily`) | Yes (up to 8 calls) |
+| `pick-models` | Tests OpenRouter's free models with a small task and saves the best three for the AI jobs that follow (`ai_models_daily`) | Yes (up to 16 calls) |
 | `summarize` | Summaries, sentiment, impact, economy factors (5 articles per AI call) | Yes |
 | `market-brief` | Market summary and mood. `?mode=pre` for the pre-open brief | Yes |
 | `analyze-stocks` | Buy / Hold / Sell per holding (one stock per AI call) | Yes |

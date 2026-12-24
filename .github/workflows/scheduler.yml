@@ -112,6 +112,10 @@ jobs:
           run_job() {
             scripts/call-job.sh "$@" || failed=1
           }
+          # For steps the evening catch-up runs again: only a failed catch-up marks the run as failed.
+          try_job() {
+            scripts/call-job.sh "$@" || echo "$1 failed; the catch-up at the end tries again"
+          }
           case "$SLOT" in
             morning)
               # World markets closed overnight, so their prices are fresh before the morning brief.
@@ -134,9 +138,9 @@ jobs:
               run_job scrape-news
               run_job link-news
               run_job pick-models   # tests the free AI models; the AI jobs below use the best three
-              run_job summarize
-              run_job analyze-stocks
-              run_job market-brief
+              try_job summarize
+              try_job analyze-stocks
+              try_job market-brief
               run_job evaluate
               run_job notify
               # Slow PDF/report reading after the digest, so it never holds it up.

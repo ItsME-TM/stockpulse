@@ -387,6 +387,7 @@ Put these in `.env.local` (local) and in Vercel (production). Never commit them;
 | `OPENROUTER_API_KEY` | OpenRouter API key |
 | `OPENROUTER_MODELS` | Optional. Free models you prefer, tried first while they are still free (see below) |
 | `CRON_SECRET` | Random string that protects `/api/jobs/*` |
+| `WALLPAPER_TOKEN` | Optional. Lets the Horizon desktop wallpaper read `/api/wallpaper` (read-only: percentages and signals, no share counts or rupee values). Make one with `openssl rand -hex 32`, 32 characters at least; use a different value from `CRON_SECRET`. Change it to cut off a lost PC |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token (optional: without it, no messages and no bot) |
 | `TELEGRAM_CHAT_ID` | Your Telegram chat ID (the only chat the bot answers) |
 | `TELEGRAM_USER_ID` | Optional. Your Supabase user id, for the bot and the digest's personal parts. Only needed with more than one user |
@@ -771,6 +772,7 @@ app/
   market/ world/ screener/ ideas/ compare/ news/ activity/ whales/ portfolio/ risk/ performance/ wealth/ accuracy/ admin/ login/ stocks/[symbol]/
   api/jobs/<job>/route.ts  Scheduled job routes
   api/telegram/route.ts    Telegram bot webhook (commands)
+  api/wallpaper/route.ts   Read-only feed for the Horizon desktop wallpaper
   api/export/route.ts      CSV downloads (trades, journal, holdings) of the signed-in user's data
   layout.tsx template.tsx loading.tsx   Shell and navigation, page-enter animation, loading skeleton (+ one per page)
   manifest.ts icon.tsx apple-icon.tsx   Installable app (PWA) files

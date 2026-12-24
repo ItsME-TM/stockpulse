@@ -1,4 +1,5 @@
 // Pulls the readable article text out of a news web page (Readability).
+// jsdom stays on 26: from 27 it needs ES modules that Vercel's runtime can't load, and link-news answers 500.
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import { fetchText } from './fetcher';

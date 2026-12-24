@@ -1,7 +1,7 @@
-import { ZodType, ZodTypeDef } from 'zod';
+import { ZodType } from 'zod';
 
 // Output type T, any input type (schemas with .default() accept more than they return).
-type JsonSchema<T> = ZodType<T, ZodTypeDef, unknown>;
+type JsonSchema<T> = ZodType<T, unknown>;
 import { consumeBudget } from './budget';
 import { Deadline, OutOfTimeError } from '@/lib/jobs/deadline';
 import { FREE_ROUTER, loadModels, ModelChoice } from './models';

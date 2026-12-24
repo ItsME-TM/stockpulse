@@ -130,14 +130,15 @@ export function pickFreeModels(catalog: CatalogModel[], preferred: string[] = []
   return picked;
 }
 
-// Pure: the tested models go first (while still free). Places left over are filled from the ranked list, without the models that failed the test.
+// Pure: the tested models go first (while still free), then ones that passed in the last days, then the router.
+// Untested models are never used here: on 2026-12-24 two of them filled the empty places, and one couldn't write text at all.
+// Falls back to the ranked list only when nothing tested is left.
 export function pickWithSaved(catalog: CatalogModel[], saved: SavedModels, choice: ModelChoice = {}): string[] {
   const avoid = choice.avoid ?? [];
-  const tested = saved.models.filter((id) => !avoid.includes(id));
-  return pickFreeModels(catalog, tested, {
-    prefer: choice.prefer?.filter((id) => !saved.failed.includes(id)),
-    avoid: [...avoid, ...saved.failed],
-  });
+  const free = new Set(usableModels(catalog).map((model) => model.id));
+  const tested = [...saved.models, ...saved.recent].filter((id) => free.has(id) && !avoid.includes(id)).slice(0, MAX_PICKED);
+  if (tested.length === 0) return pickFreeModels(catalog, [], choice);
+  return [...tested, FREE_ROUTER];
 }
 
 export function preferredModels(): string[] {
@@ -194,6 +195,6 @@ async function loadOpenRouterModels(choice: ModelChoice): Promise<string[]> {
     const catalog = await loadCatalog();
     return saved ? pickWithSaved(catalog, saved, choice) : pickFreeModels(catalog, preferred, choice);
   } catch {
-    return fallbackModels(saved ? saved.models : preferred); // not cached, so the next call tries the list again
+    return fallbackModels(saved ? [...saved.models, ...saved.recent].slice(0, MAX_PICKED) : preferred); // not cached, so the next call tries the list again
   }
 }

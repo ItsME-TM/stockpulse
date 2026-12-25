@@ -19,10 +19,24 @@ export async function getSessionClient() {
   });
 }
 
-// cache(): the layout and the page both call this during one page render. Each call is a network
-// round trip to Supabase, so sharing one result per request makes every page noticeably faster.
+/** The signed-in user, as far as the pages need to know. */
+export interface SessionUser {
+  id: string;
+  email: string | null;
+}
+
+/** Reads the user from a verified login token, or null when nobody is signed in. */
+export function userFromClaims(claims: { sub?: unknown; email?: unknown } | null | undefined): SessionUser | null {
+  if (typeof claims?.sub !== 'string' || !claims.sub) return null;
+  return { id: claims.sub, email: typeof claims.email === 'string' && claims.email ? claims.email : null };
+}
+
+// cache(): the layout and the page both call this during one page render, so they share one result.
+// The middleware has already asked Supabase whether this login is still good. Here getClaims() checks the token's
+// signature on this server instead of asking again, so a page makes one login request, not two. (A project that still
+// signs tokens with the old shared secret can't be checked here: getClaims() then asks Supabase, as before.)
 export const getCurrentUser = cache(async () => {
   const client = await getSessionClient();
-  const { data } = await client.auth.getUser();
-  return { client, user: data.user };
+  const { data } = await client.auth.getClaims();
+  return { client, user: userFromClaims(data?.claims) };
 });

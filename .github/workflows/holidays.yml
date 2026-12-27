@@ -1,0 +1,32 @@
+name: Market holidays
+
+# Once a month: saves Sri Lankan public holidays from this month to 12 months ahead in market_holidays, so the
+# trading-day jobs skip them. GitHub can start scheduled runs hours late; that does not matter here, and a missed
+# month does not either, because every run looks a year ahead.
+on:
+  schedule:
+    - cron: '23 1 1 * *' # the 1st of each month, 06:53 Sri Lanka time
+  workflow_dispatch: # Actions -> Market holidays -> Run workflow
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Save the holidays
+        run: bash scripts/call-job.sh holidays
+
+      - name: Telegram alert on failure
+        if: failure()
+        run: |
+          curl -sSf --max-time 40 -H "x-cron-secret: ${CRON_SECRET}" \
+            "${APP_URL}/api/jobs/alert?slot=manual&job=holidays&run=${{ github.run_id }}" \
+            || echo "::warning::The app could not send the alert"

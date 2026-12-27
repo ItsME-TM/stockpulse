@@ -42,6 +42,7 @@ const JOB_BUTTONS = [
   { job: 'notify', label: 'Notify' },
   { job: 'notify', label: 'Weekly report', query: 'mode=weekly' },
   { job: 'cleanup', label: 'Cleanup' },
+  { job: 'holidays', label: 'Market holidays' },
 ];
 const STALE_SOURCE_HOURS = 24;
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -435,7 +435,8 @@ Do these once, in order, on `/admin` (or with the GitHub **Run workflow** button
 7. **Connect Telegram bot**, then send `/help` to it.
 8. On **Risk → Your rules**, add your rules (and targets under *Rebalance*). On **Performance**, enter the T-bill rate, press
    **Start tracking**, enter the **inflation** rate and set a **Wealth goal**. On **Wealth**, add your FDs, T-bills and savings.
-9. Add CSE holidays to the `market_holidays` table (`date`, `name`) so jobs skip them.
+9. **Market holidays** once: saves Sri Lankan public holidays for the next 12 months, so the trading-day jobs skip them. After that a
+   GitHub action does it on the 1st of each month.
 10. **Top-20 shareholders (Whales)**, repeated until `remaining: 0` (reads the shareholder lists from the report PDFs; no AI).
     Then on **Whales**, add the investors you want to follow with every way the filings write their names.
 11. **Price history, all stocks (backtest)**, repeated until `remaining: 0` (one year of prices for every stock, ~25 presses).
@@ -488,7 +489,7 @@ The CSE trades 09:30 to 14:30, so the morning digest arrives before the open and
 |---|---|
 | Saturday 10:00 | **Evidence** (what happened next) → **Weekly report** (now with ideas, market value and net worth) + Cleanup (clears article text older than 90 days) + Read reports + Top-20 shareholder lists + price history for new listings | 📩 Weekly report |
 | Sunday | Nothing |
-| CSE holidays | Skipped automatically, if listed in `market_holidays` |
+| CSE holidays | Skipped automatically (`market_holidays`, filled on the 1st of each month by the **Market holidays** GitHub action). When the CSE closes on an extra day, add it to the table by hand |
 | Any failure | 📩 Telegram alert with a link to the GitHub log (needs the Telegram GitHub secrets) |
 | Any time | The bot answers your commands |
 
@@ -697,6 +698,7 @@ so jobs stop before that and report `remaining`; the scheduler calls them again.
 | `analyze-stocks` | Buy / Hold / Sell per holding (one stock per AI call) | Yes |
 | `evaluate` | Score past signals after 1, 5 and 20 trading days, then re-learn the score weights, confidence and AI-nudge size per model (`scoring_calibration`), all graded against the ASPI | No |
 | `notify` | Telegram digest. `?mode=morning` for the morning one, `?mode=weekly` for the Saturday report | No |
+| `holidays` | Sri Lankan public holidays from this month to 12 months ahead → `market_holidays`: the Central Bank's yearly list, or Google's calendar for a year it has not published. Only adds missing dates | No |
 | `cleanup` | Clear article text older than 90 days (keeps summaries) and delete job-run logs older than 180 days | No |
 
 The Telegram bot is not a job: `app/api/telegram/route.ts` answers each command as it arrives (protected by the webhook
@@ -738,7 +740,7 @@ rules, settings) are visible only to you.
 | `market_brief` | Daily market summary and mood | 0001 |
 | `prediction_outcomes` | How each signal performed later | 0001 |
 | `job_runs` / `llm_usage` | Job log, AI calls per day | 0001 |
-| `market_holidays` | CSE holidays (date, name) | 0001 |
+| `market_holidays` | CSE holidays (holiday_date, name) | 0001 |
 | `market_events` | Economy events (factor, direction, source: AI, admin, price, flow) | 0002 |
 | `activity_signals` | Unusual activity and disclosures with risk level | 0002 |
 | `commodity_prices` | World price closes | 0003 |
@@ -796,6 +798,7 @@ lib/
   events/ directors/       Dividend / AGM calendar, director dealings
   alerts/                  Live (intraday) alert checks
   ideas/ evidence/         Weekly idea list, "what happened next" studies
+  holidays/                Reads the public holiday lists
   wealth/                  Net worth, other holdings, maturities
   whales/                  Top-20 list reader, name cleaning and matching, list changes, holdings, ownership concentration
   quality/ groups/         F-score, Altman Z and red flags; business groups from the top-20 lists

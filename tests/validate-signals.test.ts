@@ -41,7 +41,7 @@ describe('old vs new rules', () => {
   it('learns from older signals only and tests on the newest ones', () => {
     const result = compareRules(samples(600));
     expect(result).not.toBeNull();
-    expect(result!.trainCases).toBe(420);
+    expect(result!.trainCases).toBe(416); // days 416-419 are left out: their 5-day results reach into the test
     expect(result!.testCases).toBe(180);
     expect(result!.testFrom).toBe(day(420));
     const [oldRules, newRules, hold] = result!.rules;

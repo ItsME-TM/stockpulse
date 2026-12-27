@@ -4,12 +4,16 @@ import { unstable_cache } from 'next/cache';
 import { getServiceClient } from '@/lib/db/server';
 import { ANALYSIS_CACHE_SECONDS, ANALYSIS_TAG } from '@/lib/db/cache';
 import { addDays, todaySLT } from '@/lib/dates';
-import { loadAspi, loadCloses } from '@/lib/performance/load';
+import { DIVIDEND_TAX_PCT } from '@/lib/events/income';
+import { loadAspi } from '@/lib/performance/load';
 import { simulateFollowingAi, SimulationResult } from './simulate';
+import { fillForward } from './total-return';
+import { loadTotalReturns } from './total-return-load';
 
 const LOOKBACK_DAYS = 365;
 const PAGE_SIZE = 1000; // Supabase returns at most 1000 rows per request
 const MAX_PAGES = 20;
+const PRICE_LEAD_DAYS = 30; // finds the last price of a stock that did not trade on the first day
 
 async function loadSignals(client: SupabaseClient, since: string): Promise<Map<number, [string, string][]>> {
   const signals = new Map<number, [string, string][]>();
@@ -36,8 +40,13 @@ async function replay(client: SupabaseClient): Promise<SimulationResult | null> 
   const signals = await loadSignals(client, since);
   if (signals.size === 0) return null;
   const firstDate = Array.from(signals.values()).reduce((earliest, list) => (list[0][0] < earliest ? list[0][0] : earliest), todaySLT());
-  const [closes, aspi] = await Promise.all([loadCloses(client, Array.from(signals.keys()), firstDate), loadAspi(client, firstDate)]);
+  // Splits undone, dividends counted after tax (this is about money in your pocket).
+  const [returns, aspi] = await Promise.all([
+    loadTotalReturns(client, Array.from(signals.keys()), addDays(firstDate, -PRICE_LEAD_DAYS), DIVIDEND_TAX_PCT),
+    loadAspi(client, firstDate),
+  ]);
   const dates = aspi.map(([date]) => date).filter((date) => date >= firstDate);
+  const closes = new Map(Array.from(returns, ([stockId, series]) => [stockId, fillForward(series, dates)] as [number, [string, number][]]));
   return simulateFollowingAi({ signals, closes, aspi, dates });
 }
 

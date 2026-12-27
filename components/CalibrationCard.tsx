@@ -20,9 +20,9 @@ export function CalibrationCard({ calibration, updatedAt }: { calibration: Calib
       <div>
         <h2 className="font-semibold">How the signals tune themselves</h2>
         <p className="text-sm muted">
-          After each evaluation the app checks which score parts have tracked the next 5 days best and gives them a bit more weight (at most
+          After each evaluation the app checks which score parts added most to predicting the next 5 days and gives them a bit more weight, but only if that worked at least as well as the default weights on newer signals it had not learned from (at most
           half learned, each part kept between 10% and 60%; company facts value, profit growth, quality, director and big-holder moves and unusual trading). It also checks whether confidence matched reality and adjusts new signals.
-          Needs {MIN_SAMPLES} scored signals before it changes anything.
+          Needs at least {MIN_SAMPLES} separate cases (daily signals on one stock overlap, so a week of them counts as one) before it changes anything.
         </p>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
@@ -142,7 +142,7 @@ function NudgeTable({ calibration }: { calibration: Calibration }) {
           </tbody>
         </table>
       </div>
-      <p className="text-xs muted">Models are ranked once they have {MIN_MODEL_CASES} scored signals; each gets its own nudge size from {MIN_SAMPLES}.</p>
+      <p className="text-xs muted">Models are ranked once they have {MIN_MODEL_CASES} separate cases; each gets its own nudge size from {MIN_SAMPLES}.</p>
     </div>
   );
 }

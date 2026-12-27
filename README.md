@@ -608,7 +608,7 @@ The signal always comes from a **number**, never straight from the AI.
    (accumulation and breakouts add, a possible pump-and-dump takes away). Market mood is tilted by a steady 10-day run of
    foreign buying or selling (CSE only publishes that for the whole market).
 5. **Quant score** = 40% technical + 30% news + 15% market mood + 15% company facts (starting weights; the self-calibration
-   moves them toward the parts that predicted returns beyond the ASPI).
+   moves them toward the parts that predicted returns beyond the ASPI, once that has proved itself on newer signals).
 6. The AI analyst reads the inputs and may **adjust** the score by at most **±15** (scaled by how well its past nudges worked), and writes the explanation.
 7. **Signal** from the final score (default levels below; the self-calibration moves the BUY and SELL levels between 10 and 40, to the lowest score where past signals beat the ASPI at least 55% of the time, STRONG = level + 30):
 
@@ -650,12 +650,14 @@ If the AI is unavailable or the daily limit is used up, a **quant-only** signal 
 | Rebalancing | Target % × portfolio value − current value, in whole shares; trades under Rs 25,000 or within 1 point of the target are skipped; holdings without a target are left alone |
 | Realized profit | Per sell: shares × price − fees − shares × your average cost when you sold (saved with the sell). Opening positions use what you really paid, not the start-of-tracking price |
 | Wealth goal | Monthly compounding. "Your real return" and the ASPI's are yearly rates of your tracked period, shown only after 90 days |
-| Following the AI | Each day: equal amounts of every stock rated BUY / STRONG BUY the evening before (cash if none), fees on what changes; compared with the ASPI and with holding every analysed stock |
+| Following the AI | Each day: equal amounts of every stock rated BUY / STRONG BUY the evening before (cash if none), fees on what changes, dividends after tax; compared with the ASPI and with holding every analysed stock |
 | Sector moves | Median % change of the sector's stocks over 5 / 21 / 63 trading days; sectors with one stock are left out |
 | Director dealings | Bought value − sold value per stock; "buying" when purchases are more than twice the sales (and the other way round); market-wide lists only show nets of Rs 1 mn or more |
 | Idea score | Cheap vs sector P/E (+2), strong results (+2), directors buying Rs 1 mn+ (+2), below book while profitable, ROE 15%+, yield 5%+, sector up 2%+ this month, AI Buy (+1 each); weak results (-2), directors selling, sector falling, AI Sell (-1). Needs 2+ good signs, score 4+, Rs 1 mn+ traded a day, no pump-and-dump flag |
 | What happened next | Entry at the close of the trading day after the event; return over 21 / 63 trading days minus the ASPI over the same days; one case per stock, kind and month; fewer than 8 cases = "too few" |
-| Self-calibration | Weights: correlation of each score part with the 5-day return, blended with the defaults (at most half learned, each part 10-60%), after 60 scored signals. Confidence: moved toward the actual hit rate of its band (20+ cases), more cases = more trust |
+| Self-calibration | Weights: how much each score part adds to predicting the 5-day return beyond the ASPI, all parts fitted together (newer signals count more, moves capped at 15%), blended with the defaults (at most half learned, each part 10-60%) after 60 separate cases. Learned weights are only used if they did at least as well as the defaults on newer signals they had not seen. Confidence: moved toward the actual hit rate of its band (20+ separate cases), more cases = more trust |
+| Separate cases | Signals on one stock at least 5 trading days apart. Daily signals share most of their 5-day result, so a week of them counts as one |
+| Signal results | Total return: splits undone, dividends (before tax) added back on the XD day. Stock and ASPI are measured over the same market days; a stock that did not trade in the period gets no grade. The last 90 days are scored again each evening, so late-recorded splits and dividends correct old results. The ASPI itself is a price index |
 | Real returns | After inflation: (1 + return) / (1 + inflation over the same days) - 1, with the yearly rate you enter. In dollars: (1 + return) x (USD/LKR at start / now) - 1 |
 | Market value | Market P/E percentile within the saved history (after 60 days: bottom quarter = cheap, top quarter = expensive); earnings yield = 100 / P/E, compared with your T-bill rate |
 | Dividend plan | Declared dividends by payment month, plus last year's dividends a year on (unless one is already declared near that date); 15% withholding tax; XD drop = (close before XD - XD close) / dividend |

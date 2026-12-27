@@ -1,4 +1,5 @@
 // Accuracy page (/accuracy): how past signals did (a chart by signal, then hit rates by signal, confidence, stock), the AI replay and how the scores tune themselves.
+import { SupabaseClient } from '@supabase/supabase-js';
 import { getCurrentUser } from '@/lib/db/session';
 import { formatNumber } from '@/lib/db/queries';
 import { holdBandPct } from '@/lib/scoring/scores';
@@ -11,6 +12,9 @@ import { loadCalibration } from '@/lib/scoring/calibration-store';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Accuracy' };
+
+const PAGE_SIZE = 1000;
+const MAX_PAGES = 20;
 
 function StatsTable({ title, rows }: { title: string; rows: GroupStats[] }) {
   return (
@@ -52,15 +56,31 @@ function numberOrNull(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+// All scored signals, in pages: Supabase returns at most 1000 rows per request.
+async function loadOutcomes(client: SupabaseClient): Promise<any[]> {
+  const rows: any[] = [];
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const { data, error } = await client
+      .from('prediction_outcomes')
+      .select('analysis_id, ret_5d, ret_20d, aspi_ret_5d, hit_5d, hit_20d, stock_analysis(signal, confidence, model, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close, stocks(symbol))')
+      .order('analysis_id')
+      .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
+    if (error) throw new Error(`Loading scored signals failed: ${error.message}`);
+    rows.push(...(data ?? []));
+    if ((data ?? []).length < PAGE_SIZE) break;
+  }
+  return rows;
+}
+
 export default async function AccuracyPage() {
   const { client } = await getCurrentUser();
-  const [{ data }, simulation, calibration] = await Promise.all([
-    client.from('prediction_outcomes').select('ret_5d, ret_20d, aspi_ret_5d, hit_5d, hit_20d, stock_analysis(signal, confidence, model, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close, stocks(symbol))'),
+  const [data, simulation, calibration] = await Promise.all([
+    loadOutcomes(client),
     loadAiSimulation(),
     loadCalibration(client),
   ]);
 
-  const rows: OutcomeRow[] = ((data ?? []) as any[])
+  const rows: OutcomeRow[] = data
     .map((row) => {
       const analysis = Array.isArray(row.stock_analysis) ? row.stock_analysis[0] : row.stock_analysis;
       const stock = analysis ? (Array.isArray(analysis.stocks) ? analysis.stocks[0] : analysis.stocks) : null;
@@ -87,7 +107,7 @@ export default async function AccuracyPage() {
     <div className="space-y-6">
       <h1 className="page-title">Accuracy scorecard</h1>
       <p className="text-sm muted">
-        Compares each past signal with what the price did afterwards. Signals are graded against the market (ASPI): BUY is a hit if the stock beat the ASPI, SELL if it did worse, HOLD if it stayed close to the ASPI (within a band set by the stock's own volatility, about 2-10%). Let the system run for
+        Compares each past signal with what the price did afterwards. Signals are graded against the market (ASPI): BUY is a hit if the stock beat the ASPI, SELL if it did worse, HOLD if it stayed close to the ASPI (within a band set by the stock's own volatility, about 2-10%). Dividends count as part of the return and splits are undone, so an XD day does not look like a loss. Let the system run for
         4-6 weeks before trusting these numbers.
       </p>
       {rows.length > 0 && <AccuracyChart rows={bySignal} title="Signal accuracy at a glance" />}

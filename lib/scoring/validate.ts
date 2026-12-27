@@ -1,10 +1,11 @@
 // "Do the new signal rules beat the old ones?" (pure). An honest out-of-sample check on our own scored signals:
-// the rules are learned from the older 70% of signals only, then the old rules and the learned rules are both applied
+// the rules are learned from the older 70% of signals only (minus the last few days, whose results overlap the test), then the old rules and the learned rules are both applied
 // to the newest 30%, which the learning never saw, and graded the same way (against the ASPI, volatility HOLD band).
 //
 // Old rules: 45% chart / 35% news / 20% mood, no company facts, the AI nudge at full size, BUY / SELL at +-20.
 // New rules: learned weights (incl. company facts), the AI nudge scaled per model, learned BUY / SELL levels.
 import { buildCalibration, CalibrationSample, scaleForModel } from './calibration';
+import { splitByDate } from './evidence';
 import { DEFAULT_THRESHOLDS, finalScore, HOLD_BAND_PCT, isHit, MAX_SCALED_ADJUSTMENT, quantScore, ScoreWeights, Signal, signalFromScore } from './scores';
 
 export const OLD_WEIGHTS: ScoreWeights = { technical: 0.45, news: 0.35, market: 0.2, facts: 0 };
@@ -80,10 +81,7 @@ function verdictFor(oldRules: RuleStats, newRules: RuleStats): string {
 }
 
 export function compareRules(samples: CalibrationSample[]): RuleComparison | null {
-  const rows = usable(samples);
-  const split = Math.floor(rows.length * TRAIN_SHARE);
-  const train = rows.slice(0, split);
-  const test = rows.slice(split);
+  const { train, test } = splitByDate(usable(samples), TRAIN_SHARE);
   if (test.length < MIN_TEST_SIGNALS) return null;
 
   const learned = buildCalibration(train);

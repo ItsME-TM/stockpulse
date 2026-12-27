@@ -19,14 +19,15 @@ function numberOrNull(value: unknown): number | null {
 export async function loadSamples(db: SupabaseClient): Promise<CalibrationSample[]> {
   const samples: CalibrationSample[] = [];
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    const { data } = await db
+    const { data, error } = await db
       .from('prediction_outcomes')
       .select(
-        'analysis_id, ret_5d, aspi_ret_5d, stock_analysis!inner(analysis_date, signal, confidence, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close, model, quant_score, final_score, technical:inputs_snapshot->computed_scores->technical_score, news:inputs_snapshot->computed_scores->news_score, mood:inputs_snapshot->computed_scores->market_mood, facts:inputs_snapshot->computed_scores->facts_score, raw_confidence:inputs_snapshot->computed_scores->raw_confidence, llm_adjustment:inputs_snapshot->computed_scores->llm_adjustment)',
+        'analysis_id, ret_5d, aspi_ret_5d, stock_analysis!inner(stock_id, analysis_date, signal, confidence, atr:inputs_snapshot->indicators->atr14, close:inputs_snapshot->price->last_close, model, quant_score, final_score, technical:inputs_snapshot->computed_scores->technical_score, news:inputs_snapshot->computed_scores->news_score, mood:inputs_snapshot->computed_scores->market_mood, facts:inputs_snapshot->computed_scores->facts_score, raw_confidence:inputs_snapshot->computed_scores->raw_confidence, llm_adjustment:inputs_snapshot->computed_scores->llm_adjustment)',
       )
       .not('ret_5d', 'is', null)
       .order('analysis_id')
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
+    if (error) throw new Error(`Loading scored signals failed: ${error.message}`); // never learn from half the signals
     for (const row of (data ?? []) as any[]) {
       const analysis = Array.isArray(row.stock_analysis) ? row.stock_analysis[0] : row.stock_analysis;
       const ret5 = numberOrNull(row.ret_5d);
@@ -49,6 +50,7 @@ export async function loadSamples(db: SupabaseClient): Promise<CalibrationSample
         model: analysis?.model ?? null,
         holdBand,
         final,
+        stockId: numberOrNull(analysis?.stock_id),
         date: analysis?.analysis_date ?? null,
       });
     }

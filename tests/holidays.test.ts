@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Holiday, holidayWindow, parseCbslHolidays, parseGoogleHolidays, planHolidays } from '@/lib/holidays/holidays';
+import { Holiday, holidayWarning, holidayWindow, parseCbslHolidays, parseGoogleHolidays, planHolidays } from '@/lib/holidays/holidays';
 
 // The Central Bank's 2027 page, as served on 2026-12-27.
 const ROWS_2027: [string, string][] = [
@@ -93,6 +93,14 @@ describe('plan', () => {
   it('uses the official list, Google only for a year without one, and stays inside the window', () => {
     const plan = planHolidays('2027-02-01', new Map([[2027, official]]), google);
     expect(plan).toEqual({ holidays: [{ date: '2027-05-01', name: 'Vesak / May Day' }, { date: '2028-01-11', name: 'Duruthu' }], fromGoogle: [2028], missing: [] });
+  });
+
+  it('warns about a gap in this year, and about next year only from October', () => {
+    const plan = (missing: number[], fromGoogle: number[] = []) => ({ holidays: [], fromGoogle, missing });
+    expect(holidayWarning('2027-02-01', plan([2028]))).toBeUndefined();
+    expect(holidayWarning('2027-10-01', plan([2028]))).toMatch(/2028/);
+    expect(holidayWarning('2027-02-01', plan([2027, 2028]))).toMatch(/2027/);
+    expect(holidayWarning('2027-02-01', plan([], [2027]))).toMatch(/Central Bank/);
   });
 
   it('says which years nobody has', () => {

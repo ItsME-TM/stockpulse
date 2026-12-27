@@ -78,6 +78,18 @@ export function parseGoogleHolidays(ics: string): Holiday[] {
   return holidays;
 }
 
+const NEXT_YEAR_DUE_MONTH = 10; // next year's official list comes out around the middle of the year
+
+// What to warn about: a gap in this year's list, or next year's still missing from October on. Earlier than that,
+// nobody has published next year's list yet, and a later monthly run picks it up.
+export function holidayWarning(today: string, plan: HolidayPlan): string | undefined {
+  const [thisYear, nextYear] = holidayWindow(today).years;
+  if (plan.missing.includes(thisYear)) return `no holiday list found for ${thisYear}`;
+  if (plan.fromGoogle.includes(thisYear)) return `the Central Bank's ${thisYear} holiday list could not be read; Google's calendar was used`;
+  if (plan.missing.includes(nextYear) && Number(today.slice(5, 7)) >= NEXT_YEAR_DUE_MONTH) return `no holiday list found for ${nextYear}`;
+  return undefined;
+}
+
 export interface HolidayPlan {
   holidays: Holiday[]; // one per date, in date order
   fromGoogle: number[]; // years taken from the backup

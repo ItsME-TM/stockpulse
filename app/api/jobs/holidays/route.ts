@@ -6,7 +6,7 @@ import { getServiceClient } from '@/lib/db/server';
 import { throwIfWriteFailed } from '@/lib/db/write';
 import { todaySLT } from '@/lib/dates';
 import { fetchText } from '@/lib/scraping/fetcher';
-import { cbslHolidaysUrl, GOOGLE_HOLIDAYS_URL, Holiday, holidayWindow, parseCbslHolidays, parseGoogleHolidays, planHolidays } from '@/lib/holidays/holidays';
+import { cbslHolidaysUrl, GOOGLE_HOLIDAYS_URL, Holiday, holidayWarning, holidayWindow, parseCbslHolidays, parseGoogleHolidays, planHolidays } from '@/lib/holidays/holidays';
 
 export const maxDuration = 60;
 
@@ -41,18 +41,11 @@ const handler = createJobRoute('holidays', async () => {
   const note = [
     `${from} to ${to}: ${plan.holidays.length} holidays found, ${added} new`,
     plan.fromGoogle.length > 0 ? `${plan.fromGoogle.join(', ')} from Google (Central Bank list not readable; festivals that depend on the moon are left out until it is)` : '',
+    plan.missing.length > 0 ? `${plan.missing.join(', ')} not published yet` : '',
   ]
     .filter(Boolean)
     .join('; ');
-  // This year's official list should always be there; next year's comes out around the middle of the year.
-  const thisYearFromBackup = plan.fromGoogle.includes(years[0]);
-  const warning = [
-    plan.missing.length > 0 ? `no holiday list found for ${plan.missing.join(', ')}` : '',
-    thisYearFromBackup ? `the Central Bank's ${years[0]} holiday list could not be read` : '',
-  ]
-    .filter(Boolean)
-    .join('; ');
-  return { processed: added, note, warning: warning || undefined };
+  return { processed: added, note, warning: holidayWarning(today, plan) };
 });
 
 export { handler as GET, handler as POST };
